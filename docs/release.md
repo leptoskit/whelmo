@@ -96,7 +96,12 @@ releases do not sign. Manual store dispatch stays unsigned on main.
 
 Require reviewers and main-only deployment rules. Solana keeps its separate
 `android-solana` signing job and key. Wear OS remains separate. Mac App Store
-packaging, store submission, rollout and CodePush are disabled here.
+packaging, rollout and CodePush remain disabled. Store submission is off by
+default. Only [protected iOS review](store/ios-ci.md#protected-app-review)
+can opt in for an approved release. The owner can approve the exact reviewed
+release PR tree and declarations before merge. Delivery requires the planner
+below and private custody. Recovery verifies the original signing digest
+against the immutable receipt for the final SHA and originating run.
 
 Leave `WHELMO_RELEASE_PLAN` unset until the pinned CLI supports the contract.
 Set it to `true` in each protected environment above to require

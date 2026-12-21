@@ -1,8 +1,9 @@
 # Apple App Store listing draft
 
-**Status:** draft only. Submission and release are manual; this draft and the
-store workflows do not upload, submit, or publish. Apple iOS/macOS 1.0 build 1
-was uploaded manually as the existing baseline recorded under version
+**Status:** draft only. Release remains manual. The optional [iOS review
+handoff](ios-ci.md#protected-app-review) stays disabled until the owner
+supplies the listing and confirms the exact release declarations.
+Apple iOS/macOS 1.0 build 1 was uploaded manually as the existing baseline recorded under version
 `1.0.0` and `build.json` `{"build": 1}`; replacements must use a higher
 counter as described in [the release runbook](../release.md), and an existing
 release tag is never retagged. The listing
@@ -125,7 +126,7 @@ whelmo is open source under the Unlicense. Source, phone guide and support are a
 
 | Requirement | Status / action | Evidence |
 | --- | --- | --- |
-| Signed archive and App Store Connect record | Open. Build a signed device archive with the operator's Apple team/profile outside the checkout for the existing shared iOS/macOS record `6848247378`; current Xcode device build is unsigned, and submission and release remain manual. | `docs/phone.md:159-221,538-541`, `docs/deployment-plan.md:630-641` |
+| Signed archive and App Store Connect record | Open. Build a signed device archive with the operator's Apple team/profile outside the checkout for the existing shared iOS/macOS record `6848247378`. The current Xcode device build is unsigned. Complete the protected review gates before submission. Release remains manual. | `docs/phone.md:159-221,538-541`, `docs/deployment-plan.md:630-641` |
 | iOS 17.0 minimum on artifacts | Open. Run `scripts/build-ios.sh device` and `simulator` against the pinned SDK, check the linked app and every native-archive object declares iOS 17.0 or earlier, then exercise the oldest supported iOS version on a signed artifact. | `docs/deployment-plan.md:630-635` |
 | Physical-device validation | Open. No physical iPhone, system permission prompt, background/locked run, battery or thermal measurement has been completed; the simulator UI test is not a substitute. | `docs/phone.md:30-38,516-537`, `docs/deployment-plan.md:617-628,873-875` |
 | App Privacy answers | Open. Owner completes current App Store Connect privacy answers for location, health/fitness, motion, device/power and any diagnostics; confirm whether data sent only to the user's own server counts as collection under current Apple definitions. Recheck current Apple policy online. | `docs/phone.md:40-58,452-481`, `docs/phone.md:538-541` |

@@ -1,13 +1,12 @@
-# whelmo iOS store CI: unsigned dry run and signed IPA verification
+# whelmo iOS signed IPA verification and optional App Review
 
-`.github/workflows/ios-store.yml` has two focused outcomes. After publication,
+`.github/workflows/ios-store.yml` defaults to verification only. After publication,
 [release.yml](../release.md) uses `workflow_call` to run the signed
 verification job inside the protected `ios-store` environment. A manual
 `workflow_dispatch` run on `refs/heads/main` is credential-free and unsigned
-only. There is no upload or submission step; App Store Connect upload, review
-submission and release are a separate layer and this workflow uses no App Store
-Connect credentials. The existing Apple shared iOS/macOS record is
-`6848247378`; it accepted the app name `whelmo` exactly, and both drafts are
+only. There is no upload by default. Only the protected job can opt in to
+[App Review](#protected-app-review) for a single published release. The shared
+iOS/macOS record `6848247378` accepted the app name `whelmo`. Both drafts are
 manual release. Verify the record's current review or availability status in
 App Store Connect before submission.
 
@@ -61,7 +60,7 @@ not claim those gates are complete.
 
 ## Pinned tooling and deployment target
 
-Both macOS build jobs run on `macos-26` after the trusted inline guard on
+By default both macOS build jobs run on `macos-26` after the trusted inline guard on
 `ubuntu-24.04`. The tool check rejects Xcode 16.4 and anything below the
 required floors:
 
@@ -102,7 +101,7 @@ The only manifest is
 [`scripts/store/ios/monosecret.toml`](../../scripts/store/ios/monosecret.toml).
 It has no `extends`, literal values or defaults. The provider is
 `onepassword+token://quant`; every value is a field of the **`ios-store`** item
-in the **`quant`** vault. The profile is standalone (`inherit = false`,
+in the **`quant`** vault. The signing profile is standalone (`inherit = false`,
 `required = true`) and the `build` scope contains only the four signing fields
 needed for this verification:
 
@@ -118,16 +117,14 @@ Monosecret never exports it to the build child process even though the token is
 supplied to the `monosecret run` step from the protected environment. The signed
 step invokes
 `monosecret run --file scripts/store/ios/monosecret.toml --profile ci --scope build --reason ... -- bash scripts/store/ios/build.sh ...`.
-`OP_SERVICE_ACCOUNT_TOKEN` is present only in that step's environment, never in
+`OP_SERVICE_ACCOUNT_TOKEN` is present only in the scoped signing and optional submission steps, never in
 workflow/job `env`, command arguments, logs or artifacts. `build.sh` also
 unsets it and passes `env -u OP_SERVICE_ACCOUNT_TOKEN` to the build subprocess;
 the offline test's build mock asserts that the token and all four signing values
 are absent in the build subprocess. No raw build output or credential is
 echoed. The offline test suite also runs the actual MonoSecret 0.5.4 binary
-with a dummy env-only fixture through the same scoped `run --profile ci --scope
-build --reason ... --` invocation: the child receives the four build values and
-does not receive `OP_SERVICE_ACCOUNT_TOKEN`, confirming scoped token scrubbing
-without network or real credentials.
+with dummy env-only fixtures for both profiles. Each child receives its scoped
+values with token scrubbing, without network access or real credentials.
 
 `scripts/store/ios/build.sh` also rejects newline or multiline input values
 before validation or output, validates the workspace version from `Cargo.toml`
@@ -139,9 +136,11 @@ the checked-in counter. `scripts/store/ios/check-tools.sh` applies the same
 single-line input rule. Mismatches are reported before protected signing
 secrets are used.
 
-No App Store Connect issuer ID, key ID, private key or other upload/submission
-credential is defined or read. Credentials never enter candidate-independent
-guard code, logs, artifacts or upload paths.
+The separate `submission` profile and scope resolve only
+`LEPTOSKIT_PUBLISH_APPLE_ISSUER_ID`, `LEPTOSKIT_PUBLISH_APPLE_KEY_ID` and
+`LEPTOSKIT_PUBLISH_APPLE_KEY` through MonoSecret. The optional env-only token
+is excluded from both scopes. Signing-only runs never resolve the API fields.
+The submission child rejects a provider token or signing material in its environment.
 
 ### Owner/operator checklist
 
@@ -214,6 +213,109 @@ keychain and remove private temporary material and
 and cleanup is verified; no build, IPA, evidence, logs or credentials are
 uploaded as artifacts; the workflow has no `actions/upload-artifact` step.
 
+## Protected App Review
+
+**Disabled by default.** Keep `IOS_REVIEW_MODE` unset or `disabled` for normal
+verification. Do not enable it on the strength of the offline fixtures. The
+owner must first complete the device, privacy, export and listing gates, supply
+the actual listing and review information in App Store Connect, approve all
+declarations for this release, and verify manual release on record `6848247378`.
+Never derive answers from the app, permissions or draft. Review submission
+does not authorize customer release, phased rollout, macOS delivery or CodePush.
+
+1. Require a published, compatible LeptosKit CLI at the reviewed workflow pin.
+   Verify both the exact bootstrap planner contract in [the release
+   runbook](../release.md) and `lk publish apple` with credential-free
+   `--preflight`, `--submit --declarations-confirmed` and upload-free
+   `--resume`. Check the existing API fields in the isolated profile with the
+   owner. Do not create credentials or substitute a development CLI.
+2. Provision an ephemeral, dedicated Mac with the pinned tools and a runner
+   group restricted to the trusted iOS reusable workflow on main. Only the
+   approved signing job may mount private storage. Deny PR, fork, manual,
+   other workflow and interactive access. Never attach a generic runner.
+   Require authenticated, encrypted, durable write-once storage mounted at
+   `/Volumes/whelmo-ios-review` (distinct device, runner-owned mode 0700,
+   BSD stat). Require atomic exclusive directory creation, read-after-write,
+   immutable closed files, no deletion or rollback by jobs, and the same
+   ledger across every runner and run. Enforce these properties outside CI.
+   Withhold activation if the infrastructure cannot guarantee them.
+3. Before the release, set repository variable `IOS_PRIVATE_RUNNER=true` to
+   select the restricted `whelmo-ios-review` runner. This only selects hardware.
+   Restrict administration of the protected `ios-store` environment to the
+   account owner. Set `WHELMO_RELEASE_PLAN=true` and the approved signing team
+   in `IOS_REVIEW_TEAM_ID` there. The guard outside the environment rejects
+   organization or repository values for the mode, team, declarations or digest.
+4. **Before merging the MonoChange release PR**, verify the reviewed head and
+   its successful CI. Read its tree with `git rev-parse 'HEAD^{tree}'` on the
+   exact reviewed checkout. Check the proposed version and shared build in
+   that tree. The account owner must explicitly confirm the approved listing
+   and declarations for these exact contents. In `ios-store` set
+   `IOS_REVIEW_MODE=auto`, leave `IOS_REVIEW_SHA256` unset and set
+   `IOS_REVIEW_DECLARATIONS` to the following value with the exact team,
+   stable tag, build and full lowercase tree ID substituted.
+
+   ```text
+   confirmed:ios:6848247378:dev.leptoskit.quant:TEAM:vMAJOR.MINOR.PATCH:BUILD:tree:TREE
+   ```
+
+A changed tree requires fresh owner review. The trusted release workflow
+verifies the bot PR and its tree against the final merge. The protected job
+rechecks the published tag, final commit and originating run and compares
+`HEAD^{tree}` with the preapproval. Existing GitHub environment protections
+still apply. No variable change or per-build storage provisioning is needed
+after merge. A matching `store` plan is mandatory before credentials.
+
+The signing script creates the exclusive `build-BUILD` slot on the existing
+volume. It reads back the retained `verified.ipa` and two-line `receipt`
+before normal cleanup. The first line binds the approved iOS identity and tree
+to the actual final commit SHA and originating run ID. The second line is the
+original signed IPA SHA-256. No standalone
+profile, keychain, signing key or API secret belongs there. The job compares
+the digest again before credential-free preflight and submission. Only after
+preflight succeeds can the submission scope run. It claims `attempted` before
+the first Apple call and marks `completed` on success. Record the release
+identity, plan result, signing digest, review status and recovery evidence
+privately. Retire the approval and opt-in after delivery or abandonment.
+
+### Recovery on the original release run
+
+Rerun the failed job on the original release only. In `auto` mode keep the
+tree approval unchanged. Recovery compares the entire immutable receipt,
+including the original SHA-256, against the current release identity and
+freshly hashed IPA. The job skips signing, preflights the same bytes and
+uses only `--resume` after an upload attempt. A completed slot, a different
+run ID, a conflicting digest, missing custody after preflight or a previous
+submission step without its attempt marker stops automatic delivery.
+
+For **manual reconciliation** on that same trusted workflow, use the original
+signing evidence to set the protected `IOS_REVIEW_SHA256` and have the owner
+reconfirm the final release in `IOS_REVIEW_DECLARATIONS` using the format
+below. The manual modes still require the planner, receipt and preflight.
+There is no manual signed dispatch.
+
+```text
+confirmed:ios:6848247378:dev.leptoskit.quant:TEAM:vMAJOR.MINOR.PATCH:BUILD:SHA:RUN_ID
+```
+
+If the original mount failed, the owner may present an
+authenticated immutable backup at the same mount point. It must contain the
+original signed `verified.ipa`, receipt and complete attempt history, including
+the `attempted` marker for any possibly started upload. Use `resume` in that
+case. An IPA and an unauthenticated replacement receipt are insufficient.
+Never copy recovery material into the checkout or attach it to a CI run.
+
+- Without an `attempted` marker, a preflight or credential failure can retry
+  in `IOS_REVIEW_MODE=submit` after fixing the cause and independently
+  confirming no upload began.
+- With `attempted`, treat the upload as ambiguous. Reconcile App Store Connect
+  and use only `IOS_REVIEW_MODE=resume` with the original digest. The CLI must
+  never upload on resume. A completed record rejects another attempt.
+- On a missing or partial record, digest mismatch, unconfirmed upload or
+  inaccessible storage, stop and reconcile with the owner. Never delete a
+  claim, switch to an empty volume, retag or regenerate the IPA for retry.
+  Retain the ledger even after the owner retires the private IPA. A replacement
+  requires a fresh release with a higher shared Apple build number.
+
 ## Manual runs and offline checks
 
 Default manual unsigned dry run on `main` (the only manual mode; it never
@@ -244,6 +346,7 @@ actionlint .github/workflows/ios-store.yml
 git diff --check
 ```
 
-Submission, upload, App Store Connect credentials, privacy-manifest/export
-compliance work and physical-device gates remain a separate layer and the open
-blockers in the store draft still apply before any release.
+The suite mocks the planner, mount, secret provider and Apple CLI. It covers
+ambiguous uploads, duplicate runs and recovery with the original digest.
+It cannot certify runner isolation, storage durability, Apple acceptance or
+the owner's declarations.

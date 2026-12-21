@@ -153,8 +153,12 @@ Each platform queues signing by SHA separately from manual runs.
 Record the PR, CI run, release and per-job results,
 and follow [release recovery](release.md#verification-and-recovery) for retries.
 The optional bootstrap planner stays off until the pinned CLI supports it.
-This automation ends at verification. Mac App Store distribution, submissions,
-CodePush and customer rollout remain separate gates.
+Signing ends at verification by default. The optional [protected iOS review
+handoff](store/ios-ci.md#protected-app-review) requires a compatible pinned CLI,
+a store plan, owner declarations bound to the reviewed release PR tree before
+merge and private write-once custody. Keep the tree, final SHA, IPA digest,
+original run ID and review evidence together. Resume only from the same bytes. Mac App Store distribution, CodePush and customer
+rollout remain separate gates.
 
 ### Update before freezing
 
@@ -717,9 +721,9 @@ iOS 17.0 or earlier. Verify the same minimum on signed release artifacts and
 exercise the app on the oldest supported iOS version before distribution.
 
 The existing Apple shared iOS/macOS record is `6848247378`. It accepted the
-app name `whelmo` exactly, and the iOS and macOS drafts are manual release; no
-workflow uploads, submits, or releases them. The uploaded Apple iOS/macOS 1.0
-build 1 is the baseline exception recorded as version `1.0.0` with
+app name `whelmo` exactly, and the iOS and macOS drafts are manual release.
+Only the explicit iOS handoff can submit for review. It cannot release the app.
+The uploaded Apple iOS/macOS 1.0 build 1 is the baseline exception recorded as version `1.0.0` with
 `build.json` `{"build": 1}`; replacements must manually increment the counter
 as described in [the release runbook](release.md). This plan does not assert
 the record's current review or availability status; verify App Store Connect

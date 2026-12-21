@@ -401,5 +401,8 @@ bash "$script_dir/verify.sh" \
 	--version "$version"
 
 ipa_sha256=$(shasum -a 256 "$ipa" | awk '{print $1}')
+if [[ ${IOS_REVIEW_RETAIN:-} == true ]]; then
+	(cd "$repo" && bash "$script_dir/review.sh" retain "$team_id" "$ipa" "$ipa_sha256")
+fi
 printf 'Verified signed iOS IPA %s %s build %s at %s; IPA SHA-256 %s; nothing was uploaded or submitted.\n' \
 	"$bundle_id" "$version" "$build_number" "$commit" "$ipa_sha256"
