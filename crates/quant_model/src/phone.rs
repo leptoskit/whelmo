@@ -901,7 +901,9 @@ pub enum Command {
 		to: String,
 		/// Question text.
 		question: String,
-		/// Idempotency key retained across unresolved retries.
+		/// Guest draft id (`m-<session_nonce>-<counter>`). An unresolved
+		/// submission must be checked with
+		/// [`Command::RecoverCompanionMessage`].
 		dedupe: String,
 	},
 	/// Fetch one of this companion's messages and any actual reply. Answers
@@ -911,6 +913,16 @@ pub enum Command {
 		/// Message id string.
 		id: String,
 	},
+	/// Fence previously enqueued work and check local persistence, without
+	/// contacting the vault. Only [`ReplyData::PersistenceCheckpoint`] on a
+	/// successful reply confirms the checkpoint. A reading reply only confirms
+	/// that its frame entered the queue.
+	PersistenceCheckpoint,
+	/// Check the pending Ask submission against its original vault without
+	/// sending a question. Only [`ReplyData::CompanionMessageRecovered`]
+	/// confirms a match. An absent or unavailable receipt is inconclusive.
+	#[cfg(feature = "companion")]
+	RecoverCompanionMessage,
 }
 
 /// Extra data a [`Command`]'s [`Reply`] can carry.
@@ -974,6 +986,31 @@ pub enum ReplyData {
 	CompanionMessage {
 		/// Where access stands, and the message.
 		reply: CompanionMessageReply,
+	},
+	/// Local state at this worker's queue boundary. Pending data is stored
+	/// offline, not delivered. This says nothing about subsequent jobs,
+	/// previous workers, guest drafts or outstanding remote operations.
+	PersistenceCheckpoint {
+		/// The device that owns the spool.
+		device_id: String,
+		/// Worker launch that processed this request.
+		session_nonce: String,
+		/// Vault generation at the checkpoint.
+		vault_generation: u64,
+		/// Persisted collection preference.
+		collecting: bool,
+		/// Undelivered records.
+		pending_records: u64,
+		/// Undelivered series batches, not individual samples.
+		pending_batches: u64,
+	},
+	/// A positive requester-only receipt for the pending submission.
+	#[cfg(feature = "companion")]
+	CompanionMessageRecovered {
+		/// Stored message id for a subsequent explicit read.
+		id: String,
+		/// The agent addressed by the original submission.
+		recipient: String,
 	},
 }
 
@@ -1424,6 +1461,24 @@ mod tests {
 	}
 
 	#[test]
+	fn persistence_checkpoint_requires_a_distinct_typed_reply() {
+		let command = serde_json::from_str::<Command>(r#""persistence_checkpoint""#).unwrap();
+		assert_eq!(command, Command::PersistenceCheckpoint);
+		let reply = Reply::data(ReplyData::PersistenceCheckpoint {
+			device_id: "phone".into(),
+			session_nonce: "0123456789ab".into(),
+			vault_generation: 2,
+			collecting: false,
+			pending_records: 3,
+			pending_batches: 7,
+		});
+		let json = serde_json::to_value(&reply).unwrap();
+		assert_eq!(json["data"]["persistence_checkpoint"]["pending_batches"], 7);
+		assert_eq!(serde_json::from_value::<Reply>(json).unwrap(), reply);
+		assert_ne!(reply, Reply::ok());
+	}
+
+	#[test]
 	fn the_phone_asks_only_for_write_scopes() {
 		assert!(PHONE_SCOPES.iter().all(|scope| scope.ends_with(":write")));
 		assert!(WATCH_SCOPES.iter().all(|scope| scope.ends_with(":write")));
@@ -1500,6 +1555,7 @@ mod tests {
 				dedupe: "m-abc12345-1".into(),
 			},
 			Command::CompanionMessage { id: "msg-1".into() },
+			Command::RecoverCompanionMessage,
 		] {
 			let encoded = serde_json::to_string(&extra).unwrap();
 			assert_eq!(serde_json::from_str::<Command>(&encoded).unwrap(), extra);
@@ -1590,6 +1646,12 @@ mod tests {
 		});
 		let json = serde_json::to_string(&ask_reply).unwrap();
 		assert_eq!(serde_json::from_str::<Reply>(&json).unwrap(), ask_reply);
+		let recovered = Reply::data(ReplyData::CompanionMessageRecovered {
+			id: "msg-1".into(),
+			recipient: "agent-1".into(),
+		});
+		let json = serde_json::to_string(&recovered).unwrap();
+		assert_eq!(serde_json::from_str::<Reply>(&json).unwrap(), recovered);
 	}
 
 	#[cfg(feature = "companion")]

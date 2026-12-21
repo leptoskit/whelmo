@@ -18,6 +18,7 @@ use hyper::client::conn::http2;
 use hyper::header;
 use hyper_util::rt::TokioExecutor;
 use hyper_util::rt::TokioIo;
+use quant_api::routes;
 use tokio::io::AsyncRead;
 use tokio::io::AsyncWrite;
 use tokio::net::TcpStream;
@@ -80,6 +81,12 @@ pub(crate) struct WireRequest {
 }
 
 impl WireRequest {
+	// A failed exchange can mean the vault stored the question and only
+	// the reply was lost. Recovery must use the separate receipt lookup.
+	fn may_retry(&self) -> bool {
+		self.method != Method::POST || self.path != routes::COMPANION_MESSAGES
+	}
+
 	fn build(&self) -> Result<Request<Full<Bytes>>> {
 		let mut builder = Request::builder()
 			.method(self.method.clone())
@@ -190,10 +197,11 @@ impl TransportPool {
 			let built = req.build()?;
 			match exchange_h2(&mut sender, built).await {
 				Ok(resp) => return Ok(resp),
-				Err(_) => {
-					// Stale/broken H2 connection; clear slot and dial
-					// fresh.
+				Err(error) => {
 					self.clear_dead_h2(&sender).await;
+					if !req.may_retry() {
+						return Err(error);
+					}
 				}
 			}
 		}
@@ -201,9 +209,13 @@ impl TransportPool {
 		// Fast path 2: existing idle HTTP/1.1 keep-alive connection.
 		if let Some(mut conn) = self.pop_h1() {
 			let built = req.build()?;
-			if let Ok(resp) = exchange_h1(&mut conn.sender, built).await {
-				self.push_h1(conn);
-				return Ok(resp);
+			match exchange_h1(&mut conn.sender, built).await {
+				Ok(resp) => {
+					self.push_h1(conn);
+					return Ok(resp);
+				}
+				Err(error) if !req.may_retry() => return Err(error),
+				Err(_) => {}
 			}
 		}
 
@@ -581,4 +593,164 @@ async fn finish_response(
 		return Ok((status, content_type, Bytes::from(out)));
 	}
 	Ok((status, content_type, raw))
+}
+
+#[cfg(test)]
+mod tests {
+	use quant_api::CompanionSend;
+	use quant_core::ClientId;
+	use tokio::io::AsyncBufReadExt;
+	use tokio::io::AsyncReadExt;
+	use tokio::io::AsyncWriteExt;
+	use tokio::io::BufReader;
+	use tokio::net::TcpListener;
+	use tokio::time::timeout;
+
+	use super::*;
+	use crate::Client;
+	use crate::Identity;
+
+	fn companion(endpoint: Endpoint) -> (Client, CompanionSend) {
+		let mut identity = Identity::generate("test phone");
+		identity.client = Some(ClientId::new());
+		let send = CompanionSend {
+			to: ClientId::new(),
+			question: "One question?".into(),
+			purpose: None,
+			dedupe: "test-send-0001".into(),
+		};
+		(Client::new(endpoint, identity), send)
+	}
+
+	// Consume the complete request before dropping a reply, so the client
+	// cannot tell a stored submission from a failed one.
+	async fn request(stream: &mut BufReader<TcpStream>) -> (String, Vec<u8>) {
+		let mut line = String::new();
+		stream.read_line(&mut line).await.unwrap();
+		let mut len = 0;
+		loop {
+			let mut header = String::new();
+			assert_ne!(stream.read_line(&mut header).await.unwrap(), 0);
+			if header == "\r\n" {
+				break;
+			}
+			let (name, value) = header.split_once(':').unwrap();
+			if name.eq_ignore_ascii_case("content-length") {
+				len = value.trim().parse().unwrap();
+			}
+		}
+		let mut body = vec![0; len];
+		stream.read_exact(&mut body).await.unwrap();
+		(line.trim_end().to_owned(), body)
+	}
+
+	#[tokio::test]
+	async fn companion_send_lost_h1_reply_is_followed_only_by_receipt_lookup() {
+		const LIST: &str = "GET /v1/companion/messages HTTP/1.1";
+		const SEND: &str = "POST /v1/companion/messages HTTP/1.1";
+		const EMPTY_LIST: &[u8] = b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n[]";
+		let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+		let (client, send) = companion(Endpoint::Tcp(listener.local_addr().unwrap().to_string()));
+		let server = async {
+			let mut warm = BufReader::new(listener.accept().await.unwrap().0);
+			assert_eq!(request(&mut warm).await.0, LIST);
+			warm.get_mut().write_all(EMPTY_LIST).await.unwrap();
+			let (line, body) = request(&mut warm).await;
+			assert_eq!(line, SEND);
+			assert_eq!(
+				serde_json::from_slice::<CompanionSend>(&body).unwrap(),
+				send
+			);
+			drop(warm);
+
+			let mut sends = 1;
+			loop {
+				let mut next = BufReader::new(listener.accept().await.unwrap().0);
+				let (line, body) = request(&mut next).await;
+				if line == SEND {
+					sends += 1;
+					continue;
+				}
+				assert_eq!(line, "POST /v1/companion/message-receipt HTTP/1.1");
+				assert_eq!(
+					serde_json::from_slice::<serde_json::Value>(&body).unwrap(),
+					serde_json::json!({"dedupe": send.dedupe})
+				);
+				next.get_mut()
+					.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n")
+					.await
+					.unwrap();
+				// A GET on that same pooled connection can still retry.
+				assert_eq!(request(&mut next).await.0, LIST);
+				drop(next);
+				let mut retry = BufReader::new(listener.accept().await.unwrap().0);
+				assert_eq!(request(&mut retry).await.0, LIST);
+				retry.get_mut().write_all(EMPTY_LIST).await.unwrap();
+				break sends;
+			}
+		};
+		let caller = async {
+			assert!(client.companion_messages(None).await.unwrap().is_empty());
+			assert!(matches!(
+				client.send_companion_message(&send).await,
+				Err(ClientError::Http(_))
+			));
+			assert!(
+				client
+					.companion_message_receipt(&send.dedupe)
+					.await
+					.is_err()
+			);
+			assert!(client.companion_messages(None).await.unwrap().is_empty());
+		};
+		let (sends, ()) = timeout(Duration::from_secs(5), async {
+			tokio::join!(server, caller)
+		})
+		.await
+		.unwrap();
+		assert_eq!(sends, 1);
+	}
+
+	#[tokio::test]
+	async fn companion_send_lost_h2_reply_does_not_redial() {
+		let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+		let (client, send) = companion(Endpoint::Tls {
+			address: listener.local_addr().unwrap().to_string(),
+			fingerprint: [0; 32],
+		});
+		// Supply the pool with an already negotiated HTTP/2 connection.
+		// The only possible TCP dial would be an unintended retry.
+		let (stream, peer) = tokio::io::duplex(8192);
+		let (sender, connection) = http2::handshake(TokioExecutor::new(), TokioIo::new(stream))
+			.await
+			.unwrap();
+		*client.pool.h2.lock().await = Some(H2Conn {
+			sender,
+			driver: Arc::new(ConnectionTask(tokio::spawn(connection))),
+		});
+		let server = async {
+			let mut peer = BufReader::new(peer);
+			// Empty HTTP/2 SETTINGS, then close once the DATA payload arrives.
+			peer.get_mut()
+				.write_all(&[0, 0, 0, 4, 0, 0, 0, 0, 0])
+				.await
+				.unwrap();
+			let body = serde_json::to_vec(&send).unwrap();
+			let mut bytes = Vec::new();
+			while !bytes.ends_with(&body) {
+				assert_ne!(peer.read_until(b'}', &mut bytes).await.unwrap(), 0);
+			}
+		};
+		let caller = async {
+			tokio::select! {
+				_ = listener.accept() => panic!("retried a companion send after losing its reply"),
+				result = client.send_companion_message(&send) => assert!(matches!(result, Err(ClientError::Http(_)))),
+			}
+		};
+		timeout(Duration::from_secs(5), async {
+			tokio::join!(server, caller)
+		})
+		.await
+		.unwrap();
+	}
 }

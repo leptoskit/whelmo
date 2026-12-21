@@ -15,12 +15,52 @@ pub mod ask;
 pub mod bridge;
 #[cfg(all(target_arch = "wasm32", feature = "phone"))]
 pub mod collect;
+#[cfg(all(
+	companion_ui,
+	any(
+		test,
+		all(
+			target_arch = "wasm32",
+			feature = "native",
+			any(feature = "ios", feature = "android"),
+			not(feature = "watch")
+		)
+	)
+))]
+mod collection;
 #[cfg(companion_ui)]
 pub mod companion;
+#[cfg(all(
+	companion_ui,
+	any(
+		test,
+		all(
+			target_arch = "wasm32",
+			feature = "native",
+			any(feature = "ios", feature = "android"),
+			not(feature = "watch")
+		)
+	)
+))]
+mod pairing;
+#[cfg(all(
+	companion_ui,
+	any(
+		test,
+		all(
+			target_arch = "wasm32",
+			any(feature = "ios", feature = "android"),
+			not(feature = "watch")
+		)
+	)
+))]
+mod readiness;
 #[cfg(companion_ui)]
 pub mod sample;
 #[cfg(companion_ui)]
 pub mod splash;
+#[cfg(all(companion_ui, any(test, target_arch = "wasm32")))]
+mod submission;
 #[cfg(companion_ui)]
 pub mod vault;
 
@@ -164,15 +204,6 @@ impl LoadState {
 			Self::Loaded
 		} else {
 			Self::Idle
-		};
-	}
-
-	/// Record a successful result without disturbing a read already in flight.
-	pub(crate) fn mark_loaded(&mut self) {
-		*self = if self.loading() {
-			Self::Refreshing
-		} else {
-			Self::Loaded
 		};
 	}
 }
@@ -633,6 +664,76 @@ pub enum Action {
 /// Carries out an [`Action`].
 pub type Act = Arc<dyn Fn(Action) + std::marker::Send + Sync>;
 
+#[cfg(companion_ui)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum CollectionRequest {
+	Start,
+	Allow(Step),
+}
+
+#[cfg(companion_ui)]
+#[derive(Clone, Default)]
+struct CollectionControl {
+	pending: Option<CollectionRequest>,
+	cancelled: bool,
+	notice: Option<&'static str>,
+	// An unresolved effect or checkpoint blocks only this request in this guest.
+	blocked: Vec<(CollectionRequest, &'static str)>,
+}
+
+#[cfg(companion_ui)]
+impl CollectionControl {
+	fn blocked_reason(&self, request: CollectionRequest) -> Option<&'static str> {
+		self.blocked
+			.iter()
+			.find(|(blocked, _)| *blocked == request)
+			.map(|(_, reason)| *reason)
+	}
+}
+
+#[cfg(companion_ui)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum PairStatus {
+	Ready(Option<&'static str>),
+	Checking,
+	Locked(&'static str),
+	#[cfg(any(
+		test,
+		all(
+			target_arch = "wasm32",
+			any(feature = "ios", feature = "android"),
+			not(feature = "watch")
+		)
+	))]
+	Recovery(pairing::Recovery),
+}
+
+#[cfg(companion_ui)]
+impl PairStatus {
+	const CANCELLING: Self = Self::Locked("Cancelling the connection request…");
+
+	fn available(self) -> bool {
+		matches!(self, Self::Ready(_))
+	}
+
+	fn message(self) -> Option<&'static str> {
+		match self {
+			Self::Ready(text) => text,
+			Self::Checking => Some("Checking whether this phone can connect…"),
+			Self::Locked(text) => Some(text),
+			#[cfg(any(
+				test,
+				all(
+					target_arch = "wasm32",
+					any(feature = "ios", feature = "android"),
+					not(feature = "watch")
+				)
+			))]
+			Self::Recovery(review) => Some(review.message()),
+		}
+	}
+}
+
 /// The screen's state.
 #[derive(Clone)]
 pub struct State {
@@ -655,6 +756,22 @@ pub struct State {
 	pub splash: RwSignal<bool>,
 	/// Whether the owner has left the welcome screen to pair this phone.
 	pub pairing: RwSignal<bool>,
+	#[cfg(companion_ui)]
+	pair_status: RwSignal<PairStatus>,
+	#[cfg(companion_ui)]
+	collection: RwSignal<CollectionControl>,
+	#[cfg(all(
+		companion_ui,
+		any(
+			test,
+			all(
+				target_arch = "wasm32",
+				any(feature = "ios", feature = "android"),
+				not(feature = "watch")
+			)
+		)
+	))]
+	recovery: readiness::Control,
 	/// Which of the three companion segments is active.
 	#[cfg(companion_ui)]
 	pub segment: RwSignal<Segment>,
@@ -698,6 +815,43 @@ pub struct State {
 }
 
 impl State {
+	#[cfg(companion_ui)]
+	fn cancel_collection_request(&self) {
+		if self
+			.collection
+			.with_untracked(|c| c.pending.is_some() && !c.cancelled)
+		{
+			self.collection.update(|c| {
+				c.cancelled = true;
+				c.notice = None;
+			});
+		}
+	}
+
+	// Keep the slot reserved until the outstanding call returns, even if the
+	// owner later restores exactly the same link or screen.
+	#[cfg(companion_ui)]
+	fn cancel_pair(&self) {
+		let status = self.pair_status.get_untracked();
+		#[cfg(any(
+			test,
+			all(
+				target_arch = "wasm32",
+				any(feature = "ios", feature = "android"),
+				not(feature = "watch")
+			)
+		))]
+		if let PairStatus::Recovery(review) = status {
+			review.cancel(self);
+			return;
+		}
+		if status == PairStatus::Checking {
+			self.pair_status.set(PairStatus::CANCELLING);
+		} else if matches!(status, PairStatus::Ready(Some(_))) {
+			self.pair_status.set(PairStatus::Ready(None));
+		}
+	}
+
 	/// State that carries out actions through `act`.
 	pub fn new(act: Act) -> Self {
 		#[cfg(companion_ui)]
@@ -730,6 +884,19 @@ impl State {
 		} else if self.in_sample_vault() {
 			return;
 		}
+		#[cfg(companion_ui)]
+		if matches!(
+			action,
+			Action::Command(
+				Command::Forget
+					| Command::Pair { .. }
+					| Command::ForgetCompanion
+					| Command::RequestCompanion { .. }
+					| Command::CancelCompanionChange
+			)
+		) {
+			self.cancel_ask_admission();
+		}
 		if self.problem.with_untracked(Option::is_some) {
 			self.problem.set(None);
 		}
@@ -753,6 +920,36 @@ impl State {
 	pub fn apply_snapshot(&self, snapshot: Snapshot) {
 		if self.sample_only {
 			return;
+		}
+		#[cfg(any(
+			test,
+			all(
+				target_arch = "wasm32",
+				any(feature = "ios", feature = "android"),
+				not(feature = "watch")
+			)
+		))]
+		self.recovery.follow(self, &snapshot);
+		if self.collection.with_untracked(|c| c.pending.is_some())
+			&& self.snapshot.with_untracked(|old| {
+				old.session_nonce != snapshot.session_nonce
+					|| old.device_id != snapshot.device_id
+					|| old.vault_generation != snapshot.vault_generation
+					|| old.vault != snapshot.vault
+					|| old.link != snapshot.link
+					|| old.collecting != snapshot.collecting
+			}) {
+			self.cancel_collection_request();
+		}
+		if !self.pair_status.get_untracked().available()
+			&& self.snapshot.with_untracked(|old| {
+				old.session_nonce != snapshot.session_nonce
+					|| old.device_id != snapshot.device_id
+					|| old.vault_generation != snapshot.vault_generation
+					|| old.vault != snapshot.vault
+					|| old.link != snapshot.link
+			}) {
+			self.cancel_pair();
 		}
 		if !matches!(snapshot.link, Link::Unpaired) {
 			self.exit_sample_vault();
@@ -779,18 +976,32 @@ impl State {
 			|| (vault_was_some && !vault_eq)
 			|| matches!(snapshot.link, Link::Unpaired);
 
+		// A replacement worker can start at the same vault generation. Never
+		// carry drafts, callbacks or receipt notices across that boundary.
+		if (vault_changed
+			|| self.snapshot.with_untracked(|old| {
+				old.session_nonce != snapshot.session_nonce
+					|| old.device_id != snapshot.device_id
+					|| old.vault_generation != snapshot.vault_generation
+					|| old.vault != snapshot.vault
+			}))
+			&& self
+				.ask_ui
+				.with_untracked(ask::AskUiState::has_session_state)
+		{
+			self.ask_ui.update(ask::AskUiState::clear_all);
+		}
+		if self.snapshot.with_untracked(|old| {
+			old.link != snapshot.link || old.companion_change != snapshot.companion_change
+		}) {
+			self.cancel_ask_admission();
+		}
 		if vault_changed {
 			if self
 				.vault_ui
 				.with_untracked(vault::VaultUiState::has_session_state)
 			{
 				self.vault_ui.update(vault::VaultUiState::clear_session);
-			}
-			if self
-				.ask_ui
-				.with_untracked(ask::AskUiState::has_session_state)
-			{
-				self.ask_ui.update(ask::AskUiState::clear_all);
 			}
 			if self.manage_access.get_untracked() {
 				self.manage_access.set(false);
@@ -868,6 +1079,17 @@ impl State {
 			live_workout: RwSignal::new(false),
 			splash: RwSignal::new(false),
 			pairing: RwSignal::new(false),
+			pair_status: RwSignal::new(PairStatus::Ready(None)),
+			collection: RwSignal::new(CollectionControl::default()),
+			#[cfg(any(
+				test,
+				all(
+					target_arch = "wasm32",
+					any(feature = "ios", feature = "android"),
+					not(feature = "watch")
+				)
+			))]
+			recovery: readiness::Control::new(),
 			segment: RwSignal::new(Segment::Phone),
 			vault_ui,
 			ask_ui: RwSignal::new(ask::AskUiState {
@@ -928,7 +1150,18 @@ impl State {
 		if existed {
 			sample::reset_session(session);
 		}
+		self.cancel_pair();
+		self.cancel_collection_request();
 		self.sample_open.set(true);
+		#[cfg(any(
+			test,
+			all(
+				target_arch = "wasm32",
+				any(feature = "ios", feature = "android"),
+				not(feature = "watch")
+			)
+		))]
+		self.recovery.changed();
 		true
 	}
 
@@ -953,6 +1186,37 @@ impl State {
 			return None;
 		}
 		self.sample_session.get().cloned()
+	}
+
+	fn editor_open(&self) -> bool {
+		#[cfg(all(
+			target_arch = "wasm32",
+			any(feature = "ios", feature = "android"),
+			not(feature = "watch")
+		))]
+		{
+			!self.sample_only && self.recovery.editor_open()
+		}
+		#[cfg(not(all(
+			target_arch = "wasm32",
+			any(feature = "ios", feature = "android"),
+			not(feature = "watch")
+		)))]
+		{
+			!self.sample_only
+		}
+	}
+
+	fn editor(&self, render: impl Fn(&Self) -> Element + Send + Sync + 'static) -> Element {
+		#[cfg(all(
+			target_arch = "wasm32",
+			any(feature = "ios", feature = "android"),
+			not(feature = "watch")
+		))]
+		if !self.sample_only {
+			return readiness::mobile::editor(self, render);
+		}
+		render(self)
 	}
 
 	/// Align the capability selection switches with what is already enabled
@@ -992,11 +1256,20 @@ impl State {
 			return;
 		}
 		if self.segment.get_untracked() != segment {
+			self.cancel_pair();
+			self.cancel_collection_request();
+			self.cancel_ask_admission();
 			self.segment.set(segment);
 		}
 		if self.manage_access.get_untracked() {
 			self.manage_access.set(false);
 		}
+		#[cfg(all(
+			target_arch = "wasm32",
+			any(feature = "ios", feature = "android"),
+			not(feature = "watch")
+		))]
+		readiness::mobile::editors(self);
 		match segment {
 			Segment::Phone => {}
 			Segment::Vault => {
@@ -1350,9 +1623,8 @@ impl State {
 		}
 		self.ask_ui.update(|ui| {
 			if ui.recipient_id.as_deref() != Some(id.as_str()) {
+				ui.change_draft();
 				ui.recipient_id = Some(id);
-				ui.draft_dedupe = None;
-				ui.send_error = None;
 			}
 		});
 	}
@@ -1365,9 +1637,8 @@ impl State {
 		}
 		self.ask_ui.update(|ui| {
 			if ui.draft_question != text {
+				ui.change_draft();
 				text.clone_into(&mut ui.draft_question);
-				ui.draft_dedupe = None;
-				ui.send_error = None;
 			}
 		});
 	}
@@ -1378,35 +1649,59 @@ impl State {
 			return;
 		}
 		self.ask_ui.update(|ui| {
+			ui.change_draft();
 			if ui.agents.iter().any(|agent| agent.id == agent_id) {
 				ui.recipient_id = Some(agent_id);
 			}
-			ui.draft_dedupe = None;
-			ui.send_error = None;
 		});
+	}
+
+	fn cancel_ask_admission(&self) {
+		if self
+			.ask_ui
+			.with_untracked(|ui| ui.submission == ask::Submission::Admitting)
+		{
+			self.ask_ui.update(ask::AskUiState::cancel_admission);
+		}
+	}
+
+	fn ask_available(&self) -> bool {
+		!self.sample_only
+			&& !self.in_sample_vault()
+			&& self.segment.get_untracked() == Segment::Ask
+			&& self
+				.snapshot
+				.with_untracked(|s| s.ask.access == StatsAccess::Ready)
+			&& self
+				.ask_ui
+				.with_untracked(|ui| ui.submission == ask::Submission::Idle)
+	}
+
+	// Independent of the editor, the agent list and any previous guest.
+	fn check_ask_submission(&self) {
+		if !self.ask_available() {
+			return;
+		}
+		self.ask_ui.update(|ui| {
+			ui.send_seq = ui.send_seq.wrapping_add(1);
+			ui.submission = ask::Submission::Checking;
+			ui.receipt_notice = None;
+		});
+		self.send(Command::RecoverCompanionMessage);
 	}
 
 	/// Submit the composed question, blocking duplicate taps while in flight
 	/// and reusing the same `dedupe` key across unresolved retries.
 	pub fn submit_ask_question(&self) {
-		if self.sample_only {
+		if !self.ask_available() {
 			return;
 		}
-		let nonce = self.snapshot.with_untracked(|s| {
-			let raw = s.session_nonce.as_str();
-			if raw.len() >= 6
-				&& raw
-					.chars()
-					.all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | ':'))
-			{
-				raw.to_owned()
-			} else {
-				"session".to_owned()
-			}
-		});
+		let nonce = self.snapshot.with_untracked(|s| s.session_nonce.clone());
 		let mut dispatch: Option<(String, String, String, u64)> = None;
 		self.ask_ui.update(|ui| {
-			if ui.sending {
+			if nonce.len() != 12 || !nonce.bytes().all(|b| b.is_ascii_hexdigit()) {
+				ui.send_error =
+					Some("Couldn’t verify this phone’s session. Check Ask access.".into());
 				return;
 			}
 			let Some(to) = ui.recipient_id.clone().filter(|id| !id.trim().is_empty()) else {
@@ -1427,7 +1722,8 @@ impl State {
 				minted
 			};
 			ui.send_seq = ui.send_seq.wrapping_add(1);
-			ui.sending = true;
+			ui.submission = ask::Submission::Admitting;
+			ui.receipt_notice = None;
 			ui.send_error = None;
 			dispatch = Some((to, question, dedupe, ui.send_seq));
 		});
@@ -1473,8 +1769,8 @@ impl State {
 					.as_deref()
 					.is_some_and(|id| ui.agents.iter().any(|agent| agent.id == id));
 				if !still_valid {
+					ui.change_draft();
 					ui.recipient_id = ui.agents.first().map(|agent| agent.id.clone());
-					ui.draft_dedupe = None;
 				}
 			} else if let Some(problem) = reply.problem {
 				ui.load_error = Some(problem);
@@ -1504,16 +1800,25 @@ impl State {
 	/// and dedupe key and inserts the message; on failure, retains both draft
 	/// and dedupe key for an idempotent retry.
 	pub fn apply_ask_send(&self, request_id: u64, reply: CompanionMessageReply) {
-		self.ask_ui.update(|ui| {
-			if ui.send_seq != request_id {
+		let _ = self.ask_ui.try_update(|ui| {
+			if ui.send_seq != request_id
+				|| !matches!(
+					ui.submission,
+					ask::Submission::Admitting | ask::Submission::Dispatched
+				) {
 				return;
 			}
-			ui.sending = false;
+			ui.submission = ask::Submission::Idle;
 			if let Some(message) = reply.message {
-				ui.draft_question.clear();
-				ui.draft_dedupe = None;
-				ui.send_error = None;
-				ui.messages_state.mark_loaded();
+				// Every edit (even edit then undo) invalidates the reserved
+				// draft key. No other send can mint one while this is pending.
+				if ui.draft_dedupe.take().is_some() {
+					ui.draft_question.clear();
+					ui.draft_clear_epoch = ui.draft_clear_epoch.wrapping_add(1);
+					ui.send_error = None;
+				}
+				ui.messages_seq = ui.messages_seq.wrapping_add(1);
+				ui.messages_state.finish(true);
 				if let Some(slot) = ui.messages.iter_mut().find(|m| m.id == message.id) {
 					*slot = message;
 				} else {
@@ -1684,6 +1989,16 @@ pub(crate) fn apply_stream_detail_to(
 #[component]
 pub fn Screen(state: State) -> Element {
 	let splash = state.splash;
+	let status = state.pair_status;
+	#[cfg(any(
+		test,
+		all(
+			target_arch = "wasm32",
+			any(feature = "ios", feature = "android"),
+			not(feature = "watch")
+		)
+	))]
+	let owner = state.clone();
 	View()
 		.class(theme::SCREEN)
 		.child(screen_header(&state))
@@ -1692,8 +2007,50 @@ pub fn Screen(state: State) -> Element {
 				View()
 					.class(theme::CONTENT)
 					.child(storage_card(&state))
+					.child(For(
+						move || {
+							let current = status.get();
+							current
+								.message()
+								.map(|text| (current, text))
+								.into_iter()
+								.collect::<Vec<_>>()
+						},
+						Clone::clone,
+						move |entry| {
+							let message = entry.1;
+							let notice = Text(message)
+								.aria_live(leptoskit::native::Live::Polite)
+								.accessibility_label(message)
+								.test_id("pair-status")
+								.class(theme::BODY);
+							#[cfg(any(
+								test,
+								all(
+									target_arch = "wasm32",
+									any(feature = "ios", feature = "android"),
+									not(feature = "watch")
+								)
+							))]
+							if let PairStatus::Recovery(review) = entry.0 {
+								return review.view(&owner, notice);
+							}
+							notice
+						},
+					))
 					.child(invite_card(&state))
-					.child(stage_view(&state)),
+					.child(stage_view(&state))
+					.children([
+						#[cfg(any(
+							test,
+							all(
+								target_arch = "wasm32",
+								any(feature = "ios", feature = "android"),
+								not(feature = "watch")
+							)
+						))]
+						readiness::view(&state),
+					]),
 			),
 		)
 		// The splash must be a direct child: `Show` would wrap it in a
@@ -1860,6 +2217,7 @@ struct InvitePart {
 fn invite_card(state: &State) -> Element {
 	let snapshot = state.snapshot;
 	let invite = state.invite;
+	let status = state.pair_status;
 	let state = state.clone();
 	For(
 		move || {
@@ -1910,23 +2268,47 @@ fn invite_card(state: &State) -> Element {
 				.child(
 					View()
 						.class("gap-2")
-						.child(
-							Button("Connect")
-								.class(theme::PRIMARY)
-								.accessibility_label("Connect to the vault in the link")
-								.test_id("invite-connect")
-								.on_press(move || {
-									connect.exit_sample_vault();
-									connect.invite.set(None);
-									connect.pairing.set(true);
-									connect.send(Command::Pair { link: link.clone() });
-								}),
-						)
+						.child(Show(
+							move || status.get().available(),
+							move || {
+								let connect = connect.clone();
+								let link = link.clone();
+								Button("Connect")
+									.class(theme::PRIMARY)
+									.accessibility_label("Connect to the vault in the link")
+									.test_id("invite-connect")
+									.on_press(move || {
+										if !status.get_untracked().available()
+											|| !connect.invite.with_untracked(|current| {
+												current.as_ref().is_some_and(|i| i.link() == link)
+											}) {
+											return;
+										}
+										connect.exit_sample_vault();
+										connect.send(Command::Pair { link: link.clone() });
+										// Keep the card dismissible during
+										// admission.
+										if status.get_untracked() == PairStatus::Ready(None) {
+											connect.invite.set(None);
+											connect.pairing.set(true);
+										}
+									})
+							},
+						))
 						.child(
 							Button("Not now")
 								.class(theme::QUIET)
 								.test_id("invite-dismiss")
-								.on_press(move || dismiss.invite.set(None)),
+								.on_press(move || {
+									dismiss.cancel_pair();
+									dismiss.invite.set(None);
+									#[cfg(all(
+										target_arch = "wasm32",
+										any(feature = "ios", feature = "android"),
+										not(feature = "watch")
+									))]
+									readiness::mobile::editors(&dismiss);
+								}),
 						),
 				)
 		},
@@ -1994,8 +2376,15 @@ fn welcome_view(state: &State) -> Element {
 						.class(theme::PRIMARY)
 						.test_id("get-started")
 						.on_press(move || {
+							start.cancel_pair();
 							start.problem.set(None);
 							start.pairing.set(true);
+							#[cfg(all(
+								target_arch = "wasm32",
+								any(feature = "ios", feature = "android"),
+								not(feature = "watch")
+							))]
+							readiness::mobile::editors(&start);
 						}),
 				)
 				.child(
@@ -2065,8 +2454,15 @@ fn pair_stage(state: &State) -> Element {
 					.class(theme::QUIET)
 					.test_id("back")
 					.on_press(move || {
+						back.cancel_pair();
 						back.problem.set(None);
 						back.pairing.set(false);
+						#[cfg(all(
+							target_arch = "wasm32",
+							any(feature = "ios", feature = "android"),
+							not(feature = "watch")
+						))]
+						readiness::mobile::editors(&back);
 					})
 			},
 		))
@@ -2167,6 +2563,7 @@ fn status_pill(collecting: bool) -> Element {
 /// What the phone is doing now, and the switch that starts or stops it.
 fn hero(state: &State) -> Element {
 	let snapshot = state.snapshot;
+	let collection = state.collection;
 	let problem = state.problem;
 	let message = move || {
 		let err = problem.with(Clone::clone);
@@ -2176,6 +2573,7 @@ fn hero(state: &State) -> Element {
 		})
 	};
 	let toggle = state.clone();
+	let stop = state.clone();
 	View()
 		.class(theme::HERO)
 		.child(
@@ -2183,18 +2581,52 @@ fn hero(state: &State) -> Element {
 				.class(theme::TITLE)
 				.test_id("headline"),
 		)
-		.child(Show(
-			move || message().is_some(),
+		// Empty reactive regions still participate in the hero's flex gap.
+		// Keep all optional feedback in the original status slot.
+		.child(For(
 			move || {
-				Text(move || message().unwrap_or_default())
-					.class(theme::MUTED)
-					.test_id("notice")
+				let notice = message();
+				let (issue, blocked) = collection.with(|c| {
+					(
+						c.notice,
+						c.blocked_reason(CollectionRequest::Start).is_some(),
+					)
+				});
+				let show_stop = blocked && !snapshot.with(|s| s.collecting);
+				(notice.is_some() || issue.is_some() || show_stop)
+					.then_some((notice, issue, show_stop))
+					.into_iter()
+					.collect::<Vec<_>>()
+			},
+			Clone::clone,
+			move |(notice, issue, show_stop)| {
+				View()
+					.class("gap-4")
+					.children(notice.map(|text| Text(text).class(theme::MUTED).test_id("notice")))
+					.children(issue.map(|text| {
+						Text(text)
+							.aria_live(leptoskit::native::Live::Polite)
+							.accessibility_label(text)
+							.test_id("collection-status")
+							.class(theme::BODY)
+					}))
+					.children(show_stop.then(|| {
+						let stop = stop.clone();
+						Button("Stop collection even if the status is out of date")
+							.class(theme::SECONDARY)
+							.test_id("stop-unconfirmed")
+							.on_press(move || stop.send(Command::Collect { enabled: false }))
+					}))
 			},
 		))
 		.child(For(
-			move || vec![snapshot.with(|s| s.collecting)],
+			move || {
+				let starting = collection
+					.with(|c| c.pending == Some(CollectionRequest::Start) && !c.cancelled);
+				vec![(snapshot.with(|s| s.collecting), starting)]
+			},
 			Clone::clone,
-			move |collecting| {
+			move |(collecting, starting)| {
 				let toggle = toggle.clone();
 				View()
 					.class(
@@ -2211,7 +2643,7 @@ fn hero(state: &State) -> Element {
 							),
 					)
 					.child(
-						Switch(collecting)
+						Switch(collecting || starting)
 							.accessibility_label("Collect on this phone")
 							.test_id("collecting")
 							.on_toggle(move |enabled| {
@@ -2312,7 +2744,7 @@ fn vault_card(state: &State) -> Element {
 fn vault_view(state: &State, part: &VaultPart) -> Element {
 	let place = part.vault.clone().unwrap_or_default();
 	match &part.link {
-		Link::Unpaired => pair_view(state),
+		Link::Unpaired => state.editor(pair_view),
 		Link::Connecting => {
 			View()
 				.class(theme::CARD)
@@ -2471,6 +2903,8 @@ fn vault_view(state: &State, part: &VaultPart) -> Element {
 /// paste always available as a fallback.
 fn pair_view(state: &State) -> Element {
 	let link = state.link;
+	let edit = state.clone();
+	let status = state.pair_status;
 	let connect = state.clone();
 	View()
 		.class("gap-3")
@@ -2508,23 +2942,35 @@ fn pair_view(state: &State) -> Element {
 						.placeholder("quant://link?addr=…")
 						.accessibility_label("Pairing link")
 						.test_id("link")
-						.on_change(move |text: &str| link.set(text.to_owned())),
-				)
-				.child(
-					Button("Connect")
-						.class(theme::PRIMARY)
-						.test_id("connect")
-						.on_press(move || {
-							let link = connect.link.get_untracked();
-							if link.trim().is_empty() {
-								connect.problem.set(Some(
-									"Paste the link `quant link` prints first".to_owned(),
-								));
-							} else {
-								connect.send(Command::Pair { link });
+						.on_change(move |text: &str| {
+							if edit.editor_open() && link.with_untracked(|old| old != text) {
+								edit.cancel_pair();
+								link.set(text.to_owned());
 							}
 						}),
-				),
+				)
+				.child(Show(
+					move || status.get().available(),
+					move || {
+						let connect = connect.clone();
+						Button("Connect")
+							.class(theme::PRIMARY)
+							.test_id("connect")
+							.on_press(move || {
+								if !status.get_untracked().available() {
+									return;
+								}
+								let link = connect.link.get_untracked();
+								if link.trim().is_empty() {
+									connect.problem.set(Some(
+										"Paste the link `quant link` prints first".to_owned(),
+									));
+								} else {
+									connect.send(Command::Pair { link });
+								}
+							})
+					},
+				)),
 		)
 }
 
@@ -2548,6 +2994,7 @@ fn forget_button(state: &State, label: &'static str, class: &'static str) -> Ele
 		.class(class)
 		.test_id("forget")
 		.on_press(move || {
+			state.cancel_pair();
 			state.link.set(String::new());
 			state.send(Command::Forget);
 		})
@@ -2682,6 +3129,7 @@ fn permissions_card(state: &State) -> Element {
 #[cfg(companion_ui)]
 fn permission_row(state: &State, step: Step, grant: Grant) -> Element {
 	let state = state.clone();
+	let collection = state.collection;
 	let granted = grant == Grant::Granted;
 	View()
 		.class(theme::ROW)
@@ -2710,14 +3158,20 @@ fn permission_row(state: &State, step: Step, grant: Grant) -> Element {
 		)
 		.children((!granted).then(|| Text(step.why()).class(theme::MUTED)))
 		.children((!granted).then(|| {
-			Button(step.ask())
-				.class(if step == Step::Location {
-					theme::PRIMARY
-				} else {
-					theme::SECONDARY
-				})
-				.test_id(format!("allow-{}", step.id()))
-				.on_press(move || state.act(Action::Allow(step)))
+			Show(
+				move || collection.with(|c| c.pending != Some(CollectionRequest::Allow(step))),
+				move || {
+					let state = state.clone();
+					Button(step.ask())
+						.class(if step == Step::Location {
+							theme::PRIMARY
+						} else {
+							theme::SECONDARY
+						})
+						.test_id(format!("allow-{}", step.id()))
+						.on_press(move || state.act(Action::Allow(step)))
+				},
+			)
 		}))
 }
 
@@ -3063,6 +3517,51 @@ mod tests {
 			.unwrap();
 		// Nothing can be delivered to a vault that is not answering.
 		assert!(tester.query_by_text("Deliver now").unwrap().is_none());
+	}
+
+	#[test]
+	fn pending_and_unconfirmed_collection_can_both_be_stopped_from_the_hero() {
+		let (mut tester, state, done) = harness(Snapshot {
+			collecting: false,
+			headline: "Paused".into(),
+			session_nonce: "session".into(),
+			vault_generation: 1,
+			device_id: Some("phone".into()),
+			..ready()
+		});
+		let start = Action::Command(Command::Collect { enabled: true });
+		assert!(matches!(
+			collection::route(&state, &start),
+			collection::Route::Check(_)
+		));
+		tester.pump();
+		let pending = "Checking before starting collection. Switch off to cancel.";
+		tester.get_by_text(pending).unwrap();
+		tester.tap(&Finder::test_id("collecting")).unwrap();
+
+		let issue = "Couldn’t confirm the collection request.";
+		state.problem.set(Some("Vault out of reach".into()));
+		state.collection.set(CollectionControl {
+			notice: Some(issue),
+			blocked: vec![(CollectionRequest::Start, issue)],
+			..CollectionControl::default()
+		});
+		tester.pump();
+		assert!(tester.query_by_text(pending).unwrap().is_none());
+		tester.get_by_text("Vault out of reach").unwrap();
+		tester.get_by_text(issue).unwrap();
+		// The fallback stop action must outlive both transient messages.
+		state.problem.set(None);
+		state.collection.update(|c| c.notice = None);
+		tester.pump();
+		assert!(tester.query_by_text(issue).unwrap().is_none());
+		tester.tap(&Finder::test_id("stop-unconfirmed")).unwrap();
+		let stop = Action::Command(Command::Collect { enabled: false });
+		assert_eq!(*done.lock().unwrap(), [stop.clone(), stop]);
+
+		state.collection.set(CollectionControl::default());
+		tester.pump();
+		tester.get_by_text("12 readings · last 14:02").unwrap();
 	}
 
 	#[test]
@@ -3666,6 +4165,27 @@ mod tests {
 		assert!(state.vault_ui.get_untracked().streams.is_empty());
 		tester.get_by_text("Access ended").unwrap();
 		assert!(state.snapshot.get_untracked().collecting);
+	}
+
+	#[test]
+	fn ask_check_submission_is_visible_after_restart_without_a_draft() {
+		let (mut tester, state, done) =
+			phone_viewport(ready_with_companion(StatsAccess::Ready, StatsAccess::Ready));
+		tester.tap(&Finder::test_id("tab-ask")).unwrap();
+		tester.get_by_text("Check submission").unwrap();
+		assert!(state.ask_ui.get_untracked().draft_question.is_empty());
+		done.lock().unwrap().clear();
+		tester
+			.tap(&Finder::test_id("ask-check-submission"))
+			.unwrap();
+		tester.get_by_text("Checking submission…").unwrap();
+		tester
+			.tap(&Finder::test_id("ask-check-submission"))
+			.unwrap();
+		assert_eq!(
+			*done.lock().unwrap(),
+			[Action::Command(Command::RecoverCompanionMessage)]
+		);
 	}
 
 	#[test]

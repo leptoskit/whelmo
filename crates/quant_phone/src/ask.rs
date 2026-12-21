@@ -11,10 +11,8 @@ use quant_api::CompanionAgent;
 use quant_api::CompanionMessageId;
 use quant_api::CompanionMessageStatus;
 use quant_api::CompanionMessageView;
-use quant_api::CompanionSend;
 use quant_client::Client;
 use quant_client::ClientError;
-use quant_core::ClientId;
 use quant_model::phone::CompanionAgentRow;
 use quant_model::phone::CompanionMessageRow;
 use quant_model::phone::CompanionReplyStatus;
@@ -50,28 +48,6 @@ pub async fn messages(
 	Ok((rows, words::when(now, now, tz)))
 }
 
-/// Send one question to an approved agent, reusing `dedupe` across unresolved
-/// retries so the vault returns the original message instead of creating a
-/// duplicate.
-pub async fn send(
-	client: &Client,
-	to: ClientId,
-	question: String,
-	dedupe: String,
-	tz: &TimeZone,
-) -> Result<CompanionMessageRow, ClientError> {
-	let now = Timestamp::now();
-	let message = client
-		.send_companion_message(&CompanionSend {
-			to,
-			question,
-			purpose: None,
-			dedupe,
-		})
-		.await?;
-	Ok(shape_message(message, now, tz))
-}
-
 /// Fetch one of this companion's own messages and any actual reply.
 pub async fn message(
 	client: &Client,
@@ -101,7 +77,11 @@ fn shape_agent(agent: CompanionAgent) -> CompanionAgentRow {
 	}
 }
 
-fn shape_message(view: CompanionMessageView, now: Timestamp, tz: &TimeZone) -> CompanionMessageRow {
+pub(crate) fn shape_message(
+	view: CompanionMessageView,
+	now: Timestamp,
+	tz: &TimeZone,
+) -> CompanionMessageRow {
 	let status = match view.status {
 		CompanionMessageStatus::Open => CompanionReplyStatus::Waiting,
 		CompanionMessageStatus::Answered => CompanionReplyStatus::Answered,

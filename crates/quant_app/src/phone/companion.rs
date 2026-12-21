@@ -196,6 +196,11 @@ fn render_access(state: &State, part: &AccessView<'_>) -> Element {
 }
 
 fn capability_toggles(state: &State, part: &AccessView<'_>) -> Element {
+	let (stats, ask) = (part.cap_stats, part.cap_ask);
+	state.editor(move |state| toggles(state, stats, ask))
+}
+
+fn toggles(state: &State, stats: bool, ask: bool) -> Element {
 	let stats_sig = state.cap_stats;
 	let ask_sig = state.cap_ask;
 	View()
@@ -217,7 +222,7 @@ fn capability_toggles(state: &State, part: &AccessView<'_>) -> Element {
 							),
 					)
 					.child(
-						Switch(part.cap_stats)
+						Switch(stats)
 							.accessibility_label("Select stats access")
 							.test_id("cap-stats")
 							.on_toggle(move |on| stats_sig.set(on)),
@@ -241,7 +246,7 @@ fn capability_toggles(state: &State, part: &AccessView<'_>) -> Element {
 							),
 					)
 					.child(
-						Switch(part.cap_ask)
+						Switch(ask)
 							.accessibility_label("Select Ask agents")
 							.test_id("cap-ask")
 							.on_toggle(move |on| ask_sig.set(on)),

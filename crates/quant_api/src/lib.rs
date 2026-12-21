@@ -105,6 +105,9 @@ pub mod routes {
 	/// `GET /v1/companion/messages/{id}`: one of the requester's messages
 	/// and its actual reply.
 	pub const COMPANION_MESSAGE: &str = "/v1/companion/messages/{id}";
+	/// `POST` [`CompanionMessageReceiptRequest`](super::CompanionMessageReceiptRequest):
+	/// look up a submission by the authenticated requester's key.
+	pub const COMPANION_MESSAGE_RECEIPT: &str = "/v1/companion/message-receipt";
 	/// `GET`: open messages addressed to the agent, oldest first. A pull:
 	/// listing marks nothing read.
 	pub const INBOX: &str = "/v1/inbox";
@@ -1486,6 +1489,27 @@ pub struct CompanionSend {
 	/// one when composing and reuse it when retrying: the vault returns the
 	/// original message instead of creating a second question.
 	pub dedupe: String,
+}
+
+/// Signed body for [`routes::COMPANION_MESSAGE_RECEIPT`]. Keep the opaque
+/// key out of URLs and diagnostics.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CompanionMessageReceiptRequest {
+	/// The exact idempotency key from [`CompanionSend`].
+	pub dedupe: String,
+}
+
+/// Proof of a stored submission only. No question, answer or retry key.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CompanionMessageReceipt {
+	/// The submitted message.
+	pub id: CompanionMessageId,
+	/// The authenticated companion that sent it.
+	pub requester: ClientId,
+	/// The agent addressed by the submission.
+	pub recipient: ClientId,
 }
 
 /// `POST` [`routes::INBOX_ANSWER`]: the addressed agent's actual reply.
