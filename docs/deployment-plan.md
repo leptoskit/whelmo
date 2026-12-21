@@ -1025,19 +1025,35 @@ to verify an integrated candidate. Any future network listener needs HTTPS.
 the main Mac passed 154 `quant_app` iOS-feature library tests and strict host
 and Wasm Clippy checks. Both iOS and Android guests built and passed Binaryen
 validation with four LeptosKit SDK crates locked to Git revision
-`52f547cbefdeea0d6eef3ba3a0398b11e6f63ed3`. Keep CodePush off and repeat
-interruption and restart checks on devices before any pilot. The earlier
-emulator results below cover a different revision.
+`52f547cbefdeea0d6eef3ba3a0398b11e6f63ed3`. That evidence predates the
+return to the published SDK. Repeat both guest builds and device interruption
+and restart checks before any pilot. The earlier emulator results below cover
+a different revision.
+
+**Store builds.** Published LeptosKit 0.5.1 lacks the rollout API and host
+plugin. Keep `[codepush].enabled = false` in the root `leptoskit.toml`. Select
+`--app-target ios` or `--app-target android` for public builds. The SDK passes
+that selection to Cargo as `LEPTOSKIT_APP_TARGET`. The target name, declared
+platform and Cargo feature must match. Leave the public target's CodePush
+override unset or explicitly disabled. These builds omit update readiness even
+when an internal target is enabled. The native worker checkpoint, pairing
+review and Ask receipt recovery remain available.
+
+Internal, unknown, mismatched or ambiguous selections require the rollout API.
+Without a selector, raw Cargo builds require it unless the whole manifest is
+unambiguously off and neither internal target is configured. Expect governed
+builds to fail on 0.5.1. Pin a compatible published SDK and verify both native
+hosts before enabling a pilot. A missing, disabled or failing plugin on a
+governed phone cannot authorize new sensitive work.
 
 **Deployment order.** Keep global CodePush off. Upgrade the vault daemon first
 for signed, requester-only `POST /v1/companion/message-receipt` lookups. Then
 bootstrap each [internal target](store/internal-codepush.md) with a native
 install containing the compatible rollout host, phone worker and bundled guest.
 Verify the installed native before any guest update. A guest alone cannot add
-the worker checkpoint or receipt lookup. Explicitly disabled rollout hides
-readiness and allows normal operations. Missing or failed admission blocks new
-pairing, collection starts, permission requests and Ask sends. Stopping and
-existing sync remain available.
+the worker checkpoint or receipt lookup. On governed phones, failed admission
+blocks new pairing, collection starts, permission requests and Ask sends.
+Stopping and existing sync remain available.
 
 **Before restart, upgrade or rollback**, finish or deliberately discard drafts
 in every window. Unsent Ask drafts live only in memory. Preserve the app's private
@@ -1065,9 +1081,10 @@ the rollback build can read the preserved state before switching.
   uncertain, leave the marker intact and use **Check again** later. Never
   resend the link.
 
-**Readiness.** Finish access changes and link reviews, unlock storage and let
-pending work finish. Return to **Phone** in every window. When the host requests
-recovery at an idle safe point, tap **Check update readiness**. The offline check
+**Readiness (governed phones only).** Finish access changes and link reviews,
+unlock storage and let pending work finish. Return to **Phone** in every
+window. When the host requests recovery at an idle safe point, tap
+**Check update readiness**. The offline check
 uses a fresh, single-use host receipt and verifies stable identity and collection
 state around the worker checkpoint. Storage errors, changed state, unresolved
 claims or outstanding work prevent confirmation. A lost callback can leave a

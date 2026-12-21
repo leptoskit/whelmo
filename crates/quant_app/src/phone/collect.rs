@@ -37,6 +37,8 @@ use leptoskit_bridge::Error;
 #[cfg(any(feature = "android", feature = "ios"))]
 use leptoskit_bridge::MethodId;
 use leptoskit_bridge::guest::Client;
+#[cfg(phone_rollout)]
+use leptoskit_bridge::guest::rollout;
 use leptoskit_plugin_app_usage as app_usage;
 use leptoskit_plugin_app_usage::guest::AppUsage;
 use leptoskit_plugin_background as background;
@@ -257,13 +259,38 @@ async fn ask_autorefresh(state: State) {
 	}
 }
 
-#[cfg(all(any(feature = "ios", feature = "android"), not(feature = "watch")))]
+// A configured phone guest requires a live permit. A disabled or missing
+// plugin on such a host is a deployment mismatch, never a store build.
+#[cfg(phone_rollout)]
+async fn begin_sensitive<E>(denied: E, unavailable: E) -> Result<Option<rollout::Token>, E> {
+	use rollout::Admission;
+	match rollout::begin(
+		rollout::Work::InFlight,
+		true,
+		rollout::Connectivity::Offline,
+	)
+	.await
+	{
+		Ok(Admission::Granted { token, .. }) => Ok(Some(token)),
+		Ok(Admission::Denied(_)) => Err(denied),
+		Ok(Admission::Disabled) | Err(_) => Err(unavailable),
+	}
+}
+
+#[cfg(phone_rollout)]
+async fn complete_sensitive(token: rollout::Token) -> bool {
+	rollout::complete(&token, rollout::Connectivity::Offline)
+		.await
+		.is_ok()
+}
+
+#[cfg(phone_rollout)]
 pub(super) fn busy() -> bool {
 	RUN.with(|r| r.health.get() || r.usage.get() || r.syncing.get() || r.again.get())
 }
 
 fn spawn_action(owner: &State, task: impl Future<Output = ()> + 'static) {
-	#[cfg(all(any(feature = "ios", feature = "android"), not(feature = "watch")))]
+	#[cfg(phone_rollout)]
 	{
 		let state = owner.clone();
 		let activity = state.recovery.activity();
@@ -274,7 +301,7 @@ fn spawn_action(owner: &State, task: impl Future<Output = ()> + 'static) {
 			super::readiness::mobile::discover(&state);
 		});
 	}
-	#[cfg(not(all(any(feature = "ios", feature = "android"), not(feature = "watch"))))]
+	#[cfg(not(phone_rollout))]
 	{
 		let _ = owner;
 		spawn(task);
@@ -470,54 +497,22 @@ pub fn act(state: &State, action: Action) {
 					question,
 					dedupe,
 				};
-				#[cfg(all(any(feature = "android", feature = "ios"), not(feature = "watch")))]
-				{
-					use leptoskit_bridge::guest::rollout;
-					use leptoskit_bridge::guest::rollout::Admission;
-					use leptoskit_bridge::guest::rollout::Connectivity;
-					use leptoskit_bridge::guest::rollout::Work;
-
-					use super::submission;
-					submission::send(
-						&state,
-						request_id,
-						command,
-						async {
-							match rollout::begin(Work::InFlight, true, Connectivity::Offline).await
-							{
-								Ok(Admission::Disabled) => Ok(None),
-								Ok(Admission::Granted { token, .. }) => Ok(Some(token)),
-								Ok(Admission::Denied(_)) => Err(submission::DENIED),
-								Err(_) => Err(submission::UNAVAILABLE),
-							}
-						},
-						bridge::watch(0),
-						bounded_call,
-						async |token| {
-							rollout::complete(&token, Connectivity::Offline)
-								.await
-								.is_ok()
-						},
-					)
-					.await;
-				}
-				#[cfg(not(all(
-					any(feature = "android", feature = "ios"),
-					not(feature = "watch")
-				)))]
-				{
-					// Other companion guests have no rollout plugin.
-					super::submission::send(
-						&state,
-						request_id,
-						command,
-						std::future::ready(Ok(None::<()>)),
-						bridge::watch(0),
-						bounded_call,
-						async |()| true,
-					)
-					.await;
-				}
+				super::submission::send(
+					&state,
+					request_id,
+					command,
+					#[cfg(phone_rollout)]
+					begin_sensitive(super::submission::DENIED, super::submission::UNAVAILABLE),
+					#[cfg(not(phone_rollout))]
+					std::future::ready(Ok(None::<std::convert::Infallible>)),
+					bridge::watch(0),
+					bounded_call,
+					#[cfg(phone_rollout)]
+					complete_sensitive,
+					#[cfg(not(phone_rollout))]
+					async |never| match never {},
+				)
+				.await;
 			}
 			#[cfg(companion_ui)]
 			Action::CheckAskMessage { id, request_id } => {
@@ -551,28 +546,17 @@ pub(super) async fn bounded_call(command: &Command) -> quant_model::phone::Reply
 
 #[cfg(all(any(feature = "android", feature = "ios"), not(feature = "watch")))]
 async fn admit_collection(state: State, attempt: super::collection::Attempt) {
-	use leptoskit_bridge::guest::rollout;
-	use leptoskit_bridge::guest::rollout::Admission;
-	use leptoskit_bridge::guest::rollout::Connectivity;
-	use leptoskit_bridge::guest::rollout::Work;
-
 	use super::CollectionRequest;
-	use super::collection::DENIED;
 	use super::collection::Outcome;
-	use super::collection::UNAVAILABLE;
 
 	let mut permission = None;
 	let current = attempt
 		.run(
 			&state,
-			async {
-				match rollout::begin(Work::InFlight, true, Connectivity::Offline).await {
-					Ok(Admission::Disabled) => Ok(None),
-					Ok(Admission::Granted { token, .. }) => Ok(Some(token)),
-					Ok(Admission::Denied(_)) => Err(DENIED),
-					Err(_) => Err(UNAVAILABLE),
-				}
-			},
+			#[cfg(phone_rollout)]
+			begin_sensitive(super::collection::DENIED, super::collection::UNAVAILABLE),
+			#[cfg(not(phone_rollout))]
+			std::future::ready(Ok(None::<std::convert::Infallible>)),
 			async |request| {
 				match request {
 					CollectionRequest::Start => {
@@ -594,11 +578,10 @@ async fn admit_collection(state: State, attempt: super::collection::Attempt) {
 					}
 				}
 			},
-			async |token| {
-				rollout::complete(&token, Connectivity::Offline)
-					.await
-					.is_ok()
-			},
+			#[cfg(phone_rollout)]
+			complete_sensitive,
+			#[cfg(not(phone_rollout))]
+			async |never| match never {},
 		)
 		.await;
 	// Stale or ambiguous replies leave reconciliation to the ordinary
@@ -616,20 +599,18 @@ pub(super) fn recover_pairing(owner: State, check: super::pairing::Recovery) {
 	});
 }
 
-// collect itself is a native phone Wasm module. Only the iOS and Android
-// phone guests use the rollout plugin, never the watch or desktop guests.
+// Pairing markers and local review also protect store installs without
+// CodePush.
 #[cfg(all(any(feature = "android", feature = "ios"), not(feature = "watch")))]
 pub(super) mod mobile_pair {
-	use leptoskit_bridge::guest::rollout;
-	use leptoskit_bridge::guest::rollout::Admission;
-	use leptoskit_bridge::guest::rollout::Connectivity;
-	use leptoskit_bridge::guest::rollout::Work;
 	use quant_model::phone::Reply;
 
 	use super::super::PairStatus;
+	#[cfg(phone_rollout)]
 	use super::super::pairing::DENIED;
 	use super::super::pairing::Host;
 	use super::super::pairing::Marker;
+	#[cfg(phone_rollout)]
 	use super::super::pairing::UNAVAILABLE;
 	use super::Command;
 	use super::KEY_SERVICE;
@@ -644,7 +625,10 @@ pub(super) mod mobile_pair {
 	}
 
 	impl Host for Mobile {
-		type Token = rollout::Token;
+		#[cfg(phone_rollout)]
+		type Token = super::rollout::Token;
+		#[cfg(not(phone_rollout))]
+		type Token = std::convert::Infallible;
 
 		async fn pending(&self) -> Result<Option<Marker>, ()> {
 			let store = SecureStore::new().map_err(|_| ())?;
@@ -667,13 +651,14 @@ pub(super) mod mobile_pair {
 			bridge::watch(0).await.map_err(|_| ())
 		}
 
-		async fn begin(&self) -> Result<Option<Self::Token>, PairStatus> {
-			// Neither a vault link nor a cached snapshot proves connectivity.
-			match rollout::begin(Work::InFlight, true, Connectivity::Offline).await {
-				Ok(Admission::Disabled) => Ok(None),
-				Ok(Admission::Granted { token, .. }) => Ok(Some(token)),
-				Ok(Admission::Denied(_)) => Err(DENIED),
-				Err(_) => Err(UNAVAILABLE),
+		fn begin(&self) -> impl Future<Output = Result<Option<Self::Token>, PairStatus>> {
+			#[cfg(phone_rollout)]
+			{
+				super::begin_sensitive(DENIED, UNAVAILABLE)
+			}
+			#[cfg(not(phone_rollout))]
+			{
+				std::future::ready(Ok(None))
 			}
 		}
 
@@ -703,10 +688,15 @@ pub(super) mod mobile_pair {
 		}
 
 		async fn complete(&self, token: Self::Token) -> Result<(), ()> {
-			rollout::complete(&token, Connectivity::Offline)
-				.await
-				.map(|_| ())
-				.map_err(|_| ())
+			#[cfg(phone_rollout)]
+			{
+				super::complete_sensitive(token)
+					.await
+					.then_some(())
+					.ok_or(())
+			}
+			#[cfg(not(phone_rollout))]
+			match token {}
 		}
 	}
 }
@@ -745,10 +735,7 @@ async fn watch_links(state: State) {
 						#[cfg(companion_ui)]
 						state.exit_sample_vault();
 						state.invite.set(Some(invite));
-						#[cfg(all(
-							any(feature = "ios", feature = "android"),
-							not(feature = "watch")
-						))]
+						#[cfg(phone_rollout)]
 						super::readiness::mobile::editors(&state);
 					}
 					None => {
@@ -777,12 +764,12 @@ async fn follow(state: State) {
 			Ok(snapshot) => {
 				seen = snapshot.version;
 				let now = (snapshot.collecting, snapshot.storage == Storage::Open);
-				#[cfg(all(any(feature = "ios", feature = "android"), not(feature = "watch")))]
+				#[cfg(phone_rollout)]
 				let changed_link = state
 					.snapshot
 					.with_untracked(|previous| previous.link != snapshot.link);
 				state.apply_snapshot(snapshot);
-				#[cfg(all(any(feature = "ios", feature = "android"), not(feature = "watch")))]
+				#[cfg(phone_rollout)]
 				if changed_link {
 					super::readiness::mobile::editors(&state);
 				}
@@ -1232,7 +1219,7 @@ fn sync(state: &State) {
 		RUN.with(|run| run.syncing.set(false));
 		// The existing periodic sync also notices a bundle staged after launch.
 		// Probe only after the collector releases its busy flag.
-		#[cfg(all(any(feature = "ios", feature = "android"), not(feature = "watch")))]
+		#[cfg(phone_rollout)]
 		super::readiness::mobile::discover(&state);
 	});
 }
@@ -1527,7 +1514,7 @@ fn read_usage(state: &State) {
 				.set(Some(format!("App usage could not be read: {error}")));
 		}
 		RUN.with(|run| run.usage.set(false));
-		#[cfg(all(any(feature = "ios", feature = "android"), not(feature = "watch")))]
+		#[cfg(phone_rollout)]
 		super::readiness::mobile::discover(&state);
 	});
 }
@@ -1680,7 +1667,7 @@ async fn hand_over(state: &State, reading: &Reading<'_>) {
 		));
 		return;
 	};
-	#[cfg(all(any(feature = "ios", feature = "android"), not(feature = "watch")))]
+	#[cfg(phone_rollout)]
 	let _handoff = state.recovery.handoff();
 	let reply = bridge::reading(&frame).await;
 	if !reply.ok {
@@ -1845,7 +1832,7 @@ fn read_health(state: &State) {
 				.set(Some(format!("Health store sync paused: {error}")));
 		}
 		RUN.with(|run| run.health.set(false));
-		#[cfg(all(any(feature = "ios", feature = "android"), not(feature = "watch")))]
+		#[cfg(phone_rollout)]
 		super::readiness::mobile::discover(&state);
 	});
 }

@@ -45,7 +45,7 @@ pub(in crate::phone) fn discover(state: &State) {
 pub(super) enum Lease {
 	Closed,
 	Opening,
-	Open(Option<rollout::Token>),
+	Open(rollout::Token),
 	Failed,
 }
 
@@ -73,8 +73,7 @@ pub(in crate::phone) fn update_lease(state: &State, allow_open: bool) {
 			let state = state.clone();
 			spawn(async move {
 				let lease = match rollout::begin(Work::Unsaved, false, Offline).await {
-					Ok(Admission::Granted { token, .. }) => Lease::Open(Some(token)),
-					Ok(Admission::Disabled) => Lease::Open(None),
+					Ok(Admission::Granted { token, .. }) => Lease::Open(token),
 					_ => Lease::Failed,
 				};
 				let opened = matches!(lease, Lease::Open(_));
@@ -89,7 +88,7 @@ pub(in crate::phone) fn update_lease(state: &State, allow_open: bool) {
 		control
 			.lease
 			.update(|lease| std::mem::swap(lease, &mut previous));
-		if let Lease::Open(Some(token)) = previous {
+		if let Lease::Open(token) = previous {
 			let settling = control.activity();
 			let state = state.clone();
 			spawn(async move {

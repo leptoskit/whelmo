@@ -18,8 +18,10 @@ use super::Step;
 
 const UNKNOWN: &str = "Couldn’t confirm the request. Check collection and system permissions \
                        before restarting whelmo.";
+#[cfg(any(test, phone_rollout))]
 pub(super) const DENIED: &str =
 	"Update whelmo to start collection or request a permission. You can still stop collection.";
+#[cfg(any(test, phone_rollout))]
 pub(super) const UNAVAILABLE: &str =
 	"Couldn’t check whether this request is allowed. Try again later.";
 
@@ -171,7 +173,7 @@ impl Attempt {
 			}
 	}
 
-	// Only explicit Disabled maps to Ok(None). All exits consume at most one
+	// Only builds without rollout pass Ok(None). All exits consume at most one
 	// token. Unknown native effects keep the hold and never queue a retry.
 	pub(super) async fn run<T>(
 		self,

@@ -45,16 +45,11 @@ pub mod companion;
 mod pairing;
 #[cfg(all(
 	companion_ui,
-	any(
-		test,
-		all(
-			target_arch = "wasm32",
-			any(feature = "ios", feature = "android"),
-			not(feature = "watch")
-		)
-	)
+	any(phone_rollout, all(test, not(target_arch = "wasm32")))
 ))]
 mod readiness;
+#[cfg(test)]
+mod rollout_config;
 #[cfg(companion_ui)]
 pub mod sample;
 #[cfg(companion_ui)]
@@ -762,14 +757,7 @@ pub struct State {
 	collection: RwSignal<CollectionControl>,
 	#[cfg(all(
 		companion_ui,
-		any(
-			test,
-			all(
-				target_arch = "wasm32",
-				any(feature = "ios", feature = "android"),
-				not(feature = "watch")
-			)
-		)
+		any(phone_rollout, all(test, not(target_arch = "wasm32")))
 	))]
 	recovery: readiness::Control,
 	/// Which of the three companion segments is active.
@@ -921,14 +909,7 @@ impl State {
 		if self.sample_only {
 			return;
 		}
-		#[cfg(any(
-			test,
-			all(
-				target_arch = "wasm32",
-				any(feature = "ios", feature = "android"),
-				not(feature = "watch")
-			)
-		))]
+		#[cfg(any(phone_rollout, all(test, not(target_arch = "wasm32"))))]
 		self.recovery.follow(self, &snapshot);
 		if self.collection.with_untracked(|c| c.pending.is_some())
 			&& self.snapshot.with_untracked(|old| {
@@ -1081,14 +1062,7 @@ impl State {
 			pairing: RwSignal::new(false),
 			pair_status: RwSignal::new(PairStatus::Ready(None)),
 			collection: RwSignal::new(CollectionControl::default()),
-			#[cfg(any(
-				test,
-				all(
-					target_arch = "wasm32",
-					any(feature = "ios", feature = "android"),
-					not(feature = "watch")
-				)
-			))]
+			#[cfg(any(phone_rollout, all(test, not(target_arch = "wasm32"))))]
 			recovery: readiness::Control::new(),
 			segment: RwSignal::new(Segment::Phone),
 			vault_ui,
@@ -1153,14 +1127,7 @@ impl State {
 		self.cancel_pair();
 		self.cancel_collection_request();
 		self.sample_open.set(true);
-		#[cfg(any(
-			test,
-			all(
-				target_arch = "wasm32",
-				any(feature = "ios", feature = "android"),
-				not(feature = "watch")
-			)
-		))]
+		#[cfg(any(phone_rollout, all(test, not(target_arch = "wasm32"))))]
 		self.recovery.changed();
 		true
 	}
@@ -1189,30 +1156,18 @@ impl State {
 	}
 
 	fn editor_open(&self) -> bool {
-		#[cfg(all(
-			target_arch = "wasm32",
-			any(feature = "ios", feature = "android"),
-			not(feature = "watch")
-		))]
+		#[cfg(phone_rollout)]
 		{
 			!self.sample_only && self.recovery.editor_open()
 		}
-		#[cfg(not(all(
-			target_arch = "wasm32",
-			any(feature = "ios", feature = "android"),
-			not(feature = "watch")
-		)))]
+		#[cfg(not(phone_rollout))]
 		{
 			!self.sample_only
 		}
 	}
 
 	fn editor(&self, render: impl Fn(&Self) -> Element + Send + Sync + 'static) -> Element {
-		#[cfg(all(
-			target_arch = "wasm32",
-			any(feature = "ios", feature = "android"),
-			not(feature = "watch")
-		))]
+		#[cfg(phone_rollout)]
 		if !self.sample_only {
 			return readiness::mobile::editor(self, render);
 		}
@@ -1264,11 +1219,7 @@ impl State {
 		if self.manage_access.get_untracked() {
 			self.manage_access.set(false);
 		}
-		#[cfg(all(
-			target_arch = "wasm32",
-			any(feature = "ios", feature = "android"),
-			not(feature = "watch")
-		))]
+		#[cfg(phone_rollout)]
 		readiness::mobile::editors(self);
 		match segment {
 			Segment::Phone => {}
@@ -2041,14 +1992,7 @@ pub fn Screen(state: State) -> Element {
 					.child(invite_card(&state))
 					.child(stage_view(&state))
 					.children([
-						#[cfg(any(
-							test,
-							all(
-								target_arch = "wasm32",
-								any(feature = "ios", feature = "android"),
-								not(feature = "watch")
-							)
-						))]
+						#[cfg(any(phone_rollout, all(test, not(target_arch = "wasm32"))))]
 						readiness::view(&state),
 					]),
 			),
@@ -2302,11 +2246,7 @@ fn invite_card(state: &State) -> Element {
 								.on_press(move || {
 									dismiss.cancel_pair();
 									dismiss.invite.set(None);
-									#[cfg(all(
-										target_arch = "wasm32",
-										any(feature = "ios", feature = "android"),
-										not(feature = "watch")
-									))]
+									#[cfg(phone_rollout)]
 									readiness::mobile::editors(&dismiss);
 								}),
 						),
@@ -2379,11 +2319,7 @@ fn welcome_view(state: &State) -> Element {
 							start.cancel_pair();
 							start.problem.set(None);
 							start.pairing.set(true);
-							#[cfg(all(
-								target_arch = "wasm32",
-								any(feature = "ios", feature = "android"),
-								not(feature = "watch")
-							))]
+							#[cfg(phone_rollout)]
 							readiness::mobile::editors(&start);
 						}),
 				)
@@ -2457,11 +2393,7 @@ fn pair_stage(state: &State) -> Element {
 						back.cancel_pair();
 						back.problem.set(None);
 						back.pairing.set(false);
-						#[cfg(all(
-							target_arch = "wasm32",
-							any(feature = "ios", feature = "android"),
-							not(feature = "watch")
-						))]
+						#[cfg(phone_rollout)]
 						readiness::mobile::editors(&back);
 					})
 			},

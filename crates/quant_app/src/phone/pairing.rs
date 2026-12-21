@@ -26,6 +26,7 @@ const fn notice(message: &'static str) -> PairStatus {
 	PairStatus::Ready(Some(message))
 }
 
+#[cfg(any(test, phone_rollout))]
 pub(super) const DENIED: PairStatus =
 	notice("Update whelmo before connecting a new vault. You can keep using other features.");
 pub(super) const UNAVAILABLE: PairStatus =
@@ -48,7 +49,7 @@ const UNSETTLED: PairStatus = Locked(
 );
 const SENDING: PairStatus = Locked("Waiting for the vault to answer…");
 
-// None is exclusively the host's explicit Disabled response.
+// Only builds without rollout can proceed without a token.
 pub(super) trait Host {
 	type Token;
 	async fn pending(&self) -> Result<Option<Marker>, ()>;

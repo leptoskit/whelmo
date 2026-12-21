@@ -24,15 +24,9 @@ const UNKNOWN: &str = "Couldn’t confirm submission. Check submission and refre
 const RECOVERED: &str = "The vault received a pending question. Refresh your questions to review \
                          it. Nothing was resent.";
 const CHANGED: &str = "Nothing sent. Check your vault and selected agent before sending.";
-#[cfg(any(
-	test,
-	all(any(feature = "ios", feature = "android"), not(feature = "watch"))
-))]
+#[cfg(any(test, phone_rollout))]
 pub(super) const DENIED: &str = "Update whelmo before sending. You can still check a submission.";
-#[cfg(any(
-	test,
-	all(any(feature = "ios", feature = "android"), not(feature = "watch"))
-))]
+#[cfg(any(test, phone_rollout))]
 pub(super) const UNAVAILABLE: &str = "Couldn’t check whether sending is allowed. Try again later.";
 
 // The native worker bounds its own calls. Bound the guest callback too. A
@@ -113,7 +107,7 @@ fn same_owner(state: &State, fresh: &Snapshot) -> bool {
 	})
 }
 
-/// On iOS and Android only explicit Disabled yields Ok(None). Recheck the live
+/// Only builds without rollout pass Ok(None). Recheck the live
 /// editor and a fresh local worker snapshot after admission, before the one
 /// possible send.
 pub(super) async fn send<T>(
