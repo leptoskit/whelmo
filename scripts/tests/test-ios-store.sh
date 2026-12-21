@@ -673,8 +673,22 @@ make_fixture_repo() {
 	local repo=$1 version=${2:-0.1.0} build=${3:-7}
 	rm -rf "$repo"
 	mkdir -p "$repo/scripts"
-	printf '[app]\nname = "quant"\nversion = "%s"\n\n[targets.ios.native]\npackage_id = "dev.leptoskit.quant"\n' \
-		"$version" >"$repo/leptoskit.toml"
+	cat >"$repo/leptoskit.toml" <<EOF
+[app]
+name = "quant"
+version = "$version"
+default_target = "desktop"
+platforms = ["macos", "ios"]
+
+[targets.desktop]
+platform = "macos"
+
+[targets.ios]
+platform = "ios"
+
+[targets.ios.native]
+package_id = "dev.leptoskit.quant"
+EOF
 	printf '[workspace]\nmembers = []\n\n[workspace.package]\nversion = "%s"\n' "$version" >"$repo/Cargo.toml"
 	printf '{"build": %s}\n' "$build" >"$repo/build.json"
 	cp "$ROOT/scripts/release-common.sh" "$repo/scripts/release-common.sh"
@@ -1399,6 +1413,7 @@ echo scope >>"$REVIEW_LOG"
 while [[ $1 != -- ]]; do shift; done
 shift
 unset OP_SERVICE_ACCOUNT_TOKEN
+unset LEPTOSKIT_APP_TARGET
 export LEPTOSKIT_PUBLISH_APPLE_ISSUER_ID=mock-issuer LEPTOSKIT_PUBLISH_APPLE_KEY_ID=mock-id
 if [[ ${MOCK_MISSING_KEY:-} != true ]]; then export LEPTOSKIT_PUBLISH_APPLE_KEY=private-canary; fi
 exec "$@"
@@ -1414,6 +1429,10 @@ release)
 	jq --arg route "${MOCK_ROUTE:-store}" '. + {release_id:"fixture", $route}' "$4"
 	exit ;;
 esac
+# --platform selects the Apple destination, not the app configuration.
+grep -Fxq 'default_target = "desktop"' leptoskit.toml
+[[ $1 == --app-target && $2 == ios ]] || { echo 'expected explicit iOS app target' >&2; exit 1; }
+shift 2
 slot="$IOS_REVIEW_VOLUME/build-42"
 sha=$(shasum -a 256 <"$slot/verified.ipa" | awk '{print $1}')
 [[ ${*:1:18} == "publish apple --platform ios --artifact $slot/verified.ipa --sha256 $sha --team-id ABCDE12345 --app-id 6848247378 --bundle-id dev.leptoskit.quant --marketing-version 0.1.0 --build-number 42" ]]
@@ -1587,6 +1606,7 @@ MOCK
 	reject_review route 'completed delivery'
 	[[ $(grep -c "^upload $sha" "$REVIEW_LOG") == 1 && $(grep -c "^resume $sha" "$REVIEW_LOG") == 1 ]] ||
 		fail 'expected one upload and one exact-byte resume'
+	pass 'iOS target overrides desktop default in preflight, isolated submission and resume'
 	pass 'protected review gates, private IPA custody, credential separation, duplicate rejection and resume'
 )
 printf 'all iOS store tests passed\n'

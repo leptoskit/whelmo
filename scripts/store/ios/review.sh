@@ -119,7 +119,8 @@ if [[ $phase == route && $mode == auto ]]; then
 else
 	[[ $sha == "${IOS_REVIEW_SHA256:-}" ]] || fail 'trusted digest mismatch'
 fi
-args=(publish apple --platform ios --artifact "$ipa" --sha256 "$sha"
+# Select the iOS app configuration even when the manifest defaults to desktop.
+args=(--app-target ios publish apple --platform ios --artifact "$ipa" --sha256 "$sha"
 	--team-id "$IOS_REVIEW_TEAM_ID" --app-id "$app" --bundle-id "$bundle"
 	--marketing-version "$version" --build-number "$build")
 operation=submit
