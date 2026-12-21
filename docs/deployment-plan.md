@@ -145,6 +145,14 @@ secrets are used. Never retag an existing release tag. At this baseline the
 uploaded Apple iOS/macOS 1.0 build 1 is recorded as version `1.0.0` with
 `{"build": 1}` and must not be reused.
 
+[release.yml](../.github/workflows/release.yml) prepares the MonoChange PR
+and publishes only the verified merge on main. It calls the three protected
+signing workflows at that SHA. Record the PR, release and per-job results,
+and follow [release recovery](release.md#verification-and-recovery) for retries.
+The optional bootstrap planner stays off until the pinned CLI supports it.
+This automation ends at verification. Mac App Store distribution, submissions,
+CodePush and customer rollout remain separate gates.
+
 ### Update before freezing
 
 During candidate preparation, adopt the newest published Leptoskit release in
@@ -809,7 +817,7 @@ The test creates its own disposable key and checks signed synthetic phone
 and watch bundles and rejection of unsigned, debuggable, or incomplete
 bundles. CI still packages debug APKs for development.
 
-Stable releases published from `main` run the
+Verified MonoChange releases from `main` run the
 [Android store CI](store/android-ci.md) in
 `.github/workflows/android-store.yml`, which signs and verifies the phone Play
 AAB and the separately signed Solana APK in protected environments after their
@@ -1007,8 +1015,8 @@ to verify an integrated candidate. Any future network listener needs HTTPS.
 - [ ] Public claims/downloads match released platform capabilities.
 - [ ] Observation outcome and operational handover recorded.
 
-Before automating publication, add a release workflow that implements this
-sequence: explicit target/environment selection, candidate validation, artifact
+Before automating production promotion, extend the release workflow with
+explicit target/environment selection, candidate validation, artifact
 build and retention, staging verification, promotion by digest/package hash,
 and an evidence record. Reuse the current target checks; do not conflate a
 successful CI run with an already deployed release.

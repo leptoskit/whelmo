@@ -1,7 +1,7 @@
 name: ios-store
 
 # Automatic iOS verification with two focused outcomes:
-#   - published stable release (release: published): verify the release tag
+#   - release.yml workflow_call after publication: verify the release tag
 #     resolves to the exact event commit on main, then build and inspect a
 #     signed App Store IPA inside the protected `ios-store` environment;
 #   - manual workflow_dispatch on refs/heads/main: build and inspect an
@@ -9,11 +9,14 @@ name: ios-store
 #     environment.
 # There is no upload or submission step. Store submission is a separate layer.
 on:
-  release:
-    types: [published]
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
   workflow_dispatch:
 
-run-name: "ios-store ${{ github.event_name == 'release' && 'signed' || 'unsigned' }} ${{ github.sha }}"
+run-name: "ios-store ${{ github.event_name == 'push' && 'signed' || 'unsigned' }} ${{ github.sha }}"
 
 permissions:
   contents: read
@@ -28,8 +31,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
+      actions: read
       contents: read
     outputs:
+      decision: ${{ steps.published.outputs.ios }}
       commit: ${{ steps.source.outputs.commit }}
       signed: ${{ steps.source.outputs.signed }}
       release_tag: ${{ steps.source.outputs.release_tag }}
@@ -44,11 +49,10 @@ jobs:
         run: |
           set -euo pipefail
           case "${EVENT_NAME:-}" in
-            release)
-              if [ "${REF_TYPE:-}" != tag ]; then
-                printf '::error::release ios-store runs require a tag ref\n' >&2
-                exit 1
-              fi
+            push)
+              [[ $GITHUB_REPOSITORY == leptoskit/whelmo && $REF == refs/heads/main && $REF_TYPE == branch &&
+                $GITHUB_WORKFLOW_REF == leptoskit/whelmo/.github/workflows/release.yml@refs/heads/main ]] ||
+                { echo '::error::expected release.yml on main' >&2; exit 1; }
               ;;
             workflow_dispatch)
               if [ "${REF:-}" != refs/heads/main ] || [ "${REF_TYPE:-}" != branch ]; then
@@ -75,15 +79,11 @@ jobs:
         shell: bash
         env:
           EVENT_NAME: ${{ github.event_name }}
-          EVENT_ACTION: ${{ github.event.action }}
           EVENT_SHA: ${{ github.sha }}
           REF: ${{ github.ref }}
           REF_TYPE: ${{ github.ref_type }}
           REF_NAME: ${{ github.ref_name }}
-          RELEASE_TAG: ${{ github.event.release.tag_name }}
-          RELEASE_DRAFT: ${{ github.event.release.draft }}
-          RELEASE_PRERELEASE: ${{ github.event.release.prerelease }}
-          RELEASE_TARGET_COMMITISH: ${{ github.event.release.target_commitish }}
+          RELEASE_TAG: ${{ inputs.tag }}
         run: |
           set -euo pipefail
           fail() { printf 'error: %s\n' "$*" >&2; exit 1; }
@@ -95,15 +95,11 @@ jobs:
           }
 
           reject_multiline EVENT_NAME "${EVENT_NAME:-}"
-          reject_multiline EVENT_ACTION "${EVENT_ACTION:-}"
           reject_multiline EVENT_SHA "${EVENT_SHA:-}"
           reject_multiline REF "${REF:-}"
           reject_multiline REF_TYPE "${REF_TYPE:-}"
           reject_multiline REF_NAME "${REF_NAME:-}"
           reject_multiline RELEASE_TAG "${RELEASE_TAG:-}"
-          reject_multiline RELEASE_DRAFT "${RELEASE_DRAFT:-}"
-          reject_multiline RELEASE_PRERELEASE "${RELEASE_PRERELEASE:-}"
-          reject_multiline RELEASE_TARGET_COMMITISH "${RELEASE_TARGET_COMMITISH:-}"
 
           event_sha=${EVENT_SHA:-}
           printf '%s' "$event_sha" | grep -Eq '^[0-9a-f]{40}$' ||
@@ -171,21 +167,13 @@ jobs:
                 fail "manual ios-store runs are unsigned and do not accept release tags"
               signed=false
               ;;
-            release)
-              [ "${EVENT_ACTION:-}" = published ] ||
-                fail "ios-store signed verification requires a published release event"
-              [ "${RELEASE_DRAFT:-}" = false ] ||
-                fail "draft releases are rejected"
-              [ "${RELEASE_PRERELEASE:-}" = false ] ||
-                fail "prerelease releases are rejected"
+            push)
+              [[ $REF_TYPE == branch && $REF == refs/heads/main && $REF_NAME == main ]] ||
+                fail "release workflow requires main"
               release_tag=${RELEASE_TAG:-}
               printf '%s' "$release_tag" |
                 grep -Eq '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' ||
                 fail "release tag must be an explicit stable vMAJOR.MINOR.PATCH tag"
-              [ "${REF_TYPE:-}" = tag ] &&
-                [ "${REF:-}" = "refs/tags/$release_tag" ] &&
-                [ "${REF_NAME:-}" = "$release_tag" ] ||
-                fail "release event ref does not match release tag $release_tag"
 
               tag_ref="refs/tags/$release_tag"
               git show-ref --verify --quiet "$tag_ref" ||
@@ -200,7 +188,7 @@ jobs:
               printf '%s' "$tag_commit" | grep -Eq '^[0-9a-f]{40}$' ||
                 fail "release tag did not resolve to an immutable 40-character SHA"
               [ "$tag_commit" = "$event_sha" ] ||
-                fail "release tag resolves to $tag_commit, not the exact release event commit $event_sha"
+                fail "release tag resolves to $tag_commit, not the exact main push commit $event_sha"
 
               if git show-ref --verify --quiet refs/remotes/origin/main; then
                 main_ref=refs/remotes/origin/main
@@ -235,6 +223,14 @@ jobs:
           write_output signed "$signed"
           write_output release_tag "$release_tag"
           write_output build_number "$build_number"
+
+      - name: Verify published release and skip completed signing jobs
+        if: github.event_name == 'push'
+        id: published
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: bash scripts/release-trigger.sh check ios
 
   unsigned:
     name: unsigned manual CI dry run
@@ -300,12 +296,13 @@ jobs:
   signed:
     name: protected signed IPA build verification
     needs: preflight
-    if: github.event_name == 'release' && needs.preflight.outputs.signed == 'true'
+    if: github.event_name == 'push' && needs.preflight.outputs.signed == 'true' && needs.preflight.outputs.decision == 'sign'
     runs-on: macos-26
     timeout-minutes: 120
     environment: ios-store
     permissions:
       contents: read
+      actions: read
     env:
       LEPTOSKIT_VERSION: '0.5.1'
       MONOSECRET_VERSION: '0.5.4'
@@ -319,6 +316,11 @@ jobs:
           ref: ${{ needs.preflight.outputs.commit }}
           fetch-depth: 1
           persist-credentials: false
+      - name: Recheck release after approval and block individual signing replays
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: bash scripts/release-trigger.sh resume ios
 
       - name: Install pinned Rust toolchain and iOS target
         shell: bash
@@ -333,6 +335,12 @@ jobs:
           set -euo pipefail
           cargo install --locked leptoskit_cli --version "=${LEPTOSKIT_VERSION}"
           cargo install --locked monosecret --version "=${MONOSECRET_VERSION}" --bin monosecret
+
+      - name: Check protected bootstrap routing before credentials
+        env:
+          WHELMO_RELEASE_PLAN: ${{ vars.WHELMO_RELEASE_PLAN }}
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: bash scripts/release-plan.sh ios
 
       - name: Install pinned 1Password CLI 2.43.0
         shell: bash

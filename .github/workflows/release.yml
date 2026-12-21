@@ -1,0 +1,115 @@
+name: release
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    if: github.repository == 'leptoskit/whelmo' && github.ref == 'refs/heads/main' && !github.event.forced && !github.event.deleted
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: read
+    outputs:
+      prepare: ${{ steps.route.outputs.prepare }}
+      tag: ${{ steps.route.outputs.tag }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Publish only the exact merged MonoChange PR
+        id: route
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BEFORE: ${{ github.event.before }}
+        run: bash scripts/release-trigger.sh route
+
+  prepare:
+    needs: release
+    if: needs.release.outputs.prepare == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    concurrency:
+      group: quant-app-release-pr
+      cancel-in-progress: false
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: monochange/actions/setup-monochange@ccbebc99a2fe6bd95eddfc07f6f8b2b0b385dc5a # CLI 0.26.0
+      - name: Prepare the private quant_app release
+        id: prepare
+        run: |
+          set -euo pipefail
+          test "$(monochange --version)" = 'monochange 0.26.0'
+          monochange prepare
+          bash scripts/tests/test-release-sync.sh
+          # A queued run must never roll the release branch back.
+          if [[ $(git rev-parse origin/main) == "$GITHUB_SHA" ]]; then
+            source scripts/release-common.sh
+            version=$(read_workspace_version Cargo.toml)
+            echo "version=$version" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: peter-evans/create-pull-request@5f6978faf089d4d20b00c7766989d076bb2fc7f1 # v8.1.1
+        if: steps.prepare.outputs.version != ''
+        with:
+          base: main
+          branch: chore/monochange-quant-app
+          sign-commits: true
+          author: github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>
+          commit-message: "chore(release): quant_app v${{ steps.prepare.outputs.version }}"
+          title: "chore(release): quant_app v${{ steps.prepare.outputs.version }}"
+          body: |
+            MonoChange prepared quant_app from ${{ github.sha }}.
+            Review the version, build counter, consumed changesets and release record.
+            Merge into main only after verifying this revision. Do not auto-merge with GITHUB_TOKEN.
+          add-paths: |
+            Cargo.toml
+            Cargo.lock
+            leptoskit.toml
+            build.json
+            .changeset
+            .monochange/releases
+
+  # GITHUB_TOKEN publication does not emit another workflow trigger.
+  ios:
+    needs: release
+    if: needs.release.outputs.tag != ''
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/ios-store.yml
+    with:
+      tag: ${{ needs.release.outputs.tag }}
+
+  android:
+    needs: release
+    if: needs.release.outputs.tag != ''
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/android-store.yml
+    with:
+      tag: ${{ needs.release.outputs.tag }}
+
+  macos:
+    needs: release
+    if: needs.release.outputs.tag != ''
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/macos-store.yml
+    with:
+      tag: ${{ needs.release.outputs.tag }}

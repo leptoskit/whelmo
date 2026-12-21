@@ -42,36 +42,73 @@ hand for a normal release.
 
 ## Prepare
 
-Preview, then prepare the release locally with monochange 0.26.0:
+A push to `leptoskit/whelmo` main with a pending changeset runs
+[release.yml](../.github/workflows/release.yml). It uses MonoChange 0.26.0 to
+prepare a rolling PR from `chore/monochange-quant-app` into `main`. Enable
+GitHub Actions PR creation, protect main and reserve that branch for the
+workflow. Require review of workflow changes. No package registry is involved.
+
+To rehearse locally, use a disposable clean checkout with the same history.
 
 ```sh
 monochange preview --diff
 monochange prepare
+bash scripts/tests/test-release-sync.sh
 ```
 
-For a patch changeset from `1.0.0` build `1`, preparation plans `1.0.1`, sets
-`build.json` to `{"build": 2}`, consumes the changeset, and writes the
-release record under `.monochange/releases/`. Review the diff to confirm only
-`Cargo.toml`, `Cargo.lock`, `leptoskit.toml`, `build.json`, the consumed
-changeset, and `.monochange/releases/` changed; no workspace crate manifest
-should be rewritten. Commit the release preparation on `main`. Preparation does
-not build, sign, publish, upload or tag anything.
+Review the actual planned version. Semantic analysis can increase the bump.
+For a patch from `1.0.0` build `1`, the expected patch result is `1.0.1`
+build `2`. Check the root manifests, lockfile, `build.json`, removed
+changesets and new `.monochange/releases/<id>/release.json`. No crate manifest
+should lose workspace inheritance. Check CI on the exact PR head and refresh
+a stale preparation before merging. Use a maintainer merge that emits a push
+to main. Merges made by `GITHUB_TOKEN` suppress that event.
 
-## Tag
+## Tag and signed verification
 
-Tag the committed release preparation on `main` with a stable
-`vMAJOR.MINOR.PATCH` tag (`v1.0.1` for the example above), then publish the
-GitHub release. Store workflows verify the release tag, `leptoskit.toml`
-`app.version` and `Cargo.toml` `workspace.package.version` agree, and read
-`build.json`; mismatches fail before protected secrets are used. A manual
-`workflow_dispatch` is still an unsigned, credential-free dry run. Publishing
-the tag or release does not upload or submit to a store.
+The main push must add exactly one release record. The publishing job checks
+the associated merged PR, both repositories, base and head branches, bot
+opener, verified bot commit, single parent at the previous main SHA and tree
+equality with the merge. The record must describe only `quant_app`, match the
+consumed changesets, advance the stable version and increment the build once.
+Ordinary pushes cannot publish. The consumed Apple baseline is rejected.
 
-Never retag an existing release: published tags and GitHub releases are
-immutable. Do not move, delete or re-create a tag to replace an artifact. If a
-published release must be replaced, commit the next build counter (and a new
-version/changeset when the old version stays published) on `main` and publish a
-new tag/release from that commit.
+The workflow creates the GitHub release at the **merge SHA** with a stable
+`vMAJOR.MINOR.PATCH` tag. It reads back the tag and published, non-prerelease
+release and checks the bot author, SHA and run marker. It then calls each
+signing workflow once with `workflow_call`. This works with `GITHUB_TOKEN`
+without relying on another release event. Tag pushes and independent GitHub
+releases do not sign. Manual store dispatch stays unsigned on main.
+
+| Target | Protected environment | Platform and distribution |
+| --- | --- | --- |
+| `ios` | `ios-store` | `ios`, `app-store` |
+| `android` | `android-play-review` | `android`, `google-play` |
+| `desktop` | `macos-store` | `macos`, `direct` (Developer ID) |
+
+Require reviewers and main-only deployment rules. Solana keeps its separate
+`android-solana` signing job and key. Wear OS remains separate. Mac App Store
+packaging, store submission, rollout and CodePush are disabled here.
+
+Leave `WHELMO_RELEASE_PLAN` unset until the pinned CLI supports the contract.
+Set it to `true` in each protected environment above to require
+`lk release plan --input FILE` before signing. The request uses
+`dev.leptoskit.quant`, the table's target/platform/distribution, bootstrap
+intent, the checked-in candidate commit/version/build and `shipped: null`.
+Only one JSON response with a nonblank `release_id` and `route: "store"`
+proceeds. Missing CLI support, malformed output, OTA and rejection stop the
+job. Unset or `false` retains the existing store bootstrap path.
+
+### Verification and recovery
+
+Keep the merge SHA, PR head, record, run ID, release URL, tag SHA, version,
+build and per-job verification results with the private release evidence.
+For transient failures, rerun failed jobs on the original run. Full reruns
+check prior successful signing jobs independently, including Play and Solana.
+A matching release can resume only for its originating run. A missing release
+on an existing tag, foreign run marker, draft, prerelease or SHA mismatch
+requires investigation. Never retag an existing release. For corrections,
+prepare a fresh version and higher build.
 
 ## Manual replacement increments
 
