@@ -1,7 +1,10 @@
 # Google Play listing draft
 
-**Status:** draft only. Submission and release are manual; this draft and the
-store workflows do not upload or submit. The Android phone app is a
+**Draft only.** [Protected phone review](android-ci.md#protected-phone-review)
+is disabled. It requires an existing production release and managed publishing
+kept on. The owner controls public rollout separately.
+
+The Android phone app is a
 development build at the base revision and the release gates in
 [`docs/deployment-plan.md`](../../docs/deployment-plan.md) are open.
 

@@ -92,13 +92,17 @@ releases do not sign. Manual store dispatch stays unsigned on main.
 | --- | --- | --- |
 | `ios` | `ios-store` | `ios`, `app-store` |
 | `android` | `android-play-review` | `android`, `google-play` |
+| `android` | `android-solana` | `android`, `solana-dapp-store` |
 | `desktop` | `macos-store` | `macos`, `direct` (Developer ID) |
 
 Require reviewers and main-only deployment rules. Solana keeps its separate
 `android-solana` signing job and key. Wear OS remains separate. Mac App Store
 packaging, rollout and CodePush remain disabled. Store submission is off by
-default. Only [protected iOS review](store/ios-ci.md#protected-app-review)
-can opt in for an approved release. The owner can approve the exact reviewed
+default. [Protected iOS review](store/ios-ci.md#protected-app-review) and
+[Android phone review](store/android-ci.md#protected-phone-review) have
+independent opt-ins. Play keeps managed publishing on. Solana approval
+makes the release public and needs separate owner consent for that and spend.
+The owner can approve the exact reviewed
 release PR tree and declarations before merge. Delivery requires the planner
 below and private custody. Recovery verifies the original signing digest
 against the immutable receipt for the final SHA and originating run.
@@ -111,8 +115,10 @@ intent, the checked-in candidate commit/version/build and `shipped: null`.
 The CLI must return one JSON object with a nonblank `release_id`,
 `route: "store"` and an exact echo of every request field, including the
 explicit null `shipped`. Missing CLI support, malformed or mismatched output,
-OTA and rejection stop the job. Unset or `false` retains the existing store
-bootstrap path.
+OTA and rejection stop the job. Each Android store must receive its own plan
+before signing and again before submission or recovery. A Play plan cannot
+authorize Solana or vice versa. Signing-only runs can leave the planner unset
+or `false` to retain the existing bootstrap path.
 
 ### Verification and recovery
 

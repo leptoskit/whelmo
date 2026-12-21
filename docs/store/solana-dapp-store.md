@@ -1,7 +1,10 @@
 # Android / Solana dApp Store listing draft
 
-**Status:** draft only. Submission and release are manual; this draft and the
-store workflows do not upload or submit. At the base revision, the repository
+**Draft only.** [Protected phone review](android-ci.md#protected-phone-review)
+is disabled. Approval makes the release public. The owner must verify
+eligibility and authorize both spend and that consequence for each release.
+
+At the base revision, the repository
 contains **no Solana functionality**. This file records an accurate
 listing draft in case the store confirms that a self-hosted, non-wallet phone
 collector is eligible, but eligibility and the current Solana dApp Store

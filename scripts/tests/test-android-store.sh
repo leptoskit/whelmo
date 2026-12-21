@@ -380,7 +380,7 @@ for required in \
 	'--reason ' \
 	'Trusted inline verify published stable release tag resolves to main' \
 	'GITHUB_WORKFLOW_REF' 'release.yml@refs/heads/main' \
-	'scripts/release-trigger.sh check play solana' 'scripts/release-plan.sh android' \
+	'scripts/release-trigger.sh check play solana' 'scripts/store/android/review.sh play route' 'scripts/store/android/review.sh solana route' \
 	"needs.validate.outputs.play == 'sign'" "needs.validate.outputs.solana == 'sign'" \
 	'merge-base --is-ancestor' \
 	"refs/tags/\$RELEASE_TAG" \
@@ -434,11 +434,11 @@ while IFS= read -r line; do
 	fi
 done < <(grep -E '^[[:space:]]*(-[[:space:]]+)?uses:' "$WORKFLOW")
 [[ $uses_count -ge 8 ]] || fail "expected pinned action uses, found $uses_count"
-[[ $(grep -c 'uses: actions/checkout@' "$WORKFLOW") -eq 4 ]] || fail "expected 4 checkout steps"
-[[ $(grep -c 'persist-credentials: false' "$WORKFLOW") -eq 4 ]] || fail "checkout must disable persisted credentials"
-[[ $(grep -c 'environment: ' "$WORKFLOW") -eq 2 ]] || fail "expected two protected environments"
-[[ $(grep -oE 'secrets\.[A-Za-z0-9_]+' "$WORKFLOW" | grep -c '^secrets\.OP_SERVICE_ACCOUNT_TOKEN$') -eq 2 ]] ||
-	fail "expected exactly two OP_SERVICE_ACCOUNT_TOKEN references"
+[[ $(grep -c 'uses: actions/checkout@' "$WORKFLOW") -eq 6 ]] || fail "expected 6 checkout steps"
+[[ $(grep -c 'persist-credentials: false' "$WORKFLOW") -eq 6 ]] || fail "checkout must disable persisted credentials"
+[[ $(grep -c 'environment: ' "$WORKFLOW") -eq 4 ]] || fail "expected four protected jobs"
+[[ $(grep -oE 'secrets\.[A-Za-z0-9_]+' "$WORKFLOW" | grep -c '^secrets\.OP_SERVICE_ACCOUNT_TOKEN$') -eq 4 ]] ||
+	fail "expected exactly four OP_SERVICE_ACCOUNT_TOKEN references"
 other_secrets=$(grep -oE 'secrets\.[A-Za-z0-9_]+' "$WORKFLOW" | grep -v '^secrets\.OP_SERVICE_ACCOUNT_TOKEN$' || true)
 [[ -z $other_secrets ]] || fail "workflow references unexpected GitHub secrets: $other_secrets"
 upload_count=$(grep -c 'uses: actions/upload-artifact@' "$WORKFLOW")
@@ -746,6 +746,7 @@ for required in \
 	'ephemeral = true' \
 	'--include' \
 	'scrubs it from the build subprocess' \
+	'Protected phone review' 'android-play-submit' 'android-solana-submit' \
 	'never calls a Google Play or Solana store API' \
 	'does not create a Play draft' \
 	'check-archive.sh' \
@@ -754,7 +755,7 @@ for required in \
 	'no Solana functionality'; do
 	assert_contains "$doc" "$required" "android store docs"
 done
-pass "docs describe signing/verification only, isolated scopes, trusted guard and unsigned dry run"
+pass "docs describe signing defaults, protected review, isolated scopes, trusted guard and unsigned dry run"
 
 manifest=$(cat "$MANIFEST")
 for required in \
@@ -997,6 +998,9 @@ mkdir -p "$BUILD_TEMPLATE/platforms/android/app" "$BUILD_TEMPLATE/scripts"
 sed 's/^version = "1\.0\.0"$/version = "0.1.0"/' "$ROOT/leptoskit.toml" >"$BUILD_TEMPLATE/leptoskit.toml"
 printf '[workspace]\nmembers = []\n\n[workspace.package]\nversion = "0.1.0"\n' >"$BUILD_TEMPLATE/Cargo.toml"
 printf '{"build": 123}\n' >"$BUILD_TEMPLATE/build.json"
+cp "$ROOT/scripts/release-plan.sh" "$ROOT/scripts/release-trigger.sh" "$BUILD_TEMPLATE/scripts/"
+mkdir -p "$BUILD_TEMPLATE/scripts/store/android"
+cp "$ROOT"/scripts/store/android/{common,review,validate-release}.sh "$BUILD_TEMPLATE/scripts/store/android/"
 cp "$ROOT/scripts/release-common.sh" "$BUILD_TEMPLATE/scripts/release-common.sh"
 cp "$ROOT/platforms/android/app/build.gradle.kts" "$BUILD_TEMPLATE/platforms/android/app/build.gradle.kts"
 cp "$ROOT/scripts/VerifyAndroidBundle.java" "$BUILD_TEMPLATE/scripts/VerifyAndroidBundle.java"
@@ -1764,6 +1768,9 @@ for file in "$solana_stage"/*; do
 		fail "Solana artifact package contains signing data in $file"
 	fi
 done
+
+# shellcheck source=scripts/tests/android-review.sh
+(source "$ROOT/scripts/tests/android-review.sh")
 
 bad_stage="$WORK/stage-extra"
 mkdir -p "$bad_stage"

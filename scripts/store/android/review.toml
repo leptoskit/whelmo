@@ -1,0 +1,43 @@
+# Only the two protected submission jobs use this manifest.
+[project]
+name = "quant-android-review"
+revision = "1.0"
+require_reason = true
+agent_access = "run_only"
+
+[providers]
+quant = "onepassword+token://quant"
+
+[profiles.play.defaults]
+inherit = false
+required = true
+providers = ["quant"]
+
+[profiles.play.OP_SERVICE_ACCOUNT_TOKEN]
+description = "Provider token excluded from the submission process"
+providers = ["env"]
+required = false
+ephemeral = true
+
+[profiles.play.LEPTOSKIT_PUBLISH_PLAY_SERVICE_ACCOUNT]
+description = "Google Play service account JSON"
+ref = { vault = "quant", item = "android-play-review", field = "LEPTOSKIT_PUBLISH_PLAY_SERVICE_ACCOUNT" }
+
+[profiles.solana.defaults]
+inherit = false
+required = true
+providers = ["quant"]
+
+[profiles.solana.OP_SERVICE_ACCOUNT_TOKEN]
+description = "Provider token excluded from the submission process"
+providers = ["env"]
+required = false
+ephemeral = true
+
+[profiles.solana.LEPTOSKIT_PUBLISH_SOLANA_API_KEY]
+description = "Solana dApp Store API key"
+ref = { vault = "quant", item = "android-solana-review", field = "LEPTOSKIT_PUBLISH_SOLANA_API_KEY" }
+
+[profiles.solana.LEPTOSKIT_PUBLISH_SOLANA_KEYPAIR]
+description = "Solana publisher keypair JSON"
+ref = { vault = "quant", item = "android-solana-review", field = "LEPTOSKIT_PUBLISH_SOLANA_KEYPAIR" }

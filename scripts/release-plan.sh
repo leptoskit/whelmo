@@ -11,6 +11,7 @@ esac
 
 source scripts/release-common.sh
 target=$1
+[[ $# == 1 || ($target == android && $# == 2) ]] || exit 1
 case "$target" in
 ios)
 	platform=ios
@@ -18,7 +19,13 @@ ios)
 	;;
 android)
 	platform=android
-	distribution=google-play
+	distribution=${2-google-play}
+	case "$distribution" in
+	google-play | solana-dapp-store) ;;
+	*)
+		echo 'unsupported Android store distribution' >&2; exit 1
+		;;
+	esac
 	;;
 desktop)
 	platform=macos

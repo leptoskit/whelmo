@@ -10,15 +10,8 @@ name: android-store
 # The signed store build uses the checked-in build.json counter as versionCode;
 # no workflow input or repository variable overrides it.
 #
-# This workflow never calls the Google Play or Solana store APIs, never uploads
-# drafts, never submits for review and never rolls out a store release. Verified
-# signed artifacts are uploaded as short-lived GitHub Actions artifacts for an
-# operator to submit manually. Signing credentials stay in protected environments
-# and isolated MonoSecret profiles. Each signing build explicitly includes only
-# its four intended signing fields; the ephemeral OP_SERVICE_ACCOUNT_TOKEN is
-# scrubbed from the build subprocess environment before any repository script
-# runs.
-
+# Signing-only jobs keep the existing short-lived operator artifacts.
+# Approved releases use private custody and a separate submission job per store.
 on:
   workflow_call:
     inputs:
@@ -156,6 +149,13 @@ jobs:
             ;;
           esac
 
+      # This job has no environment. Do not accept approval from fallback vars.
+      - name: Reject unprotected Android review settings
+        if: github.event_name == 'push' && (vars.ANDROID_PLAY_REVIEW != '' || vars.ANDROID_SOLANA_REVIEW != '' || vars.ANDROID_PLAY_APPROVAL != '' || vars.ANDROID_SOLANA_APPROVAL != '')
+        run: |
+          echo '::error::Review opt-ins and approvals must be protected environment variables'
+          exit 1
+
       - name: Verify published release and skip completed signing jobs
         if: github.event_name == 'push'
         id: published
@@ -176,7 +176,16 @@ jobs:
     name: build and verify signed Play AAB
     needs: validate
     if: github.event_name == 'push' && needs.validate.outputs.dry_run == 'false' && needs.validate.outputs.signing == 'true' && needs.validate.outputs.play == 'sign'
-    runs-on: ubuntu-24.04
+    runs-on: ${{ vars.ANDROID_PLAY_PRIVATE_RUNNER == 'true' && 'whelmo-android-play-sign' || 'ubuntu-24.04' }}
+    outputs:
+      review: ${{ steps.route.outputs.review }}
+    env: &play_review
+      WHELMO_RELEASE_PLAN: ${{ vars.WHELMO_RELEASE_PLAN }}
+      STORE_PRIVATE_RUNNER: ${{ vars.ANDROID_PLAY_PRIVATE_RUNNER }}
+      STORE_REVIEW: ${{ vars.ANDROID_PLAY_REVIEW }}
+      STORE_APPROVAL: ${{ vars.ANDROID_PLAY_APPROVAL }}
+      STORE_VOLUME: /mnt/whelmo-android-play
+      STORE_LOCK: /etc/whelmo/play.json
     timeout-minutes: 120
     environment: android-play-review
     permissions:
@@ -193,7 +202,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ inputs.tag }}
-        run: bash scripts/release-trigger.sh resume play
+        id: history
+        run: |
+          set -euo pipefail
+          bash scripts/release-trigger.sh resume play
+          bash scripts/store/android/review.sh play history
       - name: Install pinned Rust toolchain and Android targets
         run: |
           rustup show active-toolchain || rustup toolchain install
@@ -216,11 +229,11 @@ jobs:
           bash scripts/install-leptoskit-cli.sh "$bin_dir"
           ln -s "$bin_dir/lk" "$bin_dir/leptoskit"
           echo "$bin_dir" >>"$GITHUB_PATH"
-      - name: Check protected bootstrap routing before credentials
+      - name: Check owner approval and Android bootstrap plan before signing
+        id: route
         env:
-          WHELMO_RELEASE_PLAN: ${{ vars.WHELMO_RELEASE_PLAN }}
-          RELEASE_TAG: ${{ inputs.tag }}
-        run: bash scripts/release-plan.sh android
+          PREVIOUS_REVIEW: ${{ steps.history.outputs.retained }}
+        run: bash scripts/store/android/review.sh play route
       - name: Install pinned bundletool verifier
         run: |
           set -euo pipefail
@@ -266,8 +279,10 @@ jobs:
           test "$version" = "$bundletool_version"
           echo "BUNDLETOOL_JAR=$jar" >>"$GITHUB_ENV"
       - name: Install pinned Monosecret and 1Password CLI
+        if: steps.route.outputs.build == 'true'
         run: bash scripts/store/android/install-monosecret.sh "$RUNNER_TEMP/monosecret-bin"
       - name: Build and verify signed Play AAB
+        if: steps.route.outputs.build == 'true'
         env:
           OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
         run: |
@@ -283,8 +298,13 @@ jobs:
             -- \
             bash scripts/store/android/build-and-verify.sh play "$stage"
       - name: Package Play artifact with checksums and secret-free metadata
+        if: steps.route.outputs.build == 'true'
         run: bash scripts/store/android/package-artifacts.sh play "$RUNNER_TEMP/android-store/play"
+      - name: Retain the verified Play release privately
+        if: steps.route.outputs.review == 'true' && steps.route.outputs.build == 'true'
+        run: bash scripts/store/android/review.sh play capture
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: steps.route.outputs.review == 'false'
         with:
           name: quant-android-play-aab
           path: ${{ runner.temp }}/android-store/play
@@ -292,13 +312,26 @@ jobs:
           retention-days: 14
       - name: Remove temporary signing and staging material
         if: always()
-        run: rm -rf "$RUNNER_TEMP/android-store" "$RUNNER_TEMP"/leptoskit-keystore-*
+        run: rm -rf "$RUNNER_TEMP/android-review" "$RUNNER_TEMP/android-store" "$RUNNER_TEMP"/leptoskit-keystore-*
 
   build-solana:
     name: build and verify signed Solana APK
     needs: validate
     if: github.event_name == 'push' && needs.validate.outputs.dry_run == 'false' && needs.validate.outputs.signing == 'true' && needs.validate.outputs.solana == 'sign'
-    runs-on: ubuntu-24.04
+    runs-on: ${{ vars.ANDROID_SOLANA_PRIVATE_RUNNER == 'true' && 'whelmo-android-solana-sign' || 'ubuntu-24.04' }}
+    outputs:
+      review: ${{ steps.route.outputs.review }}
+    env: &solana_review
+      WHELMO_RELEASE_PLAN: ${{ vars.WHELMO_RELEASE_PLAN }}
+      STORE_PRIVATE_RUNNER: ${{ vars.ANDROID_SOLANA_PRIVATE_RUNNER }}
+      STORE_REVIEW: ${{ vars.ANDROID_SOLANA_REVIEW }}
+      STORE_APPROVAL: ${{ vars.ANDROID_SOLANA_APPROVAL }}
+      STORE_VOLUME: /mnt/whelmo-android-solana
+      STORE_LOCK: /etc/whelmo/solana.json
+      PLAY_APP_CERT_SHA256: ${{ vars.ANDROID_PLAY_APP_CERT_SHA256 }}
+      SOLANA_APP_MINT: ${{ vars.ANDROID_SOLANA_APP_MINT }}
+      SOLANA_PUBLISHER: ${{ vars.ANDROID_SOLANA_PUBLISHER }}
+      SOLANA_WHATS_NEW: ${{ vars.ANDROID_SOLANA_WHATS_NEW }}
     timeout-minutes: 120
     environment: android-solana
     permissions:
@@ -315,7 +348,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ inputs.tag }}
-        run: bash scripts/release-trigger.sh resume solana
+        id: history
+        run: |
+          set -euo pipefail
+          bash scripts/release-trigger.sh resume solana
+          bash scripts/store/android/review.sh solana history
       - name: Install pinned Rust toolchain and Android targets
         run: |
           rustup show active-toolchain || rustup toolchain install
@@ -338,6 +375,11 @@ jobs:
           bash scripts/install-leptoskit-cli.sh "$bin_dir"
           ln -s "$bin_dir/lk" "$bin_dir/leptoskit"
           echo "$bin_dir" >>"$GITHUB_PATH"
+      - name: Check owner approval and Android bootstrap plan before signing
+        id: route
+        env:
+          PREVIOUS_REVIEW: ${{ steps.history.outputs.retained }}
+        run: bash scripts/store/android/review.sh solana route
       - name: Install pinned bundletool verifier
         run: |
           set -euo pipefail
@@ -383,8 +425,10 @@ jobs:
           test "$version" = "$bundletool_version"
           echo "BUNDLETOOL_JAR=$jar" >>"$GITHUB_ENV"
       - name: Install pinned Monosecret and 1Password CLI
+        if: steps.route.outputs.build == 'true'
         run: bash scripts/store/android/install-monosecret.sh "$RUNNER_TEMP/monosecret-bin"
       - name: Build and verify signed Solana APK
+        if: steps.route.outputs.build == 'true'
         env:
           OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
         run: |
@@ -400,8 +444,13 @@ jobs:
             -- \
             bash scripts/store/android/build-and-verify.sh solana "$stage"
       - name: Package Solana artifact with checksums and secret-free metadata
+        if: steps.route.outputs.build == 'true'
         run: bash scripts/store/android/package-artifacts.sh solana "$RUNNER_TEMP/android-store/solana"
+      - name: Retain the verified Solana release privately
+        if: steps.route.outputs.review == 'true' && steps.route.outputs.build == 'true'
+        run: bash scripts/store/android/review.sh solana capture
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: steps.route.outputs.review == 'false'
         with:
           name: quant-android-solana-apk
           path: ${{ runner.temp }}/android-store/solana
@@ -409,7 +458,121 @@ jobs:
           retention-days: 14
       - name: Remove temporary signing and staging material
         if: always()
-        run: rm -rf "$RUNNER_TEMP/android-store" "$RUNNER_TEMP"/leptoskit-keystore-*
+        run: rm -rf "$RUNNER_TEMP/android-review" "$RUNNER_TEMP/android-store" "$RUNNER_TEMP"/leptoskit-keystore-*
+
+  review-play:
+    name: Submit verified Play artifact
+    needs: [validate, build-play]
+    if: >-
+      !cancelled() && github.event_name == 'push' && needs.validate.result == 'success' &&
+      needs.validate.outputs.signing == 'true' &&
+      vars.ANDROID_PLAY_PRIVATE_RUNNER == 'true' &&
+      ((needs.build-play.result == 'success' && needs.build-play.outputs.review == 'true') ||
+       (needs.build-play.result == 'skipped' && needs.validate.outputs.play == 'skip'))
+    runs-on:
+      group: whelmo-android-play-submit
+      labels: [self-hosted, linux, x64]
+    timeout-minutes: 60
+    environment: android-play-submit
+    env: *play_review
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Checkout the immutable release
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+      - name: Recheck the original publication and Android release
+        id: history
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          bash scripts/release-trigger.sh check play
+          bash scripts/store/android/review.sh play history
+          bash scripts/store/android/validate-release.sh
+      - name: Install the pinned CLI on the dedicated review runner
+        run: |
+          set -euo pipefail
+          bash scripts/install-leptoskit-cli.sh "$RUNNER_TEMP/review-cli"
+          echo "$RUNNER_TEMP/review-cli" >>"$GITHUB_PATH"
+      - name: Verify retained bytes and preflight without credentials
+        id: preflight
+        env:
+          PREVIOUS_SUBMISSION: ${{ steps.history.outputs.submission }}
+        run: bash scripts/store/android/review.sh play preflight
+      - name: Install pinned Monosecret and 1Password CLI
+        if: steps.preflight.outputs.submit == 'true'
+        run: bash scripts/store/android/install-monosecret.sh "$RUNNER_TEMP/monosecret-bin"
+      - name: Submit or resume Play review
+        if: steps.preflight.outputs.submit == 'true'
+        env:
+          OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
+        run: bash scripts/store/android/review.sh play submit
+      - name: Remove ephemeral review material
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/android-review" "$RUNNER_TEMP/review-cli" "$RUNNER_TEMP/monosecret-bin"
+
+  review-solana:
+    name: Submit verified Solana artifact
+    needs: [validate, build-solana]
+    if: >-
+      !cancelled() && github.event_name == 'push' && needs.validate.result == 'success' &&
+      needs.validate.outputs.signing == 'true' &&
+      vars.ANDROID_SOLANA_PRIVATE_RUNNER == 'true' &&
+      ((needs.build-solana.result == 'success' && needs.build-solana.outputs.review == 'true') ||
+       (needs.build-solana.result == 'skipped' && needs.validate.outputs.solana == 'skip'))
+    runs-on:
+      group: whelmo-android-solana-submit
+      labels: [self-hosted, linux, x64]
+    timeout-minutes: 60
+    environment: android-solana-submit
+    env: *solana_review
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Checkout the immutable release
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+      - name: Recheck the original publication and Android release
+        id: history
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          bash scripts/release-trigger.sh check solana
+          bash scripts/store/android/review.sh solana history
+          bash scripts/store/android/validate-release.sh
+      - name: Install the pinned CLI on the dedicated review runner
+        run: |
+          set -euo pipefail
+          bash scripts/install-leptoskit-cli.sh "$RUNNER_TEMP/review-cli"
+          echo "$RUNNER_TEMP/review-cli" >>"$GITHUB_PATH"
+      - name: Verify retained bytes and preflight without credentials
+        id: preflight
+        env:
+          PREVIOUS_SUBMISSION: ${{ steps.history.outputs.submission }}
+        run: bash scripts/store/android/review.sh solana preflight
+      - name: Install pinned Monosecret and 1Password CLI
+        if: steps.preflight.outputs.submit == 'true'
+        run: bash scripts/store/android/install-monosecret.sh "$RUNNER_TEMP/monosecret-bin"
+      - name: Submit or resume Solana review
+        if: steps.preflight.outputs.submit == 'true'
+        env:
+          OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
+        run: bash scripts/store/android/review.sh solana submit
+      - name: Remove ephemeral review material
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/android-review" "$RUNNER_TEMP/review-cli" "$RUNNER_TEMP/monosecret-bin"
 
   dry-run:
     name: unsigned credential-free dry run
