@@ -22,8 +22,6 @@ ref=${GITHUB_REF:-}
 ref_type=${GITHUB_REF_TYPE:-}
 ref_name=${GITHUB_REF_NAME:-}
 release_tag=${RELEASE_TAG:-}
-release_draft=${RELEASE_DRAFT:-}
-release_prerelease=${RELEASE_PRERELEASE:-}
 default_branch=${DEFAULT_BRANCH:-main}
 
 [[ -n $sha ]] || android_store_die "GITHUB_SHA is required"
@@ -43,15 +41,15 @@ git -C "$root" rev-parse --verify "$origin_main^{commit}" >/dev/null 2>&1 ||
 	android_store_die "missing $origin_main; check out the full history and default branch"
 
 case "$event" in
-release)
-	[[ $release_draft == false ]] || android_store_die "only published (non-draft) releases may run the store workflow"
-	[[ $release_prerelease == false ]] || android_store_die "only stable (non-prerelease) releases may run the store workflow"
+push)
+	[[ ${GITHUB_WORKFLOW_REF:-} == leptoskit/whelmo/.github/workflows/release.yml@refs/heads/main &&
+		${GITHUB_REPOSITORY:-} == leptoskit/whelmo && $default_branch == main &&
+		$ref_type == branch && $ref == refs/heads/main && $ref_name == main ]] ||
+		android_store_die "signed builds require release.yml on main"
 	[[ $release_tag =~ ^v([0-9]+\.[0-9]+\.[0-9]+)$ ]] ||
 		android_store_die "RELEASE_TAG must be a stable vMAJOR.MINOR.PATCH tag"
 	[[ $release_tag == "v$app_version" ]] ||
 		android_store_die "release tag $release_tag does not match app.version v$app_version"
-	[[ $ref_type == tag && $ref == "refs/tags/$release_tag" && $ref_name == "$release_tag" ]] ||
-		android_store_die "release event ref does not name the published tag $release_tag"
 	tag_commit=$(git -C "$root" rev-parse --verify "refs/tags/$release_tag^{commit}" 2>/dev/null) ||
 		android_store_die "release tag $release_tag is not present in the checkout"
 	[[ $tag_commit == "$sha" ]] ||

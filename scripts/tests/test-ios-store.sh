@@ -46,7 +46,7 @@ signed_job=$(extract_job_block signed)
 [ -n "$signed_job" ] || fail "could not extract signed job"
 
 for required in \
-	'release:' 'types: [published]' 'workflow_dispatch:' \
+	'workflow_call:' 'inputs.tag' 'workflow_dispatch:' \
 	'build.json' 'workspace.package.version' \
 	'runs-on: macos-26' 'environment: ios-store' 'contents: read' \
 	'persist-credentials: false' 'cancel-in-progress: false' \
@@ -61,10 +61,10 @@ for required in \
 	'Resolve published stable release tag to immutable main SHA' \
 	'refs/heads/main' 'git merge-base --is-ancestor' 'refs/tags/' \
 	'git rev-parse --verify --quiet' \
-	'github.event.release.tag_name' 'github.event.release.draft' \
-	'github.event.release.prerelease' 'github.event.action' \
-	'RELEASE_DRAFT' 'RELEASE_PRERELEASE' 'EVENT_ACTION' 'EVENT_SHA' \
-	'not the exact release event commit' 'app.version at the resolved commit' \
+	'GITHUB_WORKFLOW_REF' 'release.yml@refs/heads/main' \
+	'scripts/release-trigger.sh check ios' 'scripts/release-plan.sh ios' \
+	"needs.preflight.outputs.decision == 'sign'" 'EVENT_SHA' \
+	'not the exact main push commit' 'app.version at the resolved commit' \
 	'reject_multiline' 'must be a single line' \
 	'command -v op' 'op --version' \
 	'cargo install --locked leptoskit_cli --version "=${LEPTOSKIT_VERSION}"' \
@@ -72,7 +72,7 @@ for required in \
 	assert_contains "$workflow" "$required" "workflow"
 done
 for forbidden in \
-	'push:' 'pull_request:' 'macos-15' '16.4' 'contents: write' \
+	'push:' 'pull_request:' 'types: [published]' 'macos-15' '16.4' 'contents: write' \
 	'actions/upload-artifact' 'altool' 'notarytool' 'appstoreconnect' \
 	'APP_STORE_CONNECT' '--scope publish' 'publish.py' 'set -x' \
 	'inputs.signed' 'INPUT_SIGNED' 'inputs.release_tag' 'INPUT_RELEASE_TAG' \
@@ -85,7 +85,7 @@ for forbidden in 'environment:' 'secrets.' 'monosecret' 'OP_SERVICE_ACCOUNT_TOKE
 	assert_not_contains "$unsigned_job" "$forbidden" "unsigned job credential/signing guard"
 done
 assert_contains "$unsigned_job" "github.event_name == 'workflow_dispatch'" "unsigned job event guard"
-assert_contains "$signed_job" "github.event_name == 'release'" "signed job event guard"
+assert_contains "$signed_job" "github.event_name == 'push'" "signed job event guard"
 assert_contains "$signed_job" 'environment: ios-store' "signed job protected environment"
 assert_contains "$signed_job" 'secrets.OP_SERVICE_ACCOUNT_TOKEN' "signed job protected secret"
 assert_not_contains "$signed_job" 'workflow_dispatch' "signed job does not allow manual dispatch"
@@ -253,11 +253,11 @@ TOML
 fi
 
 for required in \
-	'release: types: [published]' 'workflow_dispatch' 'refs/heads/main' \
+	'workflow_call' 'workflow_dispatch' 'refs/heads/main' \
 	'unsigned' 'credential-free' 'signed' 'release tag' 'vMAJOR.MINOR.PATCH' \
 	'Trusted inline guard' 'immutable' 'main ancestry' 'app.version' \
 	'workspace.package.version' 'build.json' 'checked-in counter' \
-	'exact release event commit' 'draft == false' 'prerelease == false' \
+	'exact main push commit' 'draft == false' 'prerelease == false' \
 	'newline' 'multiline' 'ios-store' '1Password CLI' 'command -v op' 'op --version' \
 	'env-only' 'ephemeral' 'excluded from the `build` scope' \
 	'OP_SERVICE_ACCOUNT_TOKEN' 'macos-26' 'Xcode 26' 'iOS SDK 26' '16.4' '17.0' \
@@ -648,10 +648,7 @@ assert_not_contains "$GUARD_SCRIPT" 'scripts/store/ios' "inline guard must not e
 assert_contains "$GUARD_SCRIPT" 'reject_multiline' "inline guard rejects multiline input"
 assert_contains "$GUARD_SCRIPT" 'git merge-base --is-ancestor' "inline guard main ancestry check"
 assert_contains "$GUARD_SCRIPT" 'refs/tags/' "inline guard tag resolution"
-assert_contains "$GUARD_SCRIPT" 'not the exact release event commit' "inline guard exact tag SHA check"
-assert_contains "$GUARD_SCRIPT" 'RELEASE_DRAFT' "inline guard release draft check"
-assert_contains "$GUARD_SCRIPT" 'RELEASE_PRERELEASE' "inline guard release prerelease check"
-assert_contains "$GUARD_SCRIPT" 'EVENT_ACTION' "inline guard release action check"
+assert_contains "$GUARD_SCRIPT" 'not the exact main push commit' "inline guard exact tag SHA check"
 assert_contains "$GUARD_SCRIPT" 'app.version at the resolved commit' "inline guard app version check"
 assert_contains "$GUARD_SCRIPT" 'workspace.package.version' "inline guard workspace app version sync check"
 assert_contains "$GUARD_SCRIPT" 'build.json' "inline guard checked-in build counter"
@@ -684,22 +681,23 @@ guard_out="$WORK/guard.out"
 run_guard() {
 	local repo=$1 event=$2 ref=$3 ref_type=$4 sha=$5
 	shift 5
-	local action="" tag="" ref_name=""
+	local tag="" ref_name=""
 	case "$ref" in
 	refs/heads/*) ref_name=${ref#refs/heads/} ;;
 	refs/tags/*) ref_name=${ref#refs/tags/} ;;
 	esac
-	if [ "$event" = release ]; then
-		action=published
-		case "$ref" in refs/tags/*) tag=${ref#refs/tags/} ;; esac
+	if [ "$event" = push ]; then
+		tag=$ref_name
+		ref=refs/heads/main
+		ref_name=main
+		ref_type=branch
 	fi
 	: >"$guard_out"
 	set +e
 	OUTPUT=$(cd "$repo" && env \
-		EVENT_NAME="$event" EVENT_ACTION="$action" EVENT_SHA="$sha" \
+		EVENT_NAME="$event" EVENT_SHA="$sha" \
 		REF="$ref" REF_TYPE="$ref_type" REF_NAME="$ref_name" \
-		RELEASE_TAG="$tag" RELEASE_DRAFT=false RELEASE_PRERELEASE=false \
-		RELEASE_TARGET_COMMITISH=main \
+		RELEASE_TAG="$tag" \
 		GITHUB_OUTPUT="$guard_out" \
 		"$@" \
 		bash -c "$GUARD_SCRIPT" 2>&1)
@@ -716,7 +714,7 @@ assert_status 0 "manual unsigned main guard"
 [ "$(guard_value build_number)" = 17 ] || fail "manual unsigned guard checked-in build number"
 [ "$(wc -l <"$guard_out")" -eq 4 ] || fail "manual guard output must contain four single-line values"
 
-run_guard "$guard_repo" release refs/tags/v0.1.0 tag "$guard_main_sha" RUN_NUMBER=99 INPUT_BUILD_NUMBER=42
+run_guard "$guard_repo" push refs/tags/v0.1.0 tag "$guard_main_sha" RUN_NUMBER=99 INPUT_BUILD_NUMBER=42
 assert_status 0 "published stable release tag guard"
 [ "$(guard_value commit)" = "$guard_main_sha" ] || fail "annotated release tag did not resolve to exact immutable commit SHA"
 [ "$(guard_value signed)" = true ] || fail "release guard signed flag"
@@ -725,50 +723,42 @@ assert_status 0 "published stable release tag guard"
 
 for bad in \
 	'workflow_dispatch|refs/heads/feature|branch|feature=manual-off-main' \
-	'push|refs/heads/main|branch|push=unsupported-event'; do
+	'release|refs/tags/v0.1.0|tag|release=unsupported-event'; do
 	IFS='|' read -r event ref ref_type label <<<"$bad"
 	run_guard "$guard_repo" "$event" "$ref" "$ref_type" "$guard_main_sha"
 	expect_guard_rejected "$label"
 done
 
-run_guard "$guard_repo" release refs/tags/v0.1.0 tag "$guard_main_sha" RELEASE_DRAFT=true
-expect_guard_rejected "draft release"
-run_guard "$guard_repo" release refs/tags/v0.1.0 tag "$guard_main_sha" RELEASE_PRERELEASE=true
-expect_guard_rejected "prerelease release"
-run_guard "$guard_repo" release refs/tags/v0.1.0 tag "$guard_main_sha" EVENT_ACTION=edited
-expect_guard_rejected "non-published release action"
-run_guard "$guard_repo" release refs/tags/v0.1.0 tag "$guard_main_sha" REF=refs/tags/v0.9.0
+run_guard "$guard_repo" push refs/tags/v0.1.0 tag "$guard_main_sha" REF=refs/tags/v0.9.0
 expect_guard_rejected "release event ref mismatch"
-run_guard "$guard_repo" release refs/tags/v0.1.0 branch "$guard_main_sha"
+run_guard "$guard_repo" push refs/tags/v0.1.0 tag "$guard_main_sha" REF_TYPE=tag
 expect_guard_rejected "release event ref type mismatch"
-run_guard "$guard_repo" release refs/tags/v0.1.0 tag "$guard_main_sha" REF_NAME=v0.9.0
+run_guard "$guard_repo" push refs/tags/v0.1.0 tag "$guard_main_sha" REF_NAME=v0.9.0
 expect_guard_rejected "release event ref name mismatch"
-run_guard "$guard_repo" release refs/tags/v0.1.0-rc1 tag "$guard_main_sha"
+run_guard "$guard_repo" push refs/tags/v0.1.0-rc1 tag "$guard_main_sha"
 expect_guard_rejected "prerelease tag format"
-run_guard "$guard_repo" release refs/tags/0.1.0 tag "$guard_main_sha"
+run_guard "$guard_repo" push refs/tags/0.1.0 tag "$guard_main_sha"
 expect_guard_rejected "tag without v"
-run_guard "$guard_repo" release refs/tags/v0.3.0 tag "$guard_main_sha"
+run_guard "$guard_repo" push refs/tags/v0.3.0 tag "$guard_main_sha"
 expect_guard_rejected "missing release tag"
-run_guard "$guard_repo" release refs/tags/v0.9.0 tag "$guard_main_sha"
+run_guard "$guard_repo" push refs/tags/v0.9.0 tag "$guard_main_sha"
 expect_guard_rejected "app version mismatch"
-run_guard "$guard_repo" release refs/tags/v0.2.0 tag "$guard_main_sha"
+run_guard "$guard_repo" push refs/tags/v0.2.0 tag "$guard_main_sha"
 expect_guard_rejected "tag resolves to a different commit"
 run_guard "$guard_repo" workflow_dispatch refs/heads/main branch "$guard_main_sha" RELEASE_TAG=v0.1.0
 expect_guard_rejected "manual dispatch with release tag"
 
 git -C "$guard_repo" checkout -q feature
-run_guard "$guard_repo" release refs/tags/v0.2.0 tag "$guard_feature_sha"
+run_guard "$guard_repo" push refs/tags/v0.2.0 tag "$guard_feature_sha"
 expect_guard_rejected "off-main release tag"
 git -C "$guard_repo" checkout -q main
 
-run_guard "$guard_repo" release refs/tags/v0.1.0 tag "$guard_main_sha" RELEASE_TAG=$'v0.1.0\nrefs/heads/main'
+run_guard "$guard_repo" push refs/tags/v0.1.0 tag "$guard_main_sha" RELEASE_TAG=$'v0.1.0\nrefs/heads/main'
 expect_guard_rejected "multiline release tag input"
-run_guard "$guard_repo" release refs/tags/v0.1.0 tag "$guard_main_sha" EVENT_SHA=$'0123456789012345678901234567890123456789\nextra'
+run_guard "$guard_repo" push refs/tags/v0.1.0 tag "$guard_main_sha" EVENT_SHA=$'0123456789012345678901234567890123456789\nextra'
 expect_guard_rejected "multiline event SHA input"
-run_guard "$guard_repo" release refs/tags/v0.1.0 tag "$guard_main_sha" REF=$'refs/tags/v0.1.0\nrefs/heads/main'
+run_guard "$guard_repo" push refs/tags/v0.1.0 tag "$guard_main_sha" REF=$'refs/tags/v0.1.0\nrefs/heads/main'
 expect_guard_rejected "multiline ref input"
-run_guard "$guard_repo" release refs/tags/v0.1.0 tag "$guard_main_sha" RELEASE_PRERELEASE=$'false\nextra'
-expect_guard_rejected "multiline prerelease flag input"
 
 make_guard_variant() {
 	local repo=$1 file=$2 content=$3
@@ -793,18 +783,18 @@ for severity_case in \
 	IFS='|' read -r label file content <<<"$severity_case"
 	bad_repo="$WORK/guard-$label"
 	bad_sha=$(make_guard_variant "$bad_repo" "$file" "$content")
-	run_guard "$bad_repo" release refs/tags/v0.1.0 tag "$bad_sha"
+	run_guard "$bad_repo" push refs/tags/v0.1.0 tag "$bad_sha"
 	expect_guard_rejected "$label"
 done
 bad_repo="$WORK/guard-build-multiline"
 bad_sha=$(make_guard_variant "$bad_repo" build.json $'{"build": 17}\nextra')
-run_guard "$bad_repo" release refs/tags/v0.1.0 tag "$bad_sha"
+run_guard "$bad_repo" push refs/tags/v0.1.0 tag "$bad_sha"
 expect_guard_rejected "build-multiline"
 bad_repo="$WORK/guard-workspace-version-mismatch"
 bad_sha=$(make_guard_variant "$bad_repo" Cargo.toml $'[workspace]\nmembers = []\n\n[workspace.package]\nversion = "0.2.0"\n')
-run_guard "$bad_repo" release refs/tags/v0.1.0 tag "$bad_sha"
+run_guard "$bad_repo" push refs/tags/v0.1.0 tag "$bad_sha"
 expect_guard_rejected "workspace-version-mismatch"
-pass "trusted inline guard verifies published stable release events, exact tag SHA, main ancestry, app/workspace version, checked-in build.json and single-line inputs"
+pass "trusted inline guard verifies release workflow pushes, exact tag SHA, main ancestry, app/workspace version, checked-in build.json and single-line inputs"
 
 # check-tools.sh version floor and pin tests.
 run_check_tools() {

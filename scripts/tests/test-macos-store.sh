@@ -62,7 +62,7 @@ signed_job=$(extract_job_block signed)
 [ -n "$signed_job" ] || fail "could not extract signed job"
 
 for required in \
-	'release:' 'types: [published]' 'workflow_dispatch:' \
+	'workflow_call:' 'inputs.tag' 'workflow_dispatch:' \
 	'build.json' 'workspace.package.version' \
 	'runs-on: macos-26' 'environment: macos-store' 'contents: read' \
 	'persist-credentials: false' 'cancel-in-progress: false' \
@@ -78,10 +78,10 @@ for required in \
 	'Resolve published stable release tag to immutable main SHA' \
 	'refs/heads/main' 'git merge-base --is-ancestor' 'refs/tags/' \
 	'git rev-parse --verify --quiet' \
-	'github.event.release.tag_name' 'github.event.release.draft' \
-	'github.event.release.prerelease' 'github.event.action' \
-	'RELEASE_DRAFT' 'RELEASE_PRERELEASE' 'EVENT_ACTION' 'EVENT_SHA' \
-	'not the exact release event commit' 'app.version at the resolved commit' \
+	'GITHUB_WORKFLOW_REF' 'release.yml@refs/heads/main' \
+	'scripts/release-trigger.sh check macos' 'scripts/release-plan.sh desktop' \
+	"needs.preflight.outputs.decision == 'sign'" 'EVENT_SHA' \
+	'not the exact main push commit' 'app.version at the resolved commit' \
 	'reject_multiline' 'must be a single line' \
 	'command -v op' 'op --version' \
 	'cargo install --locked leptoskit_cli --version "=${LEPTOSKIT_VERSION}"' \
@@ -93,7 +93,7 @@ for required in \
 	assert_contains "$workflow" "$required" "workflow"
 done
 for forbidden in \
-	'push:' 'pull_request:' 'macos-15' 'contents: write' \
+	'push:' 'pull_request:' 'types: [published]' 'macos-15' 'contents: write' \
 	'actions/upload-artifact' 'upload-artifact' 'retention-days' 'if-no-files-found' \
 	'name: quant-macos-arm64' 'Upload private macOS release candidate artifact' \
 	'altool' 'appstoreconnect' 'APP_STORE_CONNECT' '--scope publish' 'set -x' \
@@ -108,7 +108,7 @@ for forbidden in 'environment:' 'secrets.' 'monosecret' 'OP_SERVICE_ACCOUNT_TOKE
 	assert_not_contains "$unsigned_job" "$forbidden" "unsigned job credential/signing guard"
 done
 assert_contains "$unsigned_job" "github.event_name == 'workflow_dispatch'" "unsigned job event guard"
-assert_contains "$signed_job" "github.event_name == 'release'" "signed job event guard"
+assert_contains "$signed_job" "github.event_name == 'push'" "signed job event guard"
 assert_contains "$signed_job" 'environment: macos-store' "signed job protected environment"
 assert_contains "$signed_job" 'secrets.OP_SERVICE_ACCOUNT_TOKEN' "signed job protected secret"
 assert_not_contains "$signed_job" 'workflow_dispatch' "signed job does not allow manual dispatch"
@@ -326,11 +326,11 @@ TOML
 fi
 
 for required in \
-	'release: types: [published]' 'workflow_dispatch' 'refs/heads/main' \
+	'workflow_call' 'workflow_dispatch' 'refs/heads/main' \
 	'unsigned' 'credential-free' 'signed' 'release tag' 'vMAJOR.MINOR.PATCH' \
 	'Trusted inline guard' 'immutable' 'main ancestry' 'app.version' \
 	'workspace.package.version' 'build.json' 'checked-in counter' \
-	'exact release event commit' 'draft == false' 'prerelease == false' \
+	'exact main push commit' 'draft == false' 'prerelease == false' \
 	'newline' 'multiline' 'macos-store' '1Password CLI' 'command -v op' 'op --version' \
 	'env-only' 'ephemeral' 'excluded from the `build` scope' \
 	'OP_SERVICE_ACCOUNT_TOKEN' 'macos-26' 'Xcode 26' '16.4' \
