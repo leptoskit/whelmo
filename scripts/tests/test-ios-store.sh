@@ -5,6 +5,8 @@
 # or protected environment is used.
 set -euo pipefail
 
+# These fixtures own their counters and never inherit a real handoff.
+unset BUILD_NUMBER IOS_REVIEW_RETAIN IOS_REVIEW_MODE IOS_REVIEW_VOLUME IOS_REVIEW_SHA256 IOS_REVIEW_DECLARATIONS
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 WORKFLOW="$ROOT/.github/workflows/ios-store.yml"
 DOC="$ROOT/docs/store/ios-ci.md"
@@ -40,6 +42,10 @@ extract_job_block() {
 		found { print }
 	' "$WORKFLOW"
 }
+preflight_job=$(extract_job_block preflight)
+assert_not_contains "$preflight_job" 'environment:' 'approval fallback guard must run outside ios-store'
+assert_contains "$preflight_job" "vars.IOS_REVIEW_DECLARATIONS != ''" 'detect repository approval'
+assert_contains "$preflight_job" "vars.IOS_REVIEW_MODE != ''" 'detect repository opt-in'
 unsigned_job=$(extract_job_block unsigned)
 signed_job=$(extract_job_block signed)
 [ -n "$unsigned_job" ] || fail "could not extract unsigned job"
@@ -62,7 +68,10 @@ for required in \
 	'refs/heads/main' 'git merge-base --is-ancestor' 'refs/tags/' \
 	'git rev-parse --verify --quiet' \
 	'GITHUB_WORKFLOW_REF' 'release.yml@refs/heads/main' \
-	'scripts/release-trigger.sh check ios' 'scripts/release-plan.sh ios' \
+	'scripts/release-trigger.sh check ios' 'scripts/release-trigger.sh resume ios' \
+	'scripts/store/ios/review.sh history' 'scripts/store/ios/review.sh route' \
+	'scripts/store/ios/review.sh preflight' 'scripts/store/ios/review.sh submit' \
+	"if: steps.route.outputs.sign == 'true'" "if: steps.route.outputs.review == 'true' && steps.ipa.outcome == 'success'" \
 	"needs.preflight.outputs.decision == 'sign'" 'EVENT_SHA' \
 	'not the exact main push commit' 'app.version at the resolved commit' \
 	'reject_multiline' 'must be a single line' \
@@ -81,7 +90,7 @@ for forbidden in \
 	assert_not_contains "$workflow" "$forbidden" "workflow"
 done
 for forbidden in 'environment:' 'secrets.' 'monosecret' 'OP_SERVICE_ACCOUNT_TOKEN' \
-	'--mode signed' '--export-method' 'keychain' 'IPA'; do
+	'--mode signed' '--export-method' 'keychain' 'IPA' 'review.sh' 'IOS_REVIEW'; do
 	assert_not_contains "$unsigned_job" "$forbidden" "unsigned job credential/signing guard"
 done
 assert_contains "$unsigned_job" "github.event_name == 'workflow_dispatch'" "unsigned job event guard"
@@ -89,6 +98,13 @@ assert_contains "$signed_job" "github.event_name == 'push'" "signed job event gu
 assert_contains "$signed_job" 'environment: ios-store' "signed job protected environment"
 assert_contains "$signed_job" 'secrets.OP_SERVICE_ACCOUNT_TOKEN' "signed job protected secret"
 assert_not_contains "$signed_job" 'workflow_dispatch' "signed job does not allow manual dispatch"
+assert_file_contains "$IOS_DIR/review.sh" 'bash scripts/release-plan.sh ios' "review uses the checked store plan"
+preflight_step=$(printf '%s\n' "$signed_job" | sed -n '/- name: Preflight retained iOS IPA/,/- name: Submit verified iOS IPA/p')
+assert_not_contains "$preflight_step" 'secrets.' 'preflight must not receive protected secrets'
+assert_contains "$preflight_step" 'steps.build.outputs.digest || steps.route.outputs.digest' 'fresh or recovered digest'
+assert_contains "$signed_job" 'steps.ipa.outputs.digest' 'submission bound to preflight'
+assert_contains "$signed_job" 'steps.history.outputs.retained' 'approval history forwarded'
+assert_contains "$signed_job" 'vars.IOS_REVIEW_DECLARATIONS' 'protected confirmation'
 op_check_line=$(printf '%s\n' "$signed_job" | grep -nF 'command -v op' | head -n 1 | cut -d: -f1)
 install_op_line=$(printf '%s\n' "$signed_job" | grep -nF 'scripts/store/ios/install-op.sh' | head -n 1 | cut -d: -f1)
 check_tools_line=$(printf '%s\n' "$signed_job" | grep -nF 'scripts/store/ios/check-tools.sh --signed' | head -n 1 | cut -d: -f1)
@@ -99,7 +115,7 @@ secret_line=$(printf '%s\n' "$signed_job" | grep -nF 'secrets.OP_SERVICE_ACCOUNT
 	fail "signed job must install pinned 1Password CLI before check-tools and secret injection"
 [ "$(grep -c 'environment: ios-store' "$WORKFLOW")" -eq 1 ] || fail "expected one protected environment"
 [ "$(grep -c 'persist-credentials: false' "$WORKFLOW")" -eq 3 ] || fail "expected three checkout credential guards"
-[ "$(grep -c 'secrets.OP_SERVICE_ACCOUNT_TOKEN' "$WORKFLOW")" -eq 1 ] || fail "expected one protected secret reference"
+[ "$(grep -c 'secrets.OP_SERVICE_ACCOUNT_TOKEN' "$WORKFLOW")" -eq 2 ] || fail "only signing and scoped submission can receive the provider token"
 [ "$(grep -c 'actions/checkout@11d5960a326750d5838078e36cf38b85af677262' "$WORKFLOW")" -eq 3 ] ||
 	fail "expected three pinned checkout actions"
 [ "$(grep -c 'command -v op' "$WORKFLOW")" -ge 1 ] || fail "expected 1Password CLI availability check"
@@ -152,12 +168,21 @@ for secret in \
 	assert_contains "$build_scope" "\"$secret\"" "monosecret build scope"
 done
 assert_not_contains "$build_scope" 'OP_SERVICE_ACCOUNT_TOKEN' "monosecret build scope excludes env-only token"
+submission_scope=$(sed -n '/^\[scopes.submission\]$/,$p' "$MONOSECRET")
+for field in LEPTOSKIT_PUBLISH_APPLE_ISSUER_ID LEPTOSKIT_PUBLISH_APPLE_KEY_ID LEPTOSKIT_PUBLISH_APPLE_KEY; do
+	assert_contains "$submission_scope" "\"$field\"" 'Apple submission scope'
+	assert_not_contains "$build_scope" "$field" 'build excludes Apple API'
+	assert_contains "$manifest_text" "[profiles.submission.$field]" 'separate Apple API profile'
+done
+for field in OP_SERVICE_ACCOUNT_TOKEN APPLE_TEAM_ID IOS_DISTRIBUTION_CERTIFICATE IOS_APP_STORE_PROVISIONING; do
+	assert_not_contains "$submission_scope" "$field" 'submission excludes signing credentials and token'
+done
 if command -v monosecret >/dev/null 2>&1; then
 	manifest_output=$(monosecret manifest --file "$MONOSECRET")
 	assert_contains "$manifest_output" '"quant-ios-store"' "monosecret manifest parse"
 	assert_contains "$manifest_output" '"build"' "monosecret build scope parse"
 	assert_contains "$manifest_output" '"OP_SERVICE_ACCOUNT_TOKEN"' "monosecret optional env-only token declaration"
-	assert_not_contains "$manifest_output" 'APP_STORE_CONNECT' "monosecret manifest has no submission values"
+	assert_not_contains "$manifest_output" 'APP_STORE_CONNECT' "monosecret manifest uses only the documented API names"
 	assert_not_contains "$manifest_output" 'BEGIN PRIVATE KEY' "monosecret manifest value-free"
 	manifest_scopes=$(printf '%s\n' "$manifest_output" | sed -n '/"scopes":/,$p')
 	assert_contains "$manifest_scopes" '"APPLE_TEAM_ID"' "monosecret manifest build scope"
@@ -217,6 +242,7 @@ TOML
 		probe_password='PASSWORD-ENV-PROBE-CANARY'
 		probe_profile='PROFILE-ENV-PROBE-CANARY'
 		probe_output=$(env -i PATH="$PATH" HOME="$WORK/home" TMPDIR="$WORK/tmp" \
+			IOS_REVIEW_RETAIN=true GITHUB_OUTPUT="$WORK/probe-output" \
 			OP_SERVICE_ACCOUNT_TOKEN="$probe_token" \
 			APPLE_TEAM_ID="$probe_team" \
 			IOS_DISTRIBUTION_CERTIFICATE_P12_BASE64="$probe_p12" \
@@ -225,6 +251,7 @@ TOML
 			monosecret run --file "$env_fixture" --profile ci --scope build \
 			--reason "offline MonoSecret scoped run probe" -- \
 			bash -c '
+				[[ $IOS_REVIEW_RETAIN == true && -n $GITHUB_OUTPUT ]] || exit 1
 				for name in OP_SERVICE_ACCOUNT_TOKEN APPLE_TEAM_ID \
 					IOS_DISTRIBUTION_CERTIFICATE_P12_BASE64 \
 					IOS_DISTRIBUTION_CERTIFICATE_PASSWORD \
@@ -248,7 +275,38 @@ TOML
 			assert_not_contains "$probe_output" "$canary" \
 				"actual MonoSecret scoped run does not print values"
 		done
-		pass "actual MonoSecret 0.5.4 env-only fixture verifies scoped run and token scrubbing"
+		cat >>"$env_fixture" <<'TOML'
+[profiles.submission.defaults]
+inherit = false
+required = true
+providers = ["env"]
+
+[profiles.submission.OP_SERVICE_ACCOUNT_TOKEN]
+description = "Dummy env-only token"
+required = false
+providers = ["env"]
+ephemeral = true
+
+[profiles.submission.LEPTOSKIT_PUBLISH_APPLE_ISSUER_ID]
+description = "Fixture Apple issuer"
+[profiles.submission.LEPTOSKIT_PUBLISH_APPLE_KEY_ID]
+description = "Fixture Apple key ID"
+[profiles.submission.LEPTOSKIT_PUBLISH_APPLE_KEY]
+description = "Fixture Apple API key"
+
+[scopes.submission]
+description = "Dummy submission scope"
+secrets = ["LEPTOSKIT_PUBLISH_APPLE_ISSUER_ID", "LEPTOSKIT_PUBLISH_APPLE_KEY_ID", "LEPTOSKIT_PUBLISH_APPLE_KEY"]
+TOML
+		env -i PATH="$PATH" HOME="$WORK/home" TMPDIR="$WORK/tmp" \
+			OP_SERVICE_ACCOUNT_TOKEN="$probe_token" LEPTOSKIT_PUBLISH_APPLE_ISSUER_ID=mock-issuer \
+			LEPTOSKIT_PUBLISH_APPLE_KEY_ID=mock-id LEPTOSKIT_PUBLISH_APPLE_KEY=mock-key \
+			monosecret run --file "$env_fixture" --profile submission --scope submission \
+			--reason "offline MonoSecret submission probe" -- \
+			bash -c '[[ -z $OP_SERVICE_ACCOUNT_TOKEN && $LEPTOSKIT_PUBLISH_APPLE_ISSUER_ID == mock-issuer &&
+				$LEPTOSKIT_PUBLISH_APPLE_KEY_ID == mock-id && $LEPTOSKIT_PUBLISH_APPLE_KEY == mock-key ]]' ||
+			fail 'submission scope must pass API fields and scrub the provider token'
+		pass "actual MonoSecret 0.5.4 env-only fixture verifies signing, submission and token scrubbing"
 	fi
 fi
 
@@ -615,8 +673,22 @@ make_fixture_repo() {
 	local repo=$1 version=${2:-0.1.0} build=${3:-7}
 	rm -rf "$repo"
 	mkdir -p "$repo/scripts"
-	printf '[app]\nname = "quant"\nversion = "%s"\n\n[targets.ios.native]\npackage_id = "dev.leptoskit.quant"\n' \
-		"$version" >"$repo/leptoskit.toml"
+	cat >"$repo/leptoskit.toml" <<EOF
+[app]
+name = "quant"
+version = "$version"
+default_target = "desktop"
+platforms = ["macos", "ios"]
+
+[targets.desktop]
+platform = "macos"
+
+[targets.ios]
+platform = "ios"
+
+[targets.ios.native]
+package_id = "dev.leptoskit.quant"
+EOF
 	printf '[workspace]\nmembers = []\n\n[workspace.package]\nversion = "%s"\n' "$version" >"$repo/Cargo.toml"
 	printf '{"build": %s}\n' "$build" >"$repo/build.json"
 	cp "$ROOT/scripts/release-common.sh" "$repo/scripts/release-common.sh"
@@ -697,7 +769,7 @@ run_guard() {
 	OUTPUT=$(cd "$repo" && env \
 		EVENT_NAME="$event" EVENT_SHA="$sha" \
 		REF="$ref" REF_TYPE="$ref_type" REF_NAME="$ref_name" \
-		RELEASE_TAG="$tag" \
+		RELEASE_TAG="$tag" UNPROTECTED_REVIEW=false \
 		GITHUB_OUTPUT="$guard_out" \
 		"$@" \
 		bash -c "$GUARD_SCRIPT" 2>&1)
@@ -729,6 +801,8 @@ for bad in \
 	expect_guard_rejected "$label"
 done
 
+run_guard "$guard_repo" push refs/tags/v0.1.0 tag "$guard_main_sha" UNPROTECTED_REVIEW=true
+expect_guard_rejected 'repository or organization approval'
 run_guard "$guard_repo" push refs/tags/v0.1.0 tag "$guard_main_sha" REF=refs/tags/v0.9.0
 expect_guard_rejected "release event ref mismatch"
 run_guard "$guard_repo" push refs/tags/v0.1.0 tag "$guard_main_sha" REF_TYPE=tag
@@ -1299,4 +1373,240 @@ for bad in \
 	assert_status 1 "verify.sh rejects $label"
 done
 pass "verify.sh inspects generated project, archive, profile, signature and IPA boundaries"
+
+# Exercise the real plan validator, signed cleanup trap and protected handoff.
+# No command below can reach GitHub, 1Password or Apple.
+(
+	reset_mock_state
+	rm -f "$profile_target"
+	cp "$ROOT/scripts/release-plan.sh" "$signed_repo/scripts/"
+	cd "$signed_repo"
+	export PATH="$MOCK_BIN:$PATH" GITHUB_OUTPUT="$WORK/review.out" RUNNER_TEMP="$WORK/tmp"
+	export GITHUB_SHA="$signed_sha" GITHUB_EVENT_NAME=push GITHUB_REPOSITORY=leptoskit/whelmo
+	export GITHUB_REF=refs/heads/main GITHUB_RUN_ID=77 GITHUB_RUN_ATTEMPT=1
+	export GITHUB_WORKFLOW_REF=leptoskit/whelmo/.github/workflows/release.yml@refs/heads/main
+	export RELEASE_TAG=v0.1.0 BUILD_NUMBER=42 LEPTOSKIT_VERSION=0.5.1
+	export RUNNER_ENVIRONMENT=self-hosted IOS_REVIEW_TEAM_ID=ABCDE12345
+	export IOS_REVIEW_DECLARATIONS="confirmed:ios:6848247378:dev.leptoskit.quant:ABCDE12345:v0.1.0:42:$signed_sha:77"
+	mkdir -m 700 "$WORK/volume"
+	IOS_REVIEW_VOLUME=$(cd "$WORK/volume" && pwd -P)
+	export IOS_REVIEW_VOLUME
+	slot="$IOS_REVIEW_VOLUME/build-42"
+	export REVIEW_LOG="$WORK/review.log"
+	unset OP_SERVICE_ACCOUNT_TOKEN GH_TOKEN LEPTOSKIT_PUBLISH_APPLE_ISSUER_ID LEPTOSKIT_PUBLISH_APPLE_KEY_ID LEPTOSKIT_PUBLISH_APPLE_KEY
+	cat >"$MOCK_BIN/stat" <<'MOCK'
+#!/usr/bin/env bash
+[[ $3 == "$IOS_REVIEW_VOLUME/.." ]] && echo "1 755 $EUID" || echo "${MOCK_DEVICE:-2} 700 $EUID"
+MOCK
+	cat >"$MOCK_BIN/gh" <<'MOCK'
+#!/usr/bin/env bash
+[[ $* == "api repos/leptoskit/whelmo/actions/runs/77/jobs?filter=all&per_page=100 --paginate" ]] || exit 1
+echo '{"jobs":[{"run_attempt":2,"steps":[]}]}'
+echo '{"jobs":[{"run_attempt":1,"steps":[{"name":"Preflight retained iOS IPA","conclusion":"success"},{"name":"Submit verified iOS IPA for review","conclusion":"failure"}]}]}'
+MOCK
+	cat >"$MOCK_BIN/monosecret" <<'MOCK'
+#!/usr/bin/env bash
+set -euo pipefail
+[[ $OP_SERVICE_ACCOUNT_TOKEN == provider-canary &&
+	$* == "run --file scripts/store/ios/monosecret.toml --profile submission --scope submission --reason "* ]]
+echo scope >>"$REVIEW_LOG"
+while [[ $1 != -- ]]; do shift; done
+shift
+unset OP_SERVICE_ACCOUNT_TOKEN
+unset LEPTOSKIT_APP_TARGET
+export LEPTOSKIT_PUBLISH_APPLE_ISSUER_ID=mock-issuer LEPTOSKIT_PUBLISH_APPLE_KEY_ID=mock-id
+if [[ ${MOCK_MISSING_KEY:-} != true ]]; then export LEPTOSKIT_PUBLISH_APPLE_KEY=private-canary; fi
+exec "$@"
+MOCK
+	cat >"$MOCK_BIN/lk" <<'MOCK'
+#!/usr/bin/env bash
+set -euo pipefail
+[[ -z ${OP_SERVICE_ACCOUNT_TOKEN:-} && -z ${APPLE_TEAM_ID:-} && -z ${IOS_DISTRIBUTION_CERTIFICATE_PASSWORD:-} ]]
+case "$1" in
+--version) echo "leptoskit ${MOCK_PIN:-0.5.1}"; exit ;;
+release)
+	[[ $# == 4 && $2 == plan && $3 == --input && -z ${LEPTOSKIT_PUBLISH_APPLE_KEY:-} ]]
+	jq --arg route "${MOCK_ROUTE:-store}" '. + {release_id:"fixture", $route}' "$4"
+	exit ;;
+esac
+# --platform selects the Apple destination, not the app configuration.
+grep -Fxq 'default_target = "desktop"' leptoskit.toml
+[[ $1 == --app-target && $2 == ios ]] || { echo 'expected explicit iOS app target' >&2; exit 1; }
+shift 2
+slot="$IOS_REVIEW_VOLUME/build-42"
+sha=$(shasum -a 256 <"$slot/verified.ipa" | awk '{print $1}')
+[[ ${*:1:18} == "publish apple --platform ios --artifact $slot/verified.ipa --sha256 $sha --team-id ABCDE12345 --app-id 6848247378 --bundle-id dev.leptoskit.quant --marketing-version 0.1.0 --build-number 42" ]]
+shift 18
+if [[ $* == --preflight ]]; then
+	[[ -z ${LEPTOSKIT_PUBLISH_APPLE_KEY:-} && -z ${LEPTOSKIT_PUBLISH_APPLE_ISSUER_ID:-} && -z ${LEPTOSKIT_PUBLISH_APPLE_KEY_ID:-} ]]
+	echo "preflight $sha" >>"$REVIEW_LOG"
+	[[ ${MOCK_PREFLIGHT_FAIL:-} != true ]]
+else
+	[[ $LEPTOSKIT_PUBLISH_APPLE_ISSUER_ID == mock-issuer && $LEPTOSKIT_PUBLISH_APPLE_KEY_ID == mock-id &&
+		$LEPTOSKIT_PUBLISH_APPLE_KEY == private-canary && -d $slot/attempted ]]
+	case "$*" in
+	'--submit --declarations-confirmed') echo "upload $sha" >>"$REVIEW_LOG" ;;
+	'--submit --declarations-confirmed --resume') echo "resume $sha" >>"$REVIEW_LOG" ;;
+	*) exit 1 ;;
+	esac
+	echo "$LEPTOSKIT_PUBLISH_APPLE_KEY" >&2
+	[[ ${MOCK_AMBIGUOUS:-} != true ]]
+fi
+MOCK
+	chmod +x "$MOCK_BIN"/{stat,gh,monosecret,lk}
+	review() {
+		# Each route simulates a new isolated runner with the same durable volume.
+		if [[ $1 == route ]]; then rm -rf "$WORK/tmp"/quant-ios-review-*; fi
+		: >"$GITHUB_OUTPUT"
+		bash "$IOS_DIR/review.sh" "$@"
+	}
+	reject_review() {
+		if review "$1" >"$WORK/rejected" 2>&1; then fail "unexpected review success: $*"; fi
+		[[ ! -s $GITHUB_OUTPUT ]] || fail "failure produced a successful output: $*"
+		assert_file_not_contains "$WORK/rejected" canary 'review failure leaked credentials'
+	}
+	WHELMO_RELEASE_PLAN=false review route
+	[[ $(cat "$GITHUB_OUTPUT") == sign=true ]] || fail 'default must only sign'
+	# Approval is fixed before the final commit and GitHub run are known.
+	# The only digest inputs after merge come from the workflow's own outputs.
+	for scenario in success ambiguous; do
+		(
+			export IOS_REVIEW_MODE=auto WHELMO_RELEASE_PLAN=true
+			approved_tree=$(git write-tree)
+			approved="confirmed:ios:6848247378:dev.leptoskit.quant:ABCDE12345:v0.1.0:42:tree:$approved_tree"
+			export IOS_REVIEW_DECLARATIONS="$approved"
+			mkdir -m 700 "$WORK/$scenario"
+			IOS_REVIEW_VOLUME=$(cd "$WORK/$scenario" && pwd -P)
+			slot="$IOS_REVIEW_VOLUME/build-42"
+			REVIEW_LOG="$WORK/$scenario.log"
+			IOS_REVIEW_DECLARATIONS="${approved%:*}:$signed_sha" reject_review route 'commit cannot stand in for tree'
+			IOS_REVIEW_DECLARATIONS="${approved%:*}:0000000000000000000000000000000000000000" reject_review route 'different tree'
+			IOS_REVIEW_DECLARATIONS="${approved/ios:/macos:}" reject_review route 'wrong platform'
+			IOS_REVIEW_DECLARATIONS="${approved/6848247378/123}" reject_review route 'wrong Apple record'
+			IOS_REVIEW_DECLARATIONS="${approved/quant/other}" reject_review route 'wrong bundle'
+			IOS_REVIEW_DECLARATIONS="${approved/ABCDE12345/AAAAA11111}" reject_review route 'wrong team'
+			IOS_REVIEW_DECLARATIONS="${approved/v0.1.0/v0.1.1}" reject_review route 'wrong version'
+			IOS_REVIEW_DECLARATIONS="${approved/:42:/:41:}" reject_review route 'wrong shared build'
+			MOCK_ROUTE=reject reject_review route 'tree approval cannot bypass the planner'
+			[[ ! -e $slot && ! -e $REVIEW_LOG ]] || fail 'rejected review reached custody or credentials'
+			review route
+			[[ $(cat "$GITHUB_OUTPUT") == $'sign=true\nreview=true' ]] || fail 'preapproved tree must sign'
+			: >"$GITHUB_OUTPUT"
+			run_signed_build "$signed_repo" "$signed_sha" IOS_REVIEW_RETAIN=true
+			assert_status 0 'preapproved signing and capture'
+			assert_signed_cleanup
+			sha=$(sed -n 's/^digest=//p' "$GITHUB_OUTPUT")
+			[[ $sha == "$(shasum -a 256 <"$slot/verified.ipa" | awk '{print $1}')" &&
+				! -e $signed_repo/.leptoskit/release/ios ]] || fail 'exact signed bytes did not survive cleanup'
+			printf '%s\n%s\n' "${approved#confirmed:}:$signed_sha:77" "$sha" |
+				cmp -s - "$slot/receipt" || fail 'receipt must bind tree, final SHA, run and signing digest'
+			IOS_REVIEW_SHA256="$sha" review preflight
+			[[ $(cat "$GITHUB_OUTPUT") == "digest=$sha" ]] || fail 'unbound preflight digest'
+			if [[ $scenario == success ]]; then
+				IOS_REVIEW_SHA256="$sha" OP_SERVICE_ACCOUNT_TOKEN=provider-canary review submit
+				[[ -d $slot/completed && $(grep -c "^upload $sha" "$REVIEW_LOG") == 1 ]] ||
+					fail 'merge to submission did not complete once'
+				GITHUB_RUN_ATTEMPT=2 reject_review route 'already completed auto delivery'
+				pass 'preapproved release tree reaches submission without post-merge configuration'
+				exit 0
+			fi
+			IOS_REVIEW_SHA256="$sha" OP_SERVICE_ACCOUNT_TOKEN=provider-canary MOCK_AMBIGUOUS=true reject_review submit 'uncertain auto upload'
+			reject_review route 'first-attempt replay'
+			export GITHUB_RUN_ATTEMPT=2 PREVIOUS_REVIEW=true PREVIOUS_SUBMISSION=true
+			GITHUB_RUN_ID=78 reject_review route 'different publication of the same tree'
+			IOS_REVIEW_SHA256=wrong reject_review route 'conflicting digest'
+			mv "$slot/attempted" "$slot/attempted.saved"
+			reject_review route 'missing upload marker after submission'
+			mv "$slot/attempted.saved" "$slot/attempted"
+			mv "$slot" "$slot.saved"
+			reject_review route 'lost volume contents'
+			ln -s "$slot.saved" "$slot"
+			reject_review route 'linked slot'
+			rm "$slot"
+			mv "$slot.saved" "$slot"
+			mv "$slot/receipt" "$slot/original"
+			reject_review route 'missing receipt'
+			sed '2s/.*/wrong/' "$slot/original" >"$slot/receipt"
+			reject_review route 'changed receipt digest'
+			sed "s/$signed_sha/other/" "$slot/original" >"$slot/receipt"
+			reject_review route 'changed final commit'
+			mv "$slot/original" "$slot/receipt"
+			mv "$slot/verified.ipa" "$slot/original"
+			echo altered >"$slot/verified.ipa"
+			reject_review route 'changed bytes during automatic recovery'
+			mv "$slot/original" "$slot/verified.ipa"
+			review route
+			[[ $(cat "$GITHUB_OUTPUT") == $'sign=false\nreview=true\ndigest='"$sha" ]] ||
+				fail 'automatic recovery must skip signing and recover the original digest'
+			IOS_REVIEW_SHA256="$sha" review preflight
+			IOS_REVIEW_SHA256="$sha" OP_SERVICE_ACCOUNT_TOKEN=provider-canary review submit
+			[[ $(grep -c "^upload $sha" "$REVIEW_LOG") == 1 && $(grep -c "^resume $sha" "$REVIEW_LOG") == 1 ]] ||
+				fail 'automatic recovery must only resume the original upload'
+			reject_review route 'auto resume completed'
+			pass 'automatic recovery verifies immutable receipt, rejects conflicts and resumes without signing or uploading again'
+		)
+	done
+	export IOS_REVIEW_MODE=submit WHELMO_RELEASE_PLAN=true
+	for invalid in GITHUB_EVENT_NAME=workflow_dispatch GITHUB_REPOSITORY=fork/whelmo GITHUB_REF=refs/heads/other \
+		GITHUB_SHA=other BUILD_NUMBER=41 RELEASE_TAG=v0.1.1 GITHUB_RUN_ID=78 WHELMO_RELEASE_PLAN=false \
+		IOS_REVIEW_MODE=yes IOS_REVIEW_DECLARATIONS= IOS_REVIEW_DECLARATIONS=confirmed \
+		RUNNER_ENVIRONMENT=github-hosted MOCK_DEVICE=1 MOCK_PIN=0.3.0 MOCK_ROUTE=ota MOCK_ROUTE=reject; do
+		if env "$invalid" bash "$IOS_DIR/review.sh" route >"$WORK/rejected" 2>&1; then fail "accepted $invalid"; fi
+	done
+	[[ ! -e $REVIEW_LOG ]] || fail 'guard touched submission credentials'
+	review route
+	[[ $(cat "$GITHUB_OUTPUT") == $'sign=true\nreview=true' ]] || fail 'expected approved signing'
+	: >"$GITHUB_OUTPUT"
+	run_signed_build "$signed_repo" "$signed_sha" IOS_REVIEW_RETAIN=true
+	assert_status 0 'signing with private custody'
+	assert_signed_cleanup
+	[[ ! -e $signed_repo/.leptoskit/release/ios && -s $slot/verified.ipa && -s $slot/receipt ]] ||
+		fail 'custody must survive cleanup'
+	[[ $(find "$slot" -type f | wc -l) -eq 2 ]] || fail 'unexpected signing material in custody'
+	sha=$(shasum -a 256 <"$slot/verified.ipa" | awk '{print $1}')
+	[[ $(cat "$GITHUB_OUTPUT") == "digest=$sha" ]] || fail 'wrong signing digest'
+	reject_review route 'never sign again without a trusted digest'
+	export IOS_REVIEW_SHA256="$sha" GITHUB_RUN_ATTEMPT=2
+	review history
+	[[ $(cat "$GITHUB_OUTPUT") == $'retained=true\nsubmission=true' ]] || fail 'missing prior delivery on paginated rerun'
+	export PREVIOUS_REVIEW=true
+	IOS_REVIEW_MODE=disabled reject_review route 'downgrade to signing'
+	IOS_REVIEW_MODE=resume reject_review route 'premature resume'
+	IOS_REVIEW_SHA256=other reject_review route 'incorrect digest'
+	GITHUB_RUN_ID=78 IOS_REVIEW_DECLARATIONS="${IOS_REVIEW_DECLARATIONS%:*}:78" reject_review route 'duplicate event with new run ID'
+	mv "$slot" "$slot.saved"
+	IOS_REVIEW_SHA256='' reject_review route 'missing custody after delivery'
+	mv "$slot.saved" "$slot"
+	review route
+	assert_file_contains "$GITHUB_OUTPUT" sign=false 'existing custody must skip signing'
+	OP_SERVICE_ACCOUNT_TOKEN=provider-canary reject_review submit 'missing preflight'
+	MOCK_PREFLIGHT_FAIL=true reject_review preflight 'failed preflight'
+	OP_SERVICE_ACCOUNT_TOKEN=provider-canary reject_review submit 'failed preflight cannot authorize submission'
+	assert_file_not_contains "$REVIEW_LOG" scope 'preflight resolved credentials'
+	review preflight
+	[[ $(cat "$GITHUB_OUTPUT") == "digest=$sha" ]] || fail 'preflight digest'
+	mv "$slot/verified.ipa" "$slot/original"
+	echo tamper >"$slot/verified.ipa"
+	OP_SERVICE_ACCOUNT_TOKEN=provider-canary reject_review submit 'IPA changed after preflight'
+	mv "$slot/original" "$slot/verified.ipa"
+	assert_file_not_contains "$REVIEW_LOG" scope 'tampered IPA resolved credentials'
+	reject_review submit 'missing provider token'
+	OP_SERVICE_ACCOUNT_TOKEN=provider-canary MOCK_MISSING_KEY=true reject_review submit 'incomplete credentials'
+	[[ ! -e $slot/attempted ]] || fail 'credential failure claimed an upload'
+	GITHUB_RUN_ATTEMPT=3 OP_SERVICE_ACCOUNT_TOKEN=provider-canary reject_review submit 'proof from another attempt'
+	OP_SERVICE_ACCOUNT_TOKEN=provider-canary MOCK_AMBIGUOUS=true reject_review submit 'uncertain upload'
+	assert_file_contains "$REVIEW_LOG" "upload $sha" 'expected first upload'
+	reject_review route 'ordinary rerun after ambiguous upload'
+	OP_SERVICE_ACCOUNT_TOKEN=provider-canary reject_review submit 'duplicate upload'
+	export IOS_REVIEW_MODE=resume
+	review route
+	assert_file_contains "$GITHUB_OUTPUT" sign=false 'resume must skip signing'
+	review preflight
+	OP_SERVICE_ACCOUNT_TOKEN=provider-canary review submit
+	reject_review route 'completed delivery'
+	[[ $(grep -c "^upload $sha" "$REVIEW_LOG") == 1 && $(grep -c "^resume $sha" "$REVIEW_LOG") == 1 ]] ||
+		fail 'expected one upload and one exact-byte resume'
+	pass 'iOS target overrides desktop default in preflight, isolated submission and resume'
+	pass 'protected review gates, private IPA custody, credential separation, duplicate rejection and resume'
+)
 printf 'all iOS store tests passed\n'

@@ -7,7 +7,7 @@ name: ios-store
 #   - manual workflow_dispatch on refs/heads/main: build and inspect an
 #     unsigned release app without any signing material or protected
 #     environment.
-# There is no upload or submission step. Store submission is a separate layer.
+# Review is disabled by default and requires private custody and release-specific approval.
 on:
   workflow_call:
     inputs:
@@ -84,6 +84,9 @@ jobs:
           REF_TYPE: ${{ github.ref_type }}
           REF_NAME: ${{ github.ref_name }}
           RELEASE_TAG: ${{ inputs.tag }}
+          # This job has no environment. Reject organization/repository fallback
+          # before the protected job can read the merged vars context.
+          UNPROTECTED_REVIEW: ${{ vars.IOS_REVIEW_DECLARATIONS != '' || vars.IOS_REVIEW_MODE != '' || vars.IOS_REVIEW_TEAM_ID != '' || vars.IOS_REVIEW_SHA256 != '' }}
         run: |
           set -euo pipefail
           fail() { printf 'error: %s\n' "$*" >&2; exit 1; }
@@ -168,6 +171,8 @@ jobs:
               signed=false
               ;;
             push)
+              [[ ${UNPROTECTED_REVIEW:-} == false ]] ||
+                fail "iOS review settings must exist only in the protected ios-store environment"
               [[ $REF_TYPE == branch && $REF == refs/heads/main && $REF_NAME == main ]] ||
                 fail "release workflow requires main"
               release_tag=${RELEASE_TAG:-}
@@ -297,7 +302,7 @@ jobs:
     name: protected signed IPA build verification
     needs: preflight
     if: github.event_name == 'push' && needs.preflight.outputs.signed == 'true' && needs.preflight.outputs.decision == 'sign'
-    runs-on: macos-26
+    runs-on: ${{ vars.IOS_PRIVATE_RUNNER == 'true' && 'whelmo-ios-review' || 'macos-26' }}
     timeout-minutes: 120
     environment: ios-store
     permissions:
@@ -309,6 +314,14 @@ jobs:
       OP_VERSION: '2.43.0'
       XCODE_MIN_MAJOR: '26'
       IOS_SDK_MIN_MAJOR: '26'
+      CANDIDATE_COMMIT: ${{ needs.preflight.outputs.commit }}
+      RELEASE_TAG: ${{ needs.preflight.outputs.release_tag }}
+      BUILD_NUMBER: ${{ needs.preflight.outputs.build_number }}
+      WHELMO_RELEASE_PLAN: ${{ vars.WHELMO_RELEASE_PLAN }}
+      IOS_REVIEW_MODE: ${{ vars.IOS_REVIEW_MODE }}
+      IOS_REVIEW_TEAM_ID: ${{ vars.IOS_REVIEW_TEAM_ID }}
+      IOS_REVIEW_DECLARATIONS: ${{ vars.IOS_REVIEW_DECLARATIONS }}
+      IOS_REVIEW_VOLUME: /Volumes/whelmo-ios-review
     steps:
       - name: Checkout exact resolved release commit
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -317,10 +330,14 @@ jobs:
           fetch-depth: 1
           persist-credentials: false
       - name: Recheck release after approval and block individual signing replays
+        id: history
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ inputs.tag }}
-        run: bash scripts/release-trigger.sh resume ios
+        run: |
+          set -euo pipefail
+          bash scripts/release-trigger.sh resume ios
+          bash scripts/store/ios/review.sh history
 
       - name: Install pinned Rust toolchain and iOS target
         shell: bash
@@ -337,10 +354,12 @@ jobs:
           cargo install --locked monosecret --version "=${MONOSECRET_VERSION}" --bin monosecret
 
       - name: Check protected bootstrap routing before credentials
+        id: route
         env:
-          WHELMO_RELEASE_PLAN: ${{ vars.WHELMO_RELEASE_PLAN }}
-          RELEASE_TAG: ${{ inputs.tag }}
-        run: bash scripts/release-plan.sh ios
+          PREVIOUS_REVIEW: ${{ steps.history.outputs.retained }}
+          PREVIOUS_SUBMISSION: ${{ steps.history.outputs.submission }}
+          IOS_REVIEW_SHA256: ${{ vars.IOS_REVIEW_SHA256 }}
+        run: bash scripts/store/ios/review.sh route
 
       - name: Install pinned 1Password CLI 2.43.0
         shell: bash
@@ -372,12 +391,12 @@ jobs:
         run: bash scripts/tests/test-ios-store.sh
 
       - name: Build and verify signed IPA
+        id: build
+        if: steps.route.outputs.sign == 'true'
         shell: bash
         env:
           OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
-          CANDIDATE_COMMIT: ${{ needs.preflight.outputs.commit }}
-          RELEASE_TAG: ${{ needs.preflight.outputs.release_tag }}
-          BUILD_NUMBER: ${{ needs.preflight.outputs.build_number }}
+          IOS_REVIEW_RETAIN: ${{ steps.route.outputs.review }}
         run: |
           set -euo pipefail
           if [ -z "${OP_SERVICE_ACCOUNT_TOKEN:-}" ]; then
@@ -403,6 +422,20 @@ jobs:
               --commit "$CANDIDATE_COMMIT" \
               --release-tag "$RELEASE_TAG"
 
+      - name: Preflight retained iOS IPA
+        id: ipa
+        if: steps.route.outputs.review == 'true'
+        env:
+          IOS_REVIEW_SHA256: ${{ steps.build.outputs.digest || steps.route.outputs.digest }}
+        run: bash scripts/store/ios/review.sh preflight
+
+      - name: Submit verified iOS IPA for review
+        if: steps.route.outputs.review == 'true' && steps.ipa.outcome == 'success'
+        env:
+          IOS_REVIEW_SHA256: ${{ steps.ipa.outputs.digest }}
+          OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
+        run: bash scripts/store/ios/review.sh submit
+
       - name: Clean up signing and build material
         if: always()
         shell: bash
@@ -410,4 +443,5 @@ jobs:
           set -euo pipefail
           rm -rf "$RUNNER_TEMP"/quant-ios-signing.* \
                  "$RUNNER_TEMP/quant-ios-op" \
+                 "$RUNNER_TEMP/quant-ios-review-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" \
                  "$GITHUB_WORKSPACE/.leptoskit/release/ios"
