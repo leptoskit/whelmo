@@ -124,6 +124,18 @@ pub(super) fn tab(state: &State) -> Element {
 
 fn view(state: &State, part: &NowPart) -> Element {
 	if part.link != Link::Ready {
+		let view = state.sample_view;
+		let snapshot = state.snapshot;
+		let sample = matches!(part.link, Link::Unreachable { .. }).then(|| {
+			Button("Explore sample vault")
+				.class(PRIMARY)
+				.test_id("open-sample-vault")
+				.on_press(move || {
+					if snapshot.with_untracked(|s| matches!(s.link, Link::Unreachable { .. })) {
+						view.set(Some(super::sample::Filter::All));
+					}
+				})
+		});
 		return View()
 			.class("gap-4")
 			.child(kit::page(
@@ -131,6 +143,7 @@ fn view(state: &State, part: &NowPart) -> Element {
 				"whelmo records once this window can reach it.",
 				None,
 			))
+			.children(sample)
 			.child(super::link_card(&part.link, part.daemon.as_deref()));
 	}
 	let recording = save_availability(&part.link, &part.sources, part.paused);

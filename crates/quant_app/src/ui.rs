@@ -59,6 +59,7 @@ pub use calls::finish as finish_calls;
 mod history;
 mod kit;
 mod now;
+pub(crate) mod sample;
 
 pub use capture::CapturePanel;
 pub use capture::finish as finish_capture;
@@ -150,6 +151,7 @@ pub enum PhonePanel {
 pub struct State {
 	/// The service's latest snapshot.
 	pub snapshot: RwSignal<Snapshot>,
+	sample_view: RwSignal<Option<sample::Filter>>,
 	/// The open section.
 	pub tab: RwSignal<Tab>,
 	/// The passphrase being typed. Cleared once it is sent.
@@ -188,6 +190,7 @@ impl State {
 	pub fn new(send: Send) -> Self {
 		Self {
 			snapshot: RwSignal::new(Snapshot::default()),
+			sample_view: RwSignal::new(None),
 			tab: RwSignal::new(Tab::Status),
 			passphrase: RwSignal::new(String::new()),
 			renaming: RwSignal::new(None),
@@ -349,16 +352,30 @@ const PHONE_APPROVE: &str =
 /// The whole window: the sidebar, and the open page beside it.
 #[component]
 pub fn Screen(state: State) -> Element {
+	let view = state.sample_view;
+	For(
+		move || vec![view.get()],
+		|filter| *filter,
+		move |filter| {
+			match filter {
+				Some(filter) => sample::screen(view, filter),
+				None => live_screen(&state),
+			}
+		},
+	)
+}
+
+fn live_screen(state: &State) -> Element {
 	View()
 		.class("flex-1 flex-row bg-[#0E0C24]")
-		.child(sidebar(&state))
+		.child(sidebar(state))
 		.child(
 			View()
 				.class("flex-1 min-w-0 min-h-0")
 				.child(
 					View()
 						.class("w-full max-w-[820px] self-center")
-						.child(notice(&state)),
+						.child(notice(state)),
 				)
 				.child(
 					ScrollView().class("flex-1 min-h-0").child(
@@ -367,7 +384,7 @@ pub fn Screen(state: State) -> Element {
 								"w-full max-w-[820px] self-center gap-5 px-7 pt-6 pb-10 \
 								 max-md:px-5",
 							)
-							.child(body(&state)),
+							.child(body(state)),
 					),
 				),
 		)
@@ -2982,6 +2999,68 @@ mod tests {
 		state.snapshot.set(offline);
 		tester.pump();
 		tester.get_by_label("Offline").unwrap();
+	}
+
+	#[test]
+	fn offline_sample_is_read_only_and_exits_to_the_latest_live_snapshot() {
+		let offline = Snapshot {
+			link: Link::Unreachable {
+				reason: "missing service".into(),
+			},
+			..Snapshot::default()
+		};
+		let (mut tester, state, sent) = harness_sized(offline, 600.0);
+		tester.tap(&Finder::test_id("open-sample-vault")).unwrap();
+		tester.get_by_text("Sample vault").unwrap();
+		tester.get_by_text("Speech").unwrap();
+		tester.tap(&Finder::test_id("sample-calls")).unwrap();
+		tester.get_by_text("Call on Chrome").unwrap();
+		assert!(tester.query_by_text("Speech").unwrap().is_none());
+
+		state.apply_snapshot(ready());
+		tester.pump();
+		tester.get_by_text("Sample vault").unwrap();
+		for control in ["save-5", "tab-Clips", "unlock-open", "resume", "pause"] {
+			assert!(tester.query_by_test_id(control).unwrap().is_none());
+		}
+		tester.tap(&Finder::test_id("sample-all")).unwrap();
+		tester.get_by_text("Speech").unwrap();
+		tester.tap(&Finder::test_id("exit-sample")).unwrap();
+		tester.get_by_test_id("save-5").unwrap();
+		assert!(tester.query_by_text("Sample vault").unwrap().is_none());
+		assert!(
+			tester
+				.query_by_test_id("open-sample-vault")
+				.unwrap()
+				.is_none()
+		);
+		assert!(sent.lock().unwrap().is_empty());
+	}
+
+	#[test]
+	fn sample_entry_is_not_an_alternative_to_approval_or_revocation() {
+		let (mut tester, state, sent) = harness(Snapshot::default());
+		for link in [
+			Link::Starting,
+			Link::Pending {
+				code: "123456".into(),
+			},
+			Link::Revoked,
+			Link::Ready,
+		] {
+			state.apply_snapshot(Snapshot {
+				link,
+				..Snapshot::default()
+			});
+			tester.pump();
+			assert!(
+				tester
+					.query_by_test_id("open-sample-vault")
+					.unwrap()
+					.is_none()
+			);
+		}
+		assert!(sent.lock().unwrap().is_empty());
 	}
 
 	#[test]
