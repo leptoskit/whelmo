@@ -86,7 +86,7 @@ jobs:
           RELEASE_TAG: ${{ inputs.tag }}
           # This job has no environment. Reject organization/repository fallback
           # before the protected job can read the merged vars context.
-          UNPROTECTED_REVIEW: ${{ vars.IOS_REVIEW_DECLARATIONS != '' || vars.IOS_REVIEW_MODE != '' || vars.IOS_REVIEW_TEAM_ID != '' || vars.IOS_REVIEW_SHA256 != '' }}
+          UNPROTECTED_REVIEW: ${{ vars.IOS_REVIEW_DECLARATIONS != '' || vars.IOS_REVIEW_MODE != '' || vars.IOS_REVIEW_TEAM_ID != '' || vars.IOS_REVIEW_SHA256 != '' || vars.IOS_REVIEW_REQUEST_SHA256 != '' || vars.IOS_REVIEW_LK_SHA256 != '' }}
         run: |
           set -euo pipefail
           fail() { printf 'error: %s\n' "$*" >&2; exit 1; }
@@ -321,13 +321,16 @@ jobs:
       IOS_REVIEW_MODE: ${{ vars.IOS_REVIEW_MODE }}
       IOS_REVIEW_TEAM_ID: ${{ vars.IOS_REVIEW_TEAM_ID }}
       IOS_REVIEW_DECLARATIONS: ${{ vars.IOS_REVIEW_DECLARATIONS }}
+      STORE_REQUEST_SHA256: ${{ vars.IOS_REVIEW_REQUEST_SHA256 }}
+      IOS_REVIEW_LK_SHA256: ${{ vars.IOS_REVIEW_LK_SHA256 }}
       IOS_REVIEW_VOLUME: /Volumes/whelmo-ios-review
     steps:
       - name: Checkout exact resolved release commit
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ needs.preflight.outputs.commit }}
-          fetch-depth: 1
+          fetch-depth: 0
+          fetch-tags: true
           persist-credentials: false
       - name: Recheck release after approval and block individual signing replays
         id: history
@@ -340,6 +343,7 @@ jobs:
           bash scripts/store/ios/review.sh history
 
       - name: Install pinned Rust toolchain and iOS target
+        if: env.IOS_REVIEW_MODE == '' || env.IOS_REVIEW_MODE == 'disabled'
         shell: bash
         run: |
           set -euo pipefail
@@ -347,13 +351,18 @@ jobs:
           rustup target add aarch64-apple-ios
 
       - name: Install pinned LeptosKit and MonoSecret CLIs
+        if: env.IOS_REVIEW_MODE == '' || env.IOS_REVIEW_MODE == 'disabled'
         shell: bash
         run: |
           set -euo pipefail
           cargo install --locked leptoskit_cli --version "=${LEPTOSKIT_VERSION}"
           cargo install --locked monosecret --version "=${MONOSECRET_VERSION}" --bin monosecret
 
-      - name: Check protected bootstrap routing before credentials
+      - name: Verify the private runner uses one CLI for signing and review
+        if: env.IOS_REVIEW_MODE != '' && env.IOS_REVIEW_MODE != 'disabled'
+        run: cmp -s "$(command -v lk)" "$(command -v leptoskit)"
+
+      - name: Check protected routing before credentials
         id: route
         env:
           PREVIOUS_REVIEW: ${{ steps.history.outputs.retained }}
@@ -362,6 +371,7 @@ jobs:
         run: bash scripts/store/ios/review.sh route
 
       - name: Install pinned 1Password CLI 2.43.0
+        if: env.IOS_REVIEW_MODE == '' || env.IOS_REVIEW_MODE == 'disabled'
         shell: bash
         run: |
           set -euo pipefail

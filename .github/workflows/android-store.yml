@@ -151,7 +151,7 @@ jobs:
 
       # This job has no environment. Do not accept approval from fallback vars.
       - name: Reject unprotected Android review settings
-        if: github.event_name == 'push' && (vars.ANDROID_PLAY_REVIEW != '' || vars.ANDROID_SOLANA_REVIEW != '' || vars.ANDROID_PLAY_APPROVAL != '' || vars.ANDROID_SOLANA_APPROVAL != '')
+        if: github.event_name == 'push' && (vars.ANDROID_PLAY_REVIEW != '' || vars.ANDROID_SOLANA_REVIEW != '' || vars.ANDROID_PLAY_APPROVAL != '' || vars.ANDROID_SOLANA_APPROVAL != '' || vars.ANDROID_PLAY_REQUEST_SHA256 != '' || vars.ANDROID_SOLANA_REQUEST_SHA256 != '')
         run: |
           echo '::error::Review opt-ins and approvals must be protected environment variables'
           exit 1
@@ -184,6 +184,7 @@ jobs:
       STORE_PRIVATE_RUNNER: ${{ vars.ANDROID_PLAY_PRIVATE_RUNNER }}
       STORE_REVIEW: ${{ vars.ANDROID_PLAY_REVIEW }}
       STORE_APPROVAL: ${{ vars.ANDROID_PLAY_APPROVAL }}
+      STORE_REQUEST_SHA256: ${{ vars.ANDROID_PLAY_REQUEST_SHA256 }}
       STORE_VOLUME: /mnt/whelmo-android-play
       STORE_LOCK: /etc/whelmo/play.json
     timeout-minutes: 120
@@ -196,7 +197,8 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ github.sha }}
-          fetch-depth: 1
+          fetch-depth: 0
+          fetch-tags: true
           persist-credentials: false
       - name: Recheck release after approval and block individual signing replays
         env:
@@ -208,14 +210,17 @@ jobs:
           bash scripts/release-trigger.sh resume play
           bash scripts/store/android/review.sh play history
       - name: Install pinned Rust toolchain and Android targets
+        if: env.STORE_REVIEW != 'true'
         run: |
           rustup show active-toolchain || rustup toolchain install
           rustup target add aarch64-linux-android wasm32-unknown-unknown
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
+        if: env.STORE_REVIEW != 'true'
         with:
           distribution: temurin
           java-version: "17"
       - name: Install Android SDK components
+        if: env.STORE_REVIEW != 'true'
         run: |
           set -euo pipefail
           sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
@@ -223,18 +228,23 @@ jobs:
             "ndk;27.1.12297006" "cmake;3.22.1"
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.1.12297006" >>"$GITHUB_ENV"
       - name: Install pinned LeptosKit CLI
+        if: env.STORE_REVIEW != 'true'
         run: |
           set -euo pipefail
           bin_dir="$RUNNER_TEMP/leptoskit-cli-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           bash scripts/install-leptoskit-cli.sh "$bin_dir"
           ln -s "$bin_dir/lk" "$bin_dir/leptoskit"
           echo "$bin_dir" >>"$GITHUB_PATH"
-      - name: Check owner approval and Android bootstrap plan before signing
+      - name: Verify the private runner uses one CLI for signing and review
+        if: env.STORE_REVIEW == 'true'
+        run: cmp -s "$(command -v lk)" "$(command -v leptoskit)"
+      - name: Check owner approval and Android plan before signing
         id: route
         env:
           PREVIOUS_REVIEW: ${{ steps.history.outputs.retained }}
         run: bash scripts/store/android/review.sh play route
       - name: Install pinned bundletool verifier
+        if: env.STORE_REVIEW != 'true'
         run: |
           set -euo pipefail
           bundletool_version=1.18.3
@@ -279,7 +289,7 @@ jobs:
           test "$version" = "$bundletool_version"
           echo "BUNDLETOOL_JAR=$jar" >>"$GITHUB_ENV"
       - name: Install pinned Monosecret and 1Password CLI
-        if: steps.route.outputs.build == 'true'
+        if: steps.route.outputs.build == 'true' && steps.route.outputs.review == 'false'
         run: bash scripts/store/android/install-monosecret.sh "$RUNNER_TEMP/monosecret-bin"
       - name: Build and verify signed Play AAB
         if: steps.route.outputs.build == 'true'
@@ -326,6 +336,7 @@ jobs:
       STORE_PRIVATE_RUNNER: ${{ vars.ANDROID_SOLANA_PRIVATE_RUNNER }}
       STORE_REVIEW: ${{ vars.ANDROID_SOLANA_REVIEW }}
       STORE_APPROVAL: ${{ vars.ANDROID_SOLANA_APPROVAL }}
+      STORE_REQUEST_SHA256: ${{ vars.ANDROID_SOLANA_REQUEST_SHA256 }}
       STORE_VOLUME: /mnt/whelmo-android-solana
       STORE_LOCK: /etc/whelmo/solana.json
       PLAY_APP_CERT_SHA256: ${{ vars.ANDROID_PLAY_APP_CERT_SHA256 }}
@@ -342,7 +353,8 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ github.sha }}
-          fetch-depth: 1
+          fetch-depth: 0
+          fetch-tags: true
           persist-credentials: false
       - name: Recheck release after approval and block individual signing replays
         env:
@@ -354,14 +366,17 @@ jobs:
           bash scripts/release-trigger.sh resume solana
           bash scripts/store/android/review.sh solana history
       - name: Install pinned Rust toolchain and Android targets
+        if: env.STORE_REVIEW != 'true'
         run: |
           rustup show active-toolchain || rustup toolchain install
           rustup target add aarch64-linux-android wasm32-unknown-unknown
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
+        if: env.STORE_REVIEW != 'true'
         with:
           distribution: temurin
           java-version: "17"
       - name: Install Android SDK components
+        if: env.STORE_REVIEW != 'true'
         run: |
           set -euo pipefail
           sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
@@ -369,18 +384,23 @@ jobs:
             "ndk;27.1.12297006" "cmake;3.22.1"
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.1.12297006" >>"$GITHUB_ENV"
       - name: Install pinned LeptosKit CLI
+        if: env.STORE_REVIEW != 'true'
         run: |
           set -euo pipefail
           bin_dir="$RUNNER_TEMP/leptoskit-cli-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           bash scripts/install-leptoskit-cli.sh "$bin_dir"
           ln -s "$bin_dir/lk" "$bin_dir/leptoskit"
           echo "$bin_dir" >>"$GITHUB_PATH"
-      - name: Check owner approval and Android bootstrap plan before signing
+      - name: Verify the private runner uses one CLI for signing and review
+        if: env.STORE_REVIEW == 'true'
+        run: cmp -s "$(command -v lk)" "$(command -v leptoskit)"
+      - name: Check owner approval and Android plan before signing
         id: route
         env:
           PREVIOUS_REVIEW: ${{ steps.history.outputs.retained }}
         run: bash scripts/store/android/review.sh solana route
       - name: Install pinned bundletool verifier
+        if: env.STORE_REVIEW != 'true'
         run: |
           set -euo pipefail
           bundletool_version=1.18.3
@@ -425,7 +445,7 @@ jobs:
           test "$version" = "$bundletool_version"
           echo "BUNDLETOOL_JAR=$jar" >>"$GITHUB_ENV"
       - name: Install pinned Monosecret and 1Password CLI
-        if: steps.route.outputs.build == 'true'
+        if: steps.route.outputs.build == 'true' && steps.route.outputs.review == 'false'
         run: bash scripts/store/android/install-monosecret.sh "$RUNNER_TEMP/monosecret-bin"
       - name: Build and verify signed Solana APK
         if: steps.route.outputs.build == 'true'
@@ -495,19 +515,11 @@ jobs:
           bash scripts/release-trigger.sh check play
           bash scripts/store/android/review.sh play history
           bash scripts/store/android/validate-release.sh
-      - name: Install the pinned CLI on the dedicated review runner
-        run: |
-          set -euo pipefail
-          bash scripts/install-leptoskit-cli.sh "$RUNNER_TEMP/review-cli"
-          echo "$RUNNER_TEMP/review-cli" >>"$GITHUB_PATH"
       - name: Verify retained bytes and preflight without credentials
         id: preflight
         env:
           PREVIOUS_SUBMISSION: ${{ steps.history.outputs.submission }}
         run: bash scripts/store/android/review.sh play preflight
-      - name: Install pinned Monosecret and 1Password CLI
-        if: steps.preflight.outputs.submit == 'true'
-        run: bash scripts/store/android/install-monosecret.sh "$RUNNER_TEMP/monosecret-bin"
       - name: Submit or resume Play review
         if: steps.preflight.outputs.submit == 'true'
         env:
@@ -515,7 +527,7 @@ jobs:
         run: bash scripts/store/android/review.sh play submit
       - name: Remove ephemeral review material
         if: always()
-        run: rm -rf "$RUNNER_TEMP/android-review" "$RUNNER_TEMP/review-cli" "$RUNNER_TEMP/monosecret-bin"
+        run: rm -rf "$RUNNER_TEMP/android-review"
 
   review-solana:
     name: Submit verified Solana artifact
@@ -552,19 +564,11 @@ jobs:
           bash scripts/release-trigger.sh check solana
           bash scripts/store/android/review.sh solana history
           bash scripts/store/android/validate-release.sh
-      - name: Install the pinned CLI on the dedicated review runner
-        run: |
-          set -euo pipefail
-          bash scripts/install-leptoskit-cli.sh "$RUNNER_TEMP/review-cli"
-          echo "$RUNNER_TEMP/review-cli" >>"$GITHUB_PATH"
       - name: Verify retained bytes and preflight without credentials
         id: preflight
         env:
           PREVIOUS_SUBMISSION: ${{ steps.history.outputs.submission }}
         run: bash scripts/store/android/review.sh solana preflight
-      - name: Install pinned Monosecret and 1Password CLI
-        if: steps.preflight.outputs.submit == 'true'
-        run: bash scripts/store/android/install-monosecret.sh "$RUNNER_TEMP/monosecret-bin"
       - name: Submit or resume Solana review
         if: steps.preflight.outputs.submit == 'true'
         env:
@@ -572,7 +576,7 @@ jobs:
         run: bash scripts/store/android/review.sh solana submit
       - name: Remove ephemeral review material
         if: always()
-        run: rm -rf "$RUNNER_TEMP/android-review" "$RUNNER_TEMP/review-cli" "$RUNNER_TEMP/monosecret-bin"
+        run: rm -rf "$RUNNER_TEMP/android-review"
 
   dry-run:
     name: unsigned credential-free dry run

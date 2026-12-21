@@ -74,6 +74,7 @@ trusted_file() {
 trusted_file "$lock"
 field() { jq -ers --arg key "$1" 'select(length==1) | .[0][$key] | strings | select(test("^[!-~]+$") and (contains("\n")|not))' "$lock"; }
 lk_bin=$(command -v lk)
+[[ ${LEPTOSKIT_BIN:-leptoskit} == leptoskit ]] || fail 'unexpected signing CLI override'
 [[ $lk_bin == /* && -f $lk_bin && ! -L $lk_bin && -x $lk_bin && $(android_store_sha256 "$lk_bin") == "$(field lk_sha256)" ]] ||
 	fail 'unexpected LeptosKit binary'
 pin=$(field lk_version)
@@ -86,6 +87,9 @@ mountpoint -q "$volume" || fail 'missing private mount'
 candidate="$store:$ANDROID_STORE_PACKAGE:$RELEASE_TAG:$build:tree:$tree:lock:$(android_store_sha256 "$lock")"
 if [[ $store == play ]]; then
 	fragment="${lock%.json}.toml"
+	trusted_file "$BUNDLETOOL_JAR"
+	[[ $(android_store_sha256 "$BUNDLETOOL_JAR") == a099cfa1543f55593bc2ed16a70a7c67fe54b1747bb7301f37fdfd6d91028e29 ]] ||
+		fail 'wrong pinned bundletool'
 	trusted_file "$fragment"
 	[[ $(android_store_sha256 "$fragment") == "$(field play_config_sha256)" ]] || fail 'unexpected Play configuration'
 	# Only the production review track is permitted. No rollout or other overrides.
@@ -111,6 +115,8 @@ else
 	approval="$candidate:$cert:$upload:$app_cert:$SOLANA_APP_MINT:$SOLANA_PUBLISHER:$notes"
 	approval+=":eligible:first-listing:kyb:wallet-funded:spend-approved:app-nft:release-approved:public-on-approval"
 fi
+[[ ${STORE_REQUEST_SHA256:-} =~ ^[a-f0-9]{64}$ ]] || fail 'missing protected request digest'
+approval+=":request:$STORE_REQUEST_SHA256"
 [[ ${STORE_APPROVAL:-} == "confirmed:$approval" ]] || fail 'missing exact owner approval for this store and release'
 identity="$approval:$GITHUB_SHA:$GITHUB_RUN_ID"
 slot="$volume/$store-$build"
@@ -122,7 +128,9 @@ receipt() { printf '%s\n%s\n' "$identity" "$1"; }
 
 # Authorize the selected distribution again before recovering retained bytes.
 if [[ $phase == route || $phase == preflight ]]; then
-	bash scripts/release-plan.sh android "$distribution"
+	[[ $(monosecret --version) == 'monosecret 0.5.4' && $(op --version) == 2.41.1 ]] ||
+		fail 'pinned runner tools required'
+	bash scripts/release-plan.sh android "$distribution" "$volume"
 	mkdir "$work"
 fi
 if [[ $phase == route && ! -e $slot && ! -L $slot ]]; then
@@ -208,9 +216,6 @@ if [[ $store == play ]]; then
 	# The Java verifier consumes a jar. The publishing CLI looks up an
 	# executable on PATH. Use the same pinned tool for both.
 	command -v jarsigner >/dev/null || fail 'missing jarsigner'
-	trusted_file "$BUNDLETOOL_JAR"
-	[[ $(android_store_sha256 "$BUNDLETOOL_JAR") == a099cfa1543f55593bc2ed16a70a7c67fe54b1747bb7301f37fdfd6d91028e29 ]] ||
-		fail 'wrong pinned bundletool'
 	mkdir "$project/bin"
 	printf '#!/usr/bin/env bash\nexec java -jar %q "$@"\n' "$BUNDLETOOL_JAR" >"$project/bin/bundletool"
 	chmod 700 "$project/bin/bundletool"
