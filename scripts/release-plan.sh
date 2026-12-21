@@ -11,7 +11,7 @@ esac
 
 source scripts/release-common.sh
 target=$1
-[[ $# == 1 || ($target == android && $# == 2) ]] || exit 1
+[[ $# == 1 || (($target == android || $target == desktop) && $# == 2) ]] || exit 1
 case "$target" in
 ios)
 	platform=ios
@@ -29,7 +29,8 @@ android)
 	;;
 desktop)
 	platform=macos
-	distribution=direct
+	distribution=${2-direct}
+	[[ $distribution == direct || $distribution == mac-app-store ]] || exit 1
 	;;
 *) exit 1 ;;
 esac

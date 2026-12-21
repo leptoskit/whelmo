@@ -1,0 +1,106 @@
+name: mac-app-store
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: mac-app-store-${{ github.event_name }}-${{ github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    if: github.event_name == 'push' && github.repository == 'leptoskit/whelmo' && github.ref == 'refs/heads/main' && vars.MAS_PRIVATE_RUNNER == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      # This job has no environment. Reject repository and organization fallbacks.
+      - name: Require protected approval
+        if: vars.MAS_REVIEW != '' || vars.MAS_APPROVAL != ''
+        run: exit 1
+      - &checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+      - name: Verify the originating publication
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: bash scripts/release-trigger.sh check
+
+  package:
+    needs: validate
+    environment: mac-app-store-sign
+    runs-on:
+      group: whelmo-mac-app-store-sign
+      labels: [self-hosted, macOS, ARM64]
+    timeout-minutes: 120
+    env: &store
+      RELEASE_TAG: ${{ inputs.tag }}
+      WHELMO_RELEASE_PLAN: ${{ vars.WHELMO_RELEASE_PLAN }}
+      MAS_REVIEW: ${{ vars.MAS_REVIEW }}
+      MAS_APPROVAL: ${{ vars.MAS_APPROVAL }}
+      MAS_EXPIRES: ${{ vars.MAS_EXPIRES }}
+      MAS_TEAM_ID: ${{ vars.MAS_TEAM_ID }}
+      MAS_APP_IDENTITY: ${{ vars.MAS_APP_IDENTITY }}
+      MAS_INSTALLER_IDENTITY: ${{ vars.MAS_INSTALLER_IDENTITY }}
+      MAS_CATEGORY: ${{ vars.MAS_CATEGORY }}
+      MAS_ENCRYPTION: ${{ vars.MAS_ENCRYPTION }}
+      MAS_NETWORK_CLIENT: ${{ vars.MAS_NETWORK_CLIENT }}
+      MAS_PROFILE_SHA256: ${{ vars.MAS_PROFILE_SHA256 }}
+      MAS_ENTITLEMENTS_SHA256: ${{ vars.MAS_ENTITLEMENTS_SHA256 }}
+      MAS_LK_SHA256: ${{ vars.MAS_LK_SHA256 }}
+      MAS_VOLUME: /Volumes/whelmo-mac-app-store
+    steps:
+      - *checkout
+      - &history
+        name: Recheck release and previous attempts after approval
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/store/mac-app-store/review.sh history
+      - name: Verify approval and build unsigned sandbox candidate
+        id: build
+        env:
+          MAS_ENTITLEMENTS: /Library/Application Support/whelmo/Store.entitlements
+        run: bash scripts/store/mac-app-store/review.sh build
+      - name: Sign and retain Mac App Store package
+        if: steps.build.outputs.package == 'true'
+        env:
+          OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
+        run: bash scripts/store/mac-app-store/review.sh package
+      - name: Remove ephemeral signing inputs and outputs
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/whelmo-mas" "$GITHUB_WORKSPACE/.leptoskit/macos"
+
+  review:
+    needs: package
+    environment: mac-app-store-review
+    runs-on:
+      group: whelmo-mac-app-store-review
+      labels: [self-hosted, macOS, ARM64]
+    timeout-minutes: 90
+    env: *store
+    steps:
+      - *checkout
+      - *history
+      - name: Preflight original Mac App Store package without credentials
+        id: preflight
+        run: bash scripts/store/mac-app-store/review.sh preflight
+      - name: Submit or resume verified Mac App Store package
+        if: steps.preflight.outputs.submit == 'true'
+        env:
+          OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
+        run: bash scripts/store/mac-app-store/review.sh submit
+      - name: Remove ephemeral review proofs
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/whelmo-mas"

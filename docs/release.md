@@ -94,11 +94,13 @@ releases do not sign. Manual store dispatch stays unsigned on main.
 | `android` | `android-play-review` | `android`, `google-play` |
 | `android` | `android-solana` | `android`, `solana-dapp-store` |
 | `desktop` | `macos-store` | `macos`, `direct` (Developer ID) |
+| `desktop` | `mac-app-store-sign` and `mac-app-store-review` | `macos`, `mac-app-store` |
 
 Require reviewers and main-only deployment rules. Solana keeps its separate
-`android-solana` signing job and key. Wear OS remains separate. Mac App Store
-packaging, rollout and CodePush remain disabled. Store submission is off by
-default. [Protected iOS review](store/ios-ci.md#protected-app-review) and
+`android-solana` signing job and key. Wear OS remains separate. Customer
+rollout and CodePush remain disabled. Store submission is off by default.
+[Mac App Store review](store/mac-app-store.md),
+[protected iOS review](store/ios-ci.md#protected-app-review) and
 [Android phone review](store/android-ci.md#protected-phone-review) have
 independent opt-ins. Play keeps managed publishing on. Solana approval
 makes the release public and needs separate owner consent for that and spend.
@@ -117,7 +119,8 @@ The CLI must return one JSON object with a nonblank `release_id`,
 explicit null `shipped`. Missing CLI support, malformed or mismatched output,
 OTA and rejection stop the job. Each Android store must receive its own plan
 before signing and again before submission or recovery. A Play plan cannot
-authorize Solana or vice versa. Signing-only runs can leave the planner unset
+authorize Solana or vice versa. A direct desktop plan cannot authorize the
+Mac App Store package. Signing-only runs can leave the planner unset
 or `false` to retain the existing bootstrap path.
 
 ### Verification and recovery
