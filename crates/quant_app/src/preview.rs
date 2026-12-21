@@ -40,7 +40,7 @@ pub(crate) fn state() -> State {
 	let phone = RwSignal::new(PhonePanel::Closed);
 	let calls = RwSignal::new(crate::ui::CallPanel::default());
 	let history = RwSignal::new(HistoryPanel::default());
-	let rows = RwSignal::new(history_rows());
+	let rows = RwSignal::new(crate::ui::sample::history_rows());
 	let capture = RwSignal::new(CapturePanel::default());
 	let settings = RwSignal::new(capture_settings());
 	let mut state = State::new(Arc::new(move |command| {
@@ -273,113 +273,6 @@ fn change_settings(settings: &mut CaptureSettings, change: &CaptureChange) {
 			}
 		}
 	}
-}
-
-/// Illustrative history: a morning of speech, a call, screens and a walk.
-fn history_rows() -> Vec<HistoryRow> {
-	let row = |id: &str,
-	           kind: HistoryKind,
-	           title: &str,
-	           time: &str,
-	           duration: Option<&str>,
-	           text: Option<&str>,
-	           source: Option<&str>,
-	           hour: u8| {
-		HistoryRow {
-			ids: vec![id.into()],
-			kind,
-			title: title.into(),
-			time: time.into(),
-			duration: duration.map(Into::into),
-			text: text.map(Into::into),
-			source: source.map(Into::into),
-			hour,
-			play: None,
-			badge: None,
-		}
-	};
-	let mut screens = row(
-		"h4",
-		HistoryKind::Screen,
-		"Notes · 6 screenshots",
-		"10:02 – 10:20",
-		None,
-		Some("Weekly plan: finish the onboarding copy, then the budget review."),
-		None,
-		10,
-	);
-	screens.ids = (0..6).map(|n| format!("h4-{n}")).collect();
-	let mut call = row(
-		"h2",
-		HistoryKind::Call,
-		"Call on Chrome",
-		"Today 11:05",
-		Some("24 min"),
-		Some("The goal for Friday is to get the new onboarding flow into the hands of 20 teams."),
-		None,
-		11,
-	);
-	call.play = Some("m0".into());
-	let mut zoom = row(
-		"zoom",
-		HistoryKind::Call,
-		"Call on Zoom",
-		"Today 09:30",
-		Some("16 min"),
-		Some("We reviewed the mobile layout and the new search shortcuts."),
-		None,
-		9,
-	);
-	zoom.play = Some("m2".into());
-	zoom.badge = Some("Recorded".into());
-	let mut missed = row(
-		"missed",
-		HistoryKind::Call,
-		"Call on Teams",
-		"Today 08:55",
-		Some("8 min"),
-		Some("Rewind had no audio for this call."),
-		None,
-		8,
-	);
-	missed.badge = Some("Not recorded".into());
-	call.badge = Some("Recorded".into());
-	vec![
-		row(
-			"h1",
-			HistoryKind::Speech,
-			"Speech",
-			"11:48",
-			Some("2 min"),
-			Some("Let's keep the first version small and see how it feels after a week."),
-			None,
-			11,
-		),
-		call,
-		row(
-			"h3",
-			HistoryKind::Moment,
-			"A good idea, before it slips away",
-			"10:42",
-			Some("5 min"),
-			Some("What if the best memory is the one you don't have to think about keeping?"),
-			None,
-			10,
-		),
-		screens,
-		zoom,
-		missed,
-		row(
-			"h5",
-			HistoryKind::Place,
-			"Location",
-			"08:40",
-			None,
-			Some("Walked 2.1 km along the canal"),
-			Some("Phone"),
-			8,
-		),
-	]
 }
 
 fn sample_call(id: &str) -> quant_model::CallNotes {
