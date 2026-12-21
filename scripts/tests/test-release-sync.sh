@@ -173,4 +173,5 @@ done
 	fail "android-ci docs must not claim a retired version-code variable"
 pass "release runbook documents Apple baseline, Play history, separate Wear OS codes and no retagging"
 
+bash scripts/tests/test-release-trigger.sh
 printf 'all release sync tests passed\n'

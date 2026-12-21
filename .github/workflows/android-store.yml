@@ -1,7 +1,7 @@
 name: android-store
 
 # Signed Android signing/verification layer:
-#   - on a published stable GitHub release, verify the release tag resolves to
+#   - on release.yml workflow_call after publication, verify the release tag resolves to
 #     a commit on main inline before running any repository script, then build
 #     and verify the Play AAB and the separately signed Solana dApp Store APK;
 #   - on workflow_dispatch, run only from main as a credential-free unsigned
@@ -20,8 +20,11 @@ name: android-store
 # runs.
 
 on:
-  release:
-    types: [published]
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
   workflow_dispatch:
     inputs:
       dry_run:
@@ -44,11 +47,11 @@ permissions:
   contents: read
 
 concurrency:
-  group: android-store
+  group: android-store-${{ github.event_name }}-${{ github.sha }}
   cancel-in-progress: false
 
 env:
-  RELEASE_TAG: ${{ github.event.release.tag_name }}
+  RELEASE_TAG: ${{ inputs.tag }}
   UPLOAD_CERT_SHA256: ${{ inputs.upload_cert_sha256 || vars.ANDROID_UPLOAD_CERT_SHA256 }}
   SOLANA_UPLOAD_CERT_SHA256: ${{ inputs.solana_upload_cert_sha256 || vars.ANDROID_SOLANA_UPLOAD_CERT_SHA256 }}
   EXPECTED_COMMIT: ${{ github.sha }}
@@ -59,8 +62,11 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
+      actions: read
       contents: read
     outputs:
+      play: ${{ steps.published.outputs.play }}
+      solana: ${{ steps.published.outputs.solana }}
       dry_run: ${{ steps.validate.outputs.dry_run }}
       signing: ${{ steps.validate.outputs.signing }}
       app_version: ${{ steps.validate.outputs.app_version }}
@@ -102,9 +108,7 @@ jobs:
           EVENT_REF: ${{ github.ref }}
           EVENT_REF_TYPE: ${{ github.ref_type }}
           EVENT_REF_NAME: ${{ github.ref_name }}
-          RELEASE_TAG: ${{ github.event.release.tag_name }}
-          RELEASE_DRAFT: ${{ github.event.release.draft }}
-          RELEASE_PRERELEASE: ${{ github.event.release.prerelease }}
+          RELEASE_TAG: ${{ inputs.tag }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           INPUT_DRY_RUN: ${{ inputs.dry_run }}
         run: |
@@ -121,13 +125,13 @@ jobs:
             die "missing $origin_main; fetch full history and default branch"
 
           case "$EVENT_NAME" in
-          release)
-            [[ ${RELEASE_DRAFT:-} == false ]] || die "only published (non-draft) releases may run signing"
-            [[ ${RELEASE_PRERELEASE:-} == false ]] || die "only stable (non-prerelease) releases may run signing"
-            [[ ${RELEASE_TAG:-} =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] ||
+          push)
+            [[ $GITHUB_REPOSITORY == leptoskit/whelmo && $DEFAULT_BRANCH == main &&
+              $GITHUB_WORKFLOW_REF == leptoskit/whelmo/.github/workflows/release.yml@refs/heads/main &&
+              $EVENT_REF_TYPE == branch && $EVENT_REF == refs/heads/main && $EVENT_REF_NAME == main ]] ||
+              die "expected release.yml on main"
+            [[ $RELEASE_TAG =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] ||
               die "release tag must be a stable vMAJOR.MINOR.PATCH tag"
-            [[ ${EVENT_REF_TYPE:-} == tag && ${EVENT_REF:-} == "refs/tags/$RELEASE_TAG" && ${EVENT_REF_NAME:-} == "$RELEASE_TAG" ]] ||
-              die "release event ref does not name $RELEASE_TAG"
             tag_commit=$(git rev-parse --verify "refs/tags/$RELEASE_TAG^{commit}" 2>/dev/null) ||
               die "release tag $RELEASE_TAG is not present in the checkout"
             [[ $tag_commit == "$EVENT_SHA" ]] ||
@@ -152,12 +156,18 @@ jobs:
             ;;
           esac
 
+      - name: Verify published release and skip completed signing jobs
+        if: github.event_name == 'push'
+        id: published
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: bash scripts/release-trigger.sh check play solana
+
       - name: Validate package, checked-in build.json counter, version, signer and input contract
         id: validate
         env:
-          RELEASE_TAG: ${{ github.event.release.tag_name }}
-          RELEASE_DRAFT: ${{ github.event.release.draft }}
-          RELEASE_PRERELEASE: ${{ github.event.release.prerelease }}
+          RELEASE_TAG: ${{ inputs.tag }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           INPUT_DRY_RUN: ${{ inputs.dry_run }}
         run: bash scripts/store/android/validate-release.sh
@@ -165,12 +175,13 @@ jobs:
   build-play:
     name: build and verify signed Play AAB
     needs: validate
-    if: github.event_name == 'release' && needs.validate.outputs.dry_run == 'false' && needs.validate.outputs.signing == 'true'
+    if: github.event_name == 'push' && needs.validate.outputs.dry_run == 'false' && needs.validate.outputs.signing == 'true' && needs.validate.outputs.play == 'sign'
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     environment: android-play-review
     permissions:
       contents: read
+      actions: read
     steps:
       - name: Checkout validated commit
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -178,6 +189,11 @@ jobs:
           ref: ${{ github.sha }}
           fetch-depth: 1
           persist-credentials: false
+      - name: Recheck release after approval and block individual signing replays
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: bash scripts/release-trigger.sh resume play
       - name: Install pinned Rust toolchain and Android targets
         run: |
           rustup show active-toolchain || rustup toolchain install
@@ -200,6 +216,11 @@ jobs:
           bash scripts/install-leptoskit-cli.sh "$bin_dir"
           ln -s "$bin_dir/lk" "$bin_dir/leptoskit"
           echo "$bin_dir" >>"$GITHUB_PATH"
+      - name: Check protected bootstrap routing before credentials
+        env:
+          WHELMO_RELEASE_PLAN: ${{ vars.WHELMO_RELEASE_PLAN }}
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: bash scripts/release-plan.sh android
       - name: Install pinned bundletool verifier
         run: |
           set -euo pipefail
@@ -276,12 +297,13 @@ jobs:
   build-solana:
     name: build and verify signed Solana APK
     needs: validate
-    if: github.event_name == 'release' && needs.validate.outputs.dry_run == 'false' && needs.validate.outputs.signing == 'true'
+    if: github.event_name == 'push' && needs.validate.outputs.dry_run == 'false' && needs.validate.outputs.signing == 'true' && needs.validate.outputs.solana == 'sign'
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     environment: android-solana
     permissions:
       contents: read
+      actions: read
     steps:
       - name: Checkout validated commit
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -289,6 +311,11 @@ jobs:
           ref: ${{ github.sha }}
           fetch-depth: 1
           persist-credentials: false
+      - name: Recheck release after approval and block individual signing replays
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: bash scripts/release-trigger.sh resume solana
       - name: Install pinned Rust toolchain and Android targets
         run: |
           rustup show active-toolchain || rustup toolchain install

@@ -27,10 +27,11 @@ and JDK tools.
 
 ## Trigger, Trusted inline guard and source guarantees
 
-Signed store work runs only when GitHub publishes a release:
+Signed store work runs through [release.yml](../release.md) after publication.
 
-- The trigger is `release: types: [published]`, not tag pushes, pull requests,
-  schedules or repository dispatch.
+- The only automatic trigger is `workflow_call` from the main release workflow.
+  The caller and release guard check the GitHub release and exact main SHA.
+  Independent release events, tag pushes and pull requests cannot start signing.
 - The release must be non-draft and non-prerelease. Its tag must be a stable
   `vMAJOR.MINOR.PATCH` tag matching `[app].version` in `leptoskit.toml` and
   `Cargo.toml` `workspace.package.version`. The signed Android build uses the
@@ -39,8 +40,8 @@ Signed store work runs only when GitHub publishes a release:
 - Before any repository script or candidate build executes, a trusted inline
   guard shell step in the workflow verifies that the published stable release tag
   resolves to `GITHUB_SHA` and that the commit is carried by the default branch
-  (`main`). The trusted inline guard rejects mismatched refs, missing tags,
-  non-main commits and draft or prerelease metadata. The published stable
+  (`main`). The trusted inline guard rejects mismatched refs, missing tags
+  and non-main commits. A separate API check rejects drafts and prereleases. The published stable
   release tag resolves to main before candidate code runs. The subsequent
   credential-free `validate-release.sh` step also checks the checked-in
   `build.json` counter and workspace/application version match before any
@@ -61,10 +62,10 @@ Signed store work runs only when GitHub publishes a release:
   targets and exits. A manual run from another ref or with `dry_run: false`
   fails before checkout.
 
-The workflow has top-level and per-job `permissions: contents: read`. It never
-writes GitHub contents, releases, pull requests or packages. A single
-`concurrency: android-store` group with `cancel-in-progress: false` prevents
-overlapping store builds. All `uses:` actions are pinned to full commit SHAs.
+The workflow grants `contents: read` and `actions: read` for retry checks. It never
+writes GitHub contents, releases, pull requests or packages. The `android-store`
+group serializes runs per event type and SHA with `cancel-in-progress: false`.
+All `uses:` actions are pinned to full commit SHAs.
 
 ## Actual build and signing path
 
@@ -151,8 +152,8 @@ Configure two **protected GitHub environments** before enabling signing:
 
 | Environment | Used by | Required protection |
 | --- | --- | --- |
-| `android-play-review` | Play AAB signing build job | Required reviewers (owner/release approver); deployment branches/tags limited to `main` and the stable release tag pattern `v*`; environment secret `OP_SERVICE_ACCOUNT_TOKEN` |
-| `android-solana` | Solana APK signing build job | Required reviewers; deployment branches/tags limited to `main` and `v*`; environment secret `OP_SERVICE_ACCOUNT_TOKEN` |
+| `android-play-review` | Play AAB signing build job | Required reviewers (owner/release approver); deployment branches/tags limited to `main` only; environment secret `OP_SERVICE_ACCOUNT_TOKEN` |
+| `android-solana` | Solana APK signing build job | Required reviewers; deployment branches/tags limited to `main` only; environment secret `OP_SERVICE_ACCOUNT_TOKEN` |
 
 Use a 1Password service account token that can read only the `quant` vault's
 `android-store` item (or one dedicated token per environment for rotation).
@@ -215,7 +216,7 @@ Also check:
   `scripts/store/android/check-archive.sh` also rejects duplicate ZIP entries,
   path traversal and signing-material filenames using the JDK jar tool.
 - [ ] Protected environment reviewers are set and the deployment branch/tag
-  rules allow only `main` and stable `v*` release tags. A manual dry run does
+  rules allow only `main`. A manual dry run does
   not use either environment or any signing credential.
 
 ## Verification safeguards

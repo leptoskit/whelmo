@@ -353,8 +353,8 @@ chmod 0755 "$FAKEBIN/leptoskit"
 # ---------------------------------------------------------------------------
 workflow=$(cat "$WORKFLOW")
 for required in \
-	'release:' \
-	'types: [published]' \
+	'workflow_call:' \
+	'inputs.tag' \
 	'workflow_dispatch:' \
 	'dry_run:' \
 	'default: true' \
@@ -379,8 +379,9 @@ for required in \
 	'run --profile solana_build' \
 	'--reason ' \
 	'Trusted inline verify published stable release tag resolves to main' \
-	'RELEASE_DRAFT' \
-	'RELEASE_PRERELEASE' \
+	'GITHUB_WORKFLOW_REF' 'release.yml@refs/heads/main' \
+	'scripts/release-trigger.sh check play solana' 'scripts/release-plan.sh android' \
+	"needs.validate.outputs.play == 'sign'" "needs.validate.outputs.solana == 'sign'" \
 	'merge-base --is-ancestor' \
 	"refs/tags/\$RELEASE_TAG" \
 	'workflow_dispatch' \
@@ -399,7 +400,7 @@ for forbidden in \
 	'pull_request' \
 	'pull_request_target' \
 	'push:' \
-	'workflow_call' \
+	'types: [published]' \
 	'schedule' \
 	'contents: write' \
 	'pull-requests:' \
@@ -506,7 +507,7 @@ first_script_line=$(grep -n 'bash scripts/' "$WORKFLOW" | head -n 1 | cut -d: -f
 ((precheck_line < first_checkout_line)) || fail "manual dispatch ref guard must run before checkout"
 ((first_checkout_line < guard_line)) || fail "trusted inline guard must run before repository scripts"
 ((guard_line < validate_line)) || fail "trusted inline guard must run before validate-release.sh"
-((validate_line == first_script_line)) || fail "no repository script may execute before the trusted inline guard"
+((guard_line < first_script_line)) || fail "no repository script may execute before the trusted inline guard"
 
 dry_block=$(awk '
 	/^  dry-run:/ { flag = 1 }
@@ -1015,27 +1016,23 @@ make_validate_repo() {
 	cp -a "$BUILD_TEMPLATE" "$repo"
 }
 
-V_EVENT=release
+V_EVENT=push
 V_SHA=$MAIN_SHA
-V_REF=refs/tags/v0.1.0
-V_REF_TYPE=tag
-V_REF_NAME=v0.1.0
+V_REF=refs/heads/main
+V_REF_TYPE=branch
+V_REF_NAME=main
 V_TAG=v0.1.0
-V_DRAFT=false
-V_PRERELEASE=false
 V_DRY_RUN=""
 V_PLAY_CERT=$cert_a
 V_SOLANA_CERT=$cert_b
 
 reset_validate_vars() {
-	V_EVENT=release
+	V_EVENT=push
 	V_SHA=$MAIN_SHA
-	V_REF=refs/tags/v0.1.0
-	V_REF_TYPE=tag
-	V_REF_NAME=v0.1.0
+	V_REF=refs/heads/main
+	V_REF_TYPE=branch
+	V_REF_NAME=main
 	V_TAG=v0.1.0
-	V_DRAFT=false
-	V_PRERELEASE=false
 	V_DRY_RUN=""
 	V_PLAY_CERT=$cert_a
 	V_SOLANA_CERT=$cert_b
@@ -1052,8 +1049,8 @@ run_validate() {
 		GITHUB_REF_TYPE="$V_REF_TYPE" \
 		GITHUB_REF_NAME="$V_REF_NAME" \
 		RELEASE_TAG="$V_TAG" \
-		RELEASE_DRAFT="$V_DRAFT" \
-		RELEASE_PRERELEASE="$V_PRERELEASE" \
+		GITHUB_REPOSITORY=leptoskit/whelmo \
+		GITHUB_WORKFLOW_REF=leptoskit/whelmo/.github/workflows/release.yml@refs/heads/main \
 		DEFAULT_BRANCH=main \
 		INPUT_DRY_RUN="$V_DRY_RUN" \
 		UPLOAD_CERT_SHA256="$V_PLAY_CERT" \
@@ -1091,29 +1088,18 @@ assert_file_contains "$WORK/github-output" "signing=true" "release guard GitHub 
 assert_file_contains "$WORK/github-output" "app_version=0.1.0" "release guard app version"
 
 reset_validate_vars
-V_DRAFT=true
+V_REF=refs/tags/v0.1.0
 run_validate "$validate_repo"
-[ "$STATUS" -ne 0 ] || fail "draft release was accepted"
-assert_contains "$OUTPUT" "draft" "draft release rejection"
-
-reset_validate_vars
-V_PRERELEASE=true
-run_validate "$validate_repo"
-[ "$STATUS" -ne 0 ] || fail "prerelease was accepted"
-assert_contains "$OUTPUT" "prerelease" "prerelease rejection"
+[ "$STATUS" -ne 0 ] || fail "tag push was accepted"
 
 reset_validate_vars
 V_TAG=v0.2.0
-V_REF=refs/tags/v0.2.0
-V_REF_NAME=v0.2.0
 run_validate "$validate_repo"
 [ "$STATUS" -ne 0 ] || fail "wrong version tag was accepted"
 assert_contains "$OUTPUT" "does not match app.version" "version tag rejection"
 
 reset_validate_vars
 V_TAG=v0.1.0-rc.1
-V_REF=refs/tags/v0.1.0-rc.1
-V_REF_NAME=v0.1.0-rc.1
 run_validate "$validate_repo"
 [ "$STATUS" -ne 0 ] || fail "prerelease tag was accepted"
 assert_contains "$OUTPUT" "stable vMAJOR.MINOR.PATCH" "prerelease tag rejection"
@@ -1171,8 +1157,6 @@ V_REF=refs/heads/main
 V_REF_TYPE=branch
 V_REF_NAME=main
 V_TAG=""
-V_DRAFT=""
-V_PRERELEASE=""
 V_DRY_RUN=true
 V_PLAY_CERT=""
 V_SOLANA_CERT=""
@@ -1188,8 +1172,6 @@ V_REF=refs/heads/main
 V_REF_TYPE=branch
 V_REF_NAME=main
 V_TAG=""
-V_DRAFT=""
-V_PRERELEASE=""
 V_DRY_RUN=false
 run_validate "$validate_repo"
 [ "$STATUS" -ne 0 ] || fail "manual non-dry-run was accepted"
@@ -1201,16 +1183,14 @@ V_REF=refs/heads/feature
 V_REF_TYPE=branch
 V_REF_NAME=feature
 V_TAG=""
-V_DRAFT=""
-V_PRERELEASE=""
 V_DRY_RUN=true
 run_validate "$validate_repo"
 [ "$STATUS" -ne 0 ] || fail "manual dry run from feature branch was accepted"
 
 reset_validate_vars
-V_EVENT=push
+V_EVENT=release
 run_validate "$validate_repo"
-[ "$STATUS" -ne 0 ] || fail "push event was accepted"
+[ "$STATUS" -ne 0 ] || fail "standalone release event was accepted"
 
 reset_validate_vars
 V_SHA=1111111111111111111111111111111111111111

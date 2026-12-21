@@ -1,7 +1,7 @@
 # whelmo macOS store CI: unsigned dry run and signed Developer ID release verification
 
-`.github/workflows/macos-store.yml` has two focused outcomes. Publishing a
-stable GitHub release (`release: types: [published]`) automatically runs the
+`.github/workflows/macos-store.yml` has two focused outcomes. After publication,
+[release.yml](../release.md) uses `workflow_call` to run the
 signed verification job inside the protected `macos-store` environment for
 Apple Developer team `3DM9TGDHP3` on Apple silicon. A manual `workflow_dispatch`
 run on `refs/heads/main` is a credential-free unsigned dry run only.
@@ -23,15 +23,15 @@ complete by a green workflow run.
 
 ## Triggers and guards
 
-- **Automatic signed verification:** the trigger is
-  `release: types: [published]`; tag pushes, pull requests and arbitrary events
-  do not run signing. The release must not be a draft and must not be a
+- **Automatic signed verification:** only the `release.yml` call for the
+  verified main merge can sign. Independent release events and tag pushes
+  cannot start a second job. The release must not be a draft and must not be a
   pre-release (`draft == false`, `prerelease == false`).
 - **Stable release only:** the release tag must be an explicit stable
   `vMAJOR.MINOR.PATCH` tag for team `3DM9TGDHP3` and the
-  `dev.leptoskit.quant` product. The release event action, ref, ref type and
-  ref name must match that tag. The tag must resolve to an immutable peeled
-  40-character commit SHA equal to the exact release event commit; that commit
+  `dev.leptoskit.quant` product. The caller must be the release
+  workflow on `refs/heads/main`. The tag must resolve to an immutable peeled
+  40-character commit SHA equal to the exact main push commit; that commit
   must be on `main` (main ancestry) and `app.version` (`[app].version` in
   `leptoskit.toml`) at that commit must equal the tag version and the root
   `Cargo.toml` `workspace.package.version`.
@@ -50,22 +50,23 @@ complete by a green workflow run.
   workflow, not candidate scripts. All event values are rejected if they
   contain newline or multiline `CR`/`LF` characters before validation or any
   `GITHUB_OUTPUT` write. The guard resolves the stable release tag to its exact
-  commit, checks main ancestry, verifies the release event fields,
+  commit, checks main ancestry, verifies the main ref,
   `app.version`, `workspace.package.version` and the checked-in `build.json`
   counter, and writes the verified commit, signing flag, release tag and build
   number as single-line outputs. Both macOS build jobs check out that resolved
   commit, never a moving branch or tag name. Draft, prerelease, mismatched-ref,
   missing-tag, non-main, version-mismatched or build-mismatched releases fail
-  before repository scripts or protected secrets run.
+  before protected secrets run.
 - **Protected signing:** only the `signed` job uses
   `environment: macos-store` and receives `OP_SERVICE_ACCOUNT_TOKEN`. Configure
   that environment with required reviewers, a deployment branch policy
   restricted to `main`, and the environment secret `OP_SERVICE_ACCOUNT_TOKEN`.
   The `unsigned` job has no environment or secret access.
 - **Read-only workflow:** top-level and per-job permissions are
-  `contents: read`; `actions/checkout` is pinned to a full commit SHA and uses
-  `persist-credentials: false`. Runs are serialized with
-  `concurrency.cancel-in-progress: false`. There is no `contents: write`, no
+  `contents: read` with `actions: read` for retry checks.
+  `actions/checkout` is pinned to a full commit SHA and uses
+  `persist-credentials: false`. Runs are serialized per event type and SHA
+  with `concurrency.cancel-in-progress: false`. There is no `contents: write`, no
   release upload step, no Actions artifact upload and no store submission step.
 
 ## Pinned tooling and Apple silicon
@@ -304,8 +305,8 @@ Both manual and signed builds use the checked-in `build.json` counter; there
 is no independent workflow build-number input or hardcoded Mac build. Follow
 [the release runbook](../release.md) for changesets, preparation, tags, manual
 replacement increments and the Apple 1.0 build 1 exception. Never retag an
-existing release. Signed verification runs automatically when a stable GitHub
-release is published.
+existing release. Signed verification runs automatically after the verified
+MonoChange release.
 There is no manual signed dispatch path and no public upload.
 
 The offline test suite uses Bash fixtures and mock tools; it needs no signing
