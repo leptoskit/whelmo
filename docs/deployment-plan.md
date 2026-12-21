@@ -423,6 +423,19 @@ restricted to the pilot until the invite exists and a daemon without one has
 been refused. Store the generated code privately; do not embed it in the image
 or a public release record. Do not set `RELAY_REGISTRATION=open` on the pilot.
 
+### Relay client compatibility
+
+Keep `/v1/listen`, `/v1/connect/{rid}` and the headerless JSON handshake on
+`/v1/accept/{conn}` available to existing clients. Older daemons can ignore
+the optional challenge in an open notice and answer a fresh challenge on the
+accept socket. Registration still follows the relay's invite policy. Run
+`cargo test --locked -p quant_relay legacy_v1` before changing these routes.
+
+Introduce an explicit new API version for breaking changes. Serve both
+versions during migration and verify that supported clients have migrated
+before retiring any old path. Track this overlap independently of native
+app releases and guest updates.
+
 ### End-to-end acceptance
 
 Use a synthetic daemon and a second client, then repeat for the owner pilot:
