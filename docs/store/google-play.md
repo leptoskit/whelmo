@@ -1,8 +1,17 @@
 # Google Play listing draft
 
-**Draft only.** [Protected phone review](android-ci.md#protected-phone-review)
-is disabled. It requires an existing production release and managed publishing
-kept on. The owner controls public rollout separately.
+**Draft only.** The first Play release cannot rely on a
+[managed publishing hold](https://support.google.com/googleplay/android-developer/answer/9859654?hl=en).
+Use the [signing-only procedure](android-ci.md#first-play-release-closed-testing-only)
+and Play Console [Closed testing](https://support.google.com/googleplay/android-developer/answer/9845334?hl=en)
+only. Stop if the track or approved tester list cannot be confirmed. Do not
+submit to Production or promote publicly. Approval may give testers access
+without another publication step.
+
+Keep [protected phone review](android-ci.md#protected-phone-review) off.
+Closed testing does not count as production history. Later automated review
+requires an independently verified prior production release and managed
+publishing kept on through approval.
 
 The Android phone app is a
 development build at the base revision and the release gates in
@@ -110,7 +119,7 @@ whelmo is open source under the Unlicense. Source, phone guide and support are a
 
 | Requirement | Status / action | Evidence |
 | --- | --- | --- |
-| Signed upload bundle and Play App Signing | Open. Build a signed release AAB with the operator's upload key outside the checkout; keep the existing application id and signing identity. | `platforms/android/app/build.gradle.kts:30-69`, `docs/deployment-plan.md:664-678` |
+| Signed upload bundle and Play App Signing | Open. Use the protected signing-only Play AAB. Verify its checksum, package, versionCode and registered upload certificate before closed testing. | [Android store CI](android-ci.md#first-play-release-closed-testing-only) |
 | Version codes | Open. Use the checked-in `build.json` counter as the phone Android `versionCode`; keep the Play code history and ensure the value is positive, up to 2,100,000,000, higher than prior releases and unused across the shared listing (including Wear OS and test tracks). The separate Wear OS AAB uses its own reserved code; keep separate Wear OS codes in the release record and never retag an existing release. | [`release.md`](../release.md), `docs/store/android-ci.md`, `docs/deployment-plan.md` section 10 |
 | Bundle verification and API policy | Open. Run the pinned Leptoskit CLI, bundletool 1.18.3 verifier, and `tests/android-release.sh`; target API 36 and min SDK 26; packages are ARM64-only. | `docs/deployment-plan.md:664-716`, `platforms/android/app/build.gradle.kts:30-45` |
 | Foreground service on Android 14+ | Open. Confirm the app stays running with its collecting notification after the SDK foreground-service fix; see the release prerequisite. | `docs/deployment-plan.md:54` |

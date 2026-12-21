@@ -855,10 +855,21 @@ signing credentials and expected certificates are provisioned. The manual
 `main` dry run is credential-free and verifies inputs only. Wear OS stays separate.
 [Protected Android review](store/android-ci.md#protected-phone-review) remains
 disabled until the CLI and private runners are pinned, the gates above pass,
-and the owner approves each store for the reviewed release tree. The owner
-handles the first Play listing and production release manually. For later
-releases, confirm managed publishing for at most seven days and keep it on
-through approval. Check the [private Play receipt](store/android-ci.md#retry-and-recovery)
+and the owner approves each store for the reviewed release tree.
+
+For the first Play release, [managed publishing](https://support.google.com/googleplay/android-developer/answer/9859654?hl=en)
+cannot hold publication after approval. Keep automated Play review off.
+Use the [verified signing-only AAB](store/android-ci.md#first-play-release-closed-testing-only)
+in Play Console [Closed testing](https://support.google.com/googleplay/android-developer/answer/9845334?hl=en)
+only. Stop unless the closed track, limited owner-approved testers and absence
+of Production or unrelated changes are confirmed. Never promote publicly.
+Track review and tester availability separately in Publishing overview and
+the closed track. Neither counts as a published production release.
+
+Later protected Play review requires independently verified published
+production history and fresh owner approval valid for at most seven days.
+Keep managed publishing on through approval.
+Check the [private Play receipt](store/android-ci.md#retry-and-recovery)
 before recording the outcome. Treat `PUBLISHED` as already live even if
 submission failed. The workflow never starts a public rollout. Solana requires
 eligibility, spend approval and acceptance of publication upon approval.
