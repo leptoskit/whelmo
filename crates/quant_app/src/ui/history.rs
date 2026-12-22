@@ -188,12 +188,7 @@ fn unlocked_view(state: &State) -> Element {
 			 it for good.",
 			None,
 		))
-		.child(
-			View()
-				.class("flex-row gap-3 max-md:flex-col")
-				.child(search(state))
-				.child(go_to(state)),
-		)
+		.child(finders(state))
 		.child(View().class(format!("{CARD} max-md:p-4")).child(For(
 			move || vec![panel.with(Top::of)],
 			Clone::clone,
@@ -209,6 +204,15 @@ fn unlocked_view(state: &State) -> Element {
 			Clone::clone,
 			move |panel| rows(&list, &panel),
 		))
+}
+
+/// The two ways to a moment: its words or its date. They stack in a narrow
+/// window.
+fn finders(state: &State) -> Element {
+	View()
+		.class("flex-row gap-3 max-md:flex-col")
+		.child(search(state))
+		.child(go_to(state))
 }
 
 /// The search field. It is built once per unlock, outside the regions a
@@ -238,8 +242,8 @@ fn search(state: &State) -> Element {
 		});
 	View()
 		.class(
-			"flex-1 flex-row items-center gap-2 pl-3.5 pr-3 rounded-xl border border-[#756BC2] \
-			 bg-[#0B0A1F]",
+			"flex-1 max-md:flex-none flex-row items-center gap-2 pl-3.5 pr-3 rounded-xl border \
+			 border-[#756BC2] bg-[#0B0A1F]",
 		)
 		.child(theme::icon(
 			Icon::Search,
@@ -1119,6 +1123,30 @@ mod tests {
 					"{label} wraps instead of leaving the card"
 				);
 			}
+		}
+	}
+
+	#[test]
+	fn the_search_and_date_fields_fit_any_window() {
+		for (width, stacked) in [(312.0_f32, true), (532.0, true), (1000.0, false)] {
+			let (state, _) = state();
+			let tester = WidgetTester::new(move || finders(&state), width, 860.0).unwrap();
+			let search = tester.get_by_test_id("history-search").unwrap().frame;
+			let date = tester.get_by_test_id("history-date").unwrap().frame;
+			let go = tester.get_by_test_id("history-date-go").unwrap().frame;
+			assert!(
+				search.height <= 48.0,
+				"the search field stays one line tall"
+			);
+			assert!(search.width > 200.0, "there is room to type at {width}");
+			assert!(date.width > 100.0, "a date fits at {width}");
+			assert!(
+				go.x + go.width <= width,
+				"the button stays inside at {width}"
+			);
+			let below = date.y - search.y;
+			assert_eq!(below > 1.0, stacked, "at {width}");
+			assert!(below < 80.0, "the fields stay together at {width}");
 		}
 	}
 
