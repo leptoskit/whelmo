@@ -151,6 +151,7 @@ impl Desktop {
 	}
 
 	/// Whether there is an item to click.
+	#[cfg(not(target_os = "macos"))]
 	pub fn has_item(&self) -> bool {
 		self.tray.is_some()
 	}

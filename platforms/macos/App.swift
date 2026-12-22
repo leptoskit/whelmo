@@ -114,6 +114,13 @@ final class MacApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
     }
 
+    /// Quits, for the panel and the core's menu. The core asks from the main
+    /// queue, and quitting waits for the guests, which close on that queue, so
+    /// it starts from the run loop instead.
+    @objc func quitQuant(_ sender: Any?) {
+        RunLoop.main.perform { MainActor.assumeIsolated { NSApp.terminate(nil) } }
+    }
+
     /// Shows the window, creating it and its guest the first time. The core
     /// sends this action when "Open whelmo…" is chosen, or to ask for the
     /// passphrase.

@@ -552,8 +552,9 @@ architectures whose final packages were tested.
   does not alter the daemon. At login whelmo shows only its menu-bar icon.
   Closing the window hides it, takes whelmo out of the Dock and keeps its guest
   loaded while the menu-bar service remains available. An entry written by an
-  earlier version is renewed at the first start and is quiet from then on. Quitting UI and stopping
-  capture have clearly tested behavior.
+  earlier version is renewed at the first start and is quiet from then on.
+  Quitting from the panel, from the icon's menu and with Command-Q each ends the
+  app. Quitting UI and stopping capture have clearly tested behavior.
 - Verify the [panel](desktop.md#what-it-does) on each display, including one
   with a notch and over a full-screen app. It drops down under the item, stays
   inside the screen, and leaves the app in use in front. Save five minutes from
