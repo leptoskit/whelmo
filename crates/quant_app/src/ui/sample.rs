@@ -9,7 +9,9 @@ use leptoskit::prelude::View;
 use quant_model::HistoryKind;
 use quant_model::HistoryRow;
 
+use super::Tab;
 use super::kit;
+use crate::palette::tint;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub(super) enum Filter {
@@ -22,8 +24,9 @@ pub(super) fn screen(view: RwSignal<Option<Filter>>, filter: Filter) -> Element 
 		.into_iter()
 		.filter(|row| filter == Filter::All || row.kind == HistoryKind::Call);
 	View()
-		.class("flex-1 min-h-0 bg-[#0E0C24] gap-4 px-7 pt-6")
+		.class(tint!("flex-1 min-h-0 bg-window gap-4 px-7 pt-6"))
 		.child(kit::page(
+			Tab::Status,
 			"Sample vault",
 			"Fictional history · Read-only. Exploring this sample never starts recording.",
 			Some(

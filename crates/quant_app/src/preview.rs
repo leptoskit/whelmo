@@ -157,6 +157,7 @@ pub(crate) fn state() -> State {
 				Command::Lock => data.owner = None,
 				Command::Unlock { .. } => data.owner.clone_from(&owner),
 				Command::OpenAtLogin { enabled } => data.opens_at_login = Some(enabled),
+				Command::Appearance { choice } => data.appearance = choice,
 				_ => {}
 			}
 			data.version += 1;
@@ -350,7 +351,7 @@ fn history_view(query: &HistoryQuery, rows: &[HistoryRow]) -> HistoryView {
 	let mut hours = vec![0; 12];
 	for row in rows {
 		if let Some(count) = hours.get_mut(usize::from(row.hour)) {
-			*count += u32::try_from(row.ids.len() * 7).unwrap_or(0);
+			*count += u32::try_from(row.ids.len()).unwrap_or(0);
 		}
 	}
 	HistoryView {
@@ -374,6 +375,7 @@ fn snapshot() -> Snapshot {
 		link: Link::Ready,
 		daemon: Some("0.1.0".into()),
 		opens_at_login: Some(false),
+		appearance: quant_model::Appearance::System,
 		sources: [
 			("rewind", "waiting for a call"),
 			("calls", "Notices Zoom, Meet and FaceTime calls"),

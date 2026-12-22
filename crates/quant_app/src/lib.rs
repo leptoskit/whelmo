@@ -16,6 +16,8 @@
 	all(feature = "desktop", not(feature = "phone"))
 ))]
 pub mod bridge;
+#[cfg(any(not(target_arch = "wasm32"), feature = "native"))]
+pub mod palette;
 #[cfg(any(not(target_arch = "wasm32"), feature = "phone"))]
 pub mod phone;
 #[cfg(any(not(target_arch = "wasm32"), feature = "native"))]
@@ -58,6 +60,7 @@ pub async fn follow(state: State) {
 		match bridge::watch(seen).await {
 			Ok(snapshot) => {
 				seen = snapshot.version;
+				theme::wear(snapshot.appearance);
 				state.apply_snapshot(snapshot);
 			}
 			Err(error) => {
@@ -115,9 +118,6 @@ mod entry {
 		leptoskit::guest::mount(move || super::watch::WatchScreen(state.clone()));
 		#[cfg(not(feature = "watch"))]
 		{
-			// The phone is always night, so system controls such as the
-			// collecting switch draw dark.
-			leptoskit::appearance::set(leptoskit::appearance::Appearance::Dark);
 			state.splash.set(true);
 			let splash = state.splash;
 			leptoskit::guest::spawn(async move {
@@ -216,15 +216,12 @@ mod entry {
 		leptoskit::guest::spawn(follow(state.clone()));
 		#[cfg(feature = "macos")]
 		leptoskit::guest::spawn(ui::touch_id::check(state.clone()));
-		// The window is always night, so system controls draw dark too.
-		leptoskit::appearance::set(leptoskit::appearance::Appearance::Dark);
 		leptoskit::guest::mount(move || ui::Screen(state.clone()));
 	}
 
 	#[cfg(all(not(feature = "phone"), feature = "ui-preview"))]
 	fn desktop() {
 		let state = super::preview::state();
-		leptoskit::appearance::set(leptoskit::appearance::Appearance::Dark);
 		leptoskit::guest::mount(move || super::ui::Screen(state.clone()));
 	}
 

@@ -48,9 +48,12 @@ const REPLY_LIMIT: usize = 2 * 1024 * 1024;
 /// where clips wait while they play.
 pub fn plugin(cache: &Path) -> std::io::Result<Arc<dyn AsyncPlugin>> {
 	let shared = Arc::new(Shared::default());
-	shared.update(|s| s.opens_at_login = crate::autostart::is_registered());
-	let (jobs, _worker) =
-		daemon::spawn(Config::from_env(cache.to_path_buf()), Arc::clone(&shared))?;
+	let config = Config::from_env(cache.to_path_buf());
+	shared.update(|s| {
+		s.opens_at_login = crate::autostart::is_registered();
+		s.appearance = crate::appearance::load(&crate::appearance::path(&config.identity));
+	});
+	let (jobs, _worker) = daemon::spawn(config, Arc::clone(&shared))?;
 	let desktop = Arc::new(Desktop {
 		shared: Arc::clone(&shared),
 		jobs: Mutex::new(Some(jobs)),

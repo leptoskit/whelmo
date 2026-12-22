@@ -465,6 +465,8 @@ Everything is in the app's private data directory.
   and client id, and is deleted when you remove companion access, switch vaults,
   or revoke its grant. No stats summaries, typed questions, or agent replies
   are written to disk.
+- The light or dark choice made under **Appearance** is in the same keystore as
+  the spool key. **Auto**, the default, follows the phone.
 - `phone.json` is the device id, the pairing link, whether collecting is on,
   and the app usage and health sync watermarks.
 
