@@ -59,7 +59,7 @@ final class AppUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["STEP 2 OF 2"].exists)
         XCTAssertFalse(app.buttons["Allow location"].exists)
         app.buttons["Connect"].tap()
-        XCTAssertTrue(app.staticTexts["Paste the link `quant link` prints first"]
+        XCTAssertTrue(app.staticTexts["Paste a pairing link first. Desktop whelmo makes one under Devices."]
             .waitForExistence(timeout: Self.stepTimeout))
         app.buttons["Back"].tap()
         XCTAssertTrue(
