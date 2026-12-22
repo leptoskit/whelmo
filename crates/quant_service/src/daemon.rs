@@ -39,6 +39,7 @@ use quant_api::EnrolDeviceRequest;
 use quant_api::ForgetRequest;
 use quant_api::Hello;
 use quant_api::HistoryRequest;
+use quant_api::ListenAudio;
 use quant_api::PauseRequest;
 use quant_api::Paused;
 use quant_api::PurgeRequest;
@@ -1111,22 +1112,33 @@ impl Worker {
 		if same {
 			return Ok(None);
 		}
-		let media = self
-			.media
-			.get(id)
-			.or_else(|| {
-				self.review_audio
-					.as_ref()
-					.filter(|(clip, _)| self.unlocked() && clip == id)
-					.map(|(_, media)| media)
-			})
-			.cloned()
-			.ok_or("This moment has no audio to play")?;
-		let client = self.ready_client()?;
-		let (_, bytes) = client
-			.media(&media.hash, None)
-			.await
-			.map_err(|e| problem(&e))?;
+		let stretch = history::kept_sound(id);
+		let bytes = if let Some((from, to)) = stretch {
+			self.owner
+				.as_ref()
+				.ok_or("Unlock first")?
+				.listen_audio(&ListenAudio { from, to })
+				.await
+				.map_err(|e| problem(&e))?
+		} else {
+			let media = self
+				.media
+				.get(id)
+				.or_else(|| {
+					self.review_audio
+						.as_ref()
+						.filter(|(clip, _)| self.unlocked() && clip == id)
+						.map(|(_, media)| media)
+				})
+				.cloned()
+				.ok_or("This moment has no audio to play")?;
+			let client = self.ready_client()?;
+			client
+				.media(&media.hash, None)
+				.await
+				.map_err(|e| problem(&e))?
+				.1
+		};
 		let path = crate::playback::write(&self.config.cache, id, &bytes)
 			.map_err(|e| format!("Couldn't prepare the clip: {e}"))?;
 		let child = crate::playback::play(&path).map_err(|e| {
@@ -1134,6 +1146,12 @@ impl Worker {
 			format!("Couldn't play the clip: {e}")
 		})?;
 		self.playing = Some((id.to_owned(), child, path));
+		if let Some((from, _)) = stretch {
+			return Ok(Some(format!(
+				"Playing from {}",
+				words::clock(from, &self.config.tz)
+			)));
+		}
 		let title = self
 			.moments
 			.iter()
@@ -1378,6 +1396,11 @@ impl Worker {
 		let headline = words::headline(&self.link, self.capture.as_ref(), tz);
 		let status = self.owner_data.as_ref().and_then(|o| o.status.as_ref());
 		let sources = sources(self.capture.as_ref(), status);
+		let listening = self
+			.capture
+			.as_ref()
+			.and_then(|capture| capture.listening)
+			.map(settings::listening);
 		let owner = self
 			.owner
 			.as_ref()
@@ -1402,6 +1425,7 @@ impl Worker {
 			snapshot.daemon = daemon;
 			snapshot.paused = paused;
 			snapshot.sources = sources;
+			snapshot.listening = listening;
 			snapshot.moments = moments;
 			snapshot.owner = owner;
 			snapshot.unlock_reason = unlock_reason;

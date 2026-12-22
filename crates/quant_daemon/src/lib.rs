@@ -17,6 +17,7 @@ mod error;
 mod history;
 mod ingest;
 pub mod learning;
+pub mod listening;
 mod memory;
 mod owner;
 mod owner_devices;
@@ -129,6 +130,7 @@ pub fn router(state: Arc<State>) -> Router {
 		.route(routes::AUDIT, post(owner::client_audit))
 		.route(routes::AUDIO_SAVE, post(audio_save::save))
 		.route(routes::OWNER_AUDIO_SAVE, post(audio_save::owner_save))
+		.route(routes::OWNER_AUDIO_LISTEN, post(audio_save::owner_listen))
 		.route(routes::AUDIO_RENAME, post(audio_save::rename))
 		.route(routes::CAPTURE_STATUS, get(query::capture_status))
 		.route(routes::OWNER_UNLOCK, post(owner::unlock))

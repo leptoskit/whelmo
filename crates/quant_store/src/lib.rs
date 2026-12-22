@@ -36,6 +36,8 @@ use std::sync::Mutex;
 use std::sync::MutexGuard;
 
 pub use access::*;
+pub use ambient::COMPUTER_AUDIO;
+pub use ambient::MICROPHONE;
 pub use claims::*;
 pub use embeddings::*;
 use jiff::Timestamp;

@@ -61,6 +61,7 @@ pub use calls::CallPanel;
 pub use calls::finish as finish_calls;
 mod history;
 mod kit;
+mod listening;
 mod now;
 pub(crate) mod sample;
 
@@ -3813,6 +3814,7 @@ mod tests {
 					time: "14:05".into(),
 					duration: Some("25 min".into()),
 					text: Some("we ship on friday".into()),
+					full: None,
 					source: None,
 					hour: 14,
 					play: Some("rec-clip".into()),
@@ -3825,6 +3827,7 @@ mod tests {
 					time: "13:02 – 13:10".into(),
 					duration: None,
 					text: Some("Quarterly budget".into()),
+					full: None,
 					source: None,
 					hour: 13,
 					play: None,
@@ -4329,11 +4332,11 @@ mod tests {
 	fn capture_settings() -> quant_model::CaptureSettings {
 		use quant_model::AppChoice;
 		quant_model::CaptureSettings {
-			rewind: true,
-			calls_only: false,
+			listening: quant_model::Listening::Rewind,
 			rewind_hours: 24,
 			rewind_mic: true,
 			rewind_system: true,
+			keep_days: None,
 			listener: false,
 			calls: true,
 			keep_calls: true,
@@ -4370,8 +4373,8 @@ mod tests {
 		tester.tap(&Finder::test_id("tab-Capture")).unwrap();
 		tester
 			.get_by_text(
-				"Unlock to choose what whelmo captures: the listener, calls, screenshots, and the \
-				 apps it never records.",
+				"Unlock to choose what whelmo captures: how much it listens, calls, screenshots, \
+				 and the apps it never records.",
 			)
 			.unwrap();
 		assert!(sent.lock().unwrap().is_empty());
@@ -4393,8 +4396,14 @@ mod tests {
 		tester.get_by_text("1Password").unwrap();
 
 		sent.lock().unwrap().clear();
-		tester.tap(&Finder::test_id("capture-calls-only")).unwrap();
-		tester.tap(&Finder::test_id("capture-listener")).unwrap();
+		tester
+			.tap(&Finder::test_id("capture-listen-words"))
+			.unwrap();
+		// The mode it is already in changes nothing.
+		tester
+			.tap(&Finder::test_id("capture-listen-rewind"))
+			.unwrap();
+		tester.tap(&Finder::test_id("capture-rewind-mic")).unwrap();
 		tester.tap(&Finder::test_id("capture-keep-calls")).unwrap();
 		tester.tap(&Finder::test_id("capture-every-30")).unwrap();
 		tester
@@ -4406,8 +4415,10 @@ mod tests {
 		assert_eq!(
 			sent.lock().unwrap().as_slice(),
 			[
-				Command::ChangeCapture(CaptureChange::CallsOnly { on: true }),
-				Command::ChangeCapture(CaptureChange::Listener { on: true }),
+				Command::ChangeCapture(CaptureChange::Listen {
+					mode: quant_model::Listening::Words
+				}),
+				Command::ChangeCapture(CaptureChange::RewindMic { on: false }),
 				Command::ChangeCapture(CaptureChange::KeepCalls { on: false }),
 				Command::ChangeCapture(CaptureChange::ScreenEvery { secs: 30 }),
 				Command::ChangeCapture(CaptureChange::Exclude {
@@ -4417,6 +4428,90 @@ mod tests {
 					app: "com.1password.*".into()
 				}),
 			]
+		);
+	}
+
+	#[test]
+	fn each_listening_mode_shows_only_what_goes_with_it() {
+		use quant_model::CaptureChange;
+		use quant_model::CaptureSettings;
+		use quant_model::Listening;
+		let mut snapshot = unlocked();
+		snapshot.sources.push(quant_model::SourceRow {
+			name: "words".into(),
+			running: false,
+			detail: Some("no transcriber set up".into()),
+			settings: None,
+		});
+		let (mut tester, state, sent) = harness_sized(snapshot, 2400.0);
+		tester.tap(&Finder::test_id("tab-Capture")).unwrap();
+		let show = |tester: &mut WidgetTester, listening| {
+			settle_capture(
+				&state,
+				CaptureSettings {
+					listening,
+					..capture_settings()
+				},
+			);
+			tester.pump();
+			(
+				tester.get_by_test_id("capture-rewind-mic").is_ok(),
+				tester.get_by_text("No transcriber set up").is_ok(),
+				tester.get_by_test_id("capture-keep-30").is_ok(),
+				tester.get_by_text("Other people are recorded too").is_ok(),
+			)
+		};
+		assert_eq!(
+			show(&mut tester, Listening::Off),
+			(false, false, false, false)
+		);
+		assert_eq!(
+			show(&mut tester, Listening::Calls),
+			(true, false, false, true)
+		);
+		assert_eq!(
+			show(&mut tester, Listening::Rewind),
+			(true, false, false, true)
+		);
+		assert_eq!(
+			show(&mut tester, Listening::Words),
+			(true, true, false, true)
+		);
+		assert_eq!(
+			show(&mut tester, Listening::Everything),
+			(true, true, true, true)
+		);
+		sent.lock().unwrap().clear();
+		tester.tap(&Finder::test_id("capture-keep-30")).unwrap();
+		assert_eq!(
+			sent.lock().unwrap().as_slice(),
+			[Command::ChangeCapture(CaptureChange::KeepSound {
+				days: Some(30)
+			})]
+		);
+	}
+
+	#[test]
+	fn an_older_listener_can_only_be_turned_off() {
+		use quant_model::CaptureChange;
+		let (mut tester, state, sent) = harness_sized(unlocked(), 2400.0);
+		tester.tap(&Finder::test_id("tab-Capture")).unwrap();
+		settle_capture(&state, capture_settings());
+		tester.pump();
+		assert!(tester.get_by_test_id("capture-listener").is_err());
+		settle_capture(
+			&state,
+			quant_model::CaptureSettings {
+				listener: true,
+				..capture_settings()
+			},
+		);
+		tester.pump();
+		sent.lock().unwrap().clear();
+		tester.tap(&Finder::test_id("capture-listener")).unwrap();
+		assert_eq!(
+			sent.lock().unwrap().as_slice(),
+			[Command::ChangeCapture(CaptureChange::StopListener)]
 		);
 	}
 

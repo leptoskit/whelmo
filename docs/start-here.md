@@ -9,7 +9,8 @@ What you get on every computer:
 
 - **Rewind**: a private rolling recording of the last 24 hours of your
   microphone and everything the computer plays. Nothing is transcribed while
-  it records.
+  it records. whelmo can also write down everything said, or keep all of the
+  sound: see [listening modes](desktop.md#listening-modes).
 - **Calls**: when Zoom, Meet, Teams, FaceTime, Slack, Discord and others hold
   the microphone, the call's stretch of Rewind is kept as a clip and
   transcribed on the machine.
