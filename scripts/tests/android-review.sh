@@ -39,9 +39,15 @@ esac
 [[ $* == "api repos/leptoskit/whelmo/actions/runs/42/jobs?filter=all&per_page=100 --paginate" ]]
 echo '{"jobs":[{"run_attempt":1,"steps":[{"name":"Submit or resume Play review","conclusion":"failure"},{"name":"Submit or resume Solana review","conclusion":"skipped"}]}]}'
 EOF
+cat >"$bin/op" <<'EOF'
+#!/usr/bin/env bash
+[[ $* == --version ]] || exit 1
+echo 2.41.1
+EOF
 cat >"$bin/monosecret" <<'EOF'
 #!/usr/bin/env bash
 set -eu
+if [[ $1 == --version ]]; then echo 'monosecret 0.5.4'; exit 0; fi
 [[ $1 == --file && $2 == */review.toml && $3 == --reason && $5 == run && $6 == --profile && $7 == "$STORE" ]]
 [[ $OP_SERVICE_ACCOUNT_TOKEN == fixture-token && $* != *fixture-token* ]]
 unset OP_SERVICE_ACCOUNT_TOKEN
@@ -76,13 +82,14 @@ set -euo pipefail
 if [[ $1 == --version ]]; then echo "leptoskit ${MOCK_VERSION:-9.8.7}"; exit 0; fi
 [[ $LEPTOSKIT_APP_TARGET == android ]]
 if [[ $1 == release ]]; then
-	[[ $2 == plan && $3 == --input && $# == 4 ]]
+	[[ $2 == plan && $3 == --input && $# == 8 &&
+		$5 == --request-sha256 && $6 == "$STORE_REQUEST_SHA256" && $7 == --merged-commit && $8 == "$GITHUB_SHA" ]]
 	if [[ $STORE == play ]]; then expected=google-play; else expected=solana-dapp-store; fi
 	jq -e --arg expected "$expected" '.distribution == $expected and .target == "android" and
 		.platform == "android" and .app_id == "dev.leptoskit.quant"' "$4" >/dev/null
 	jq --arg route "${PLAN:-store}" --arg dist "${PLAN_DISTRIBUTION:-$expected}" \
 		--arg app "${PLAN_APP:-dev.leptoskit.quant}" \
-		'. + {release_id:"mock",route:$route,distribution:$dist,app_id:$app}' "$4"
+		'.candidate.commit=env.GITHUB_SHA | . + {release_id:"mock",reasons:[],route:$route,distribution:$dist,app_id:$app}' "$4"
 	exit 0
 fi
 [[ $1 == publish && $2 == "$STORE-artifact" ]]
@@ -163,6 +170,12 @@ for store in play solana; do
 	assert_contains "$send" "release-trigger.sh check $store" 'recheck release'
 	assert_contains "$send" "review.sh $store preflight" 'preflight before submission'
 	assert_contains "$send" "review.sh $store submit" 'submit protected release'
+	assert_contains "$sign" 'fetch-depth: 0' 'full signing history'
+	if [[ $store == play ]]; then prefix=ANDROID_PLAY; else prefix=ANDROID_SOLANA; fi
+	assert_contains "$sign" "vars.${prefix}_REQUEST_SHA256" 'per-store request pin'
+	assert_contains "$(extract_job_block validate)" "vars.${prefix}_REQUEST_SHA256 != ''" 'no inherited request'
+	assert_contains "$sign" "if: env.STORE_REVIEW != 'true'" 'no private CLI installation'
+	assert_not_contains "$send" 'install-leptoskit-cli.sh' 'preinstalled CLI only'
 	assert_not_contains "$send" 'upload-artifact' 'private custody'
 	assert_not_contains "$send" 'build-and-verify' 'no signing in delivery'
 	volume="$dir/$store"
@@ -196,7 +209,16 @@ for store in play solana; do
 		resume=(publish solana-artifact --submit --resume "${submit[@]:3}")
 		outcome=SUBMITTED
 	fi
-	review_env=("${build_env_common[@]}" PATH="$bin:$TEST_PATH" LOG="$log" STORE="$store"
+	if [[ $store == play ]]; then distribution=google-play; else distribution=solana-dapp-store; fi
+	jq -n --arg distribution "$distribution" --arg tree "$tree" '
+		{app_id:"dev.leptoskit.quant",target:"android",platform:"android",$distribution,intent:"bootstrap",
+			candidate:{commit:("tree:"+$tree),version:"0.1.0",build:123},shipped:null}' >"$dir/request"
+	request_digest=$(sha_of "$dir/request")
+	archive="$volume/requests/$distribution/$request_digest"
+	mkdir -p "$archive"
+	cp "$dir/request" "$archive/request.json"
+	approval+=":request:$request_digest"
+	review_env=("${build_env_common[@]}" STORE_REQUEST_SHA256="$request_digest" PATH="$bin:$TEST_PATH" LOG="$log" STORE="$store"
 		GITHUB_REPOSITORY=leptoskit/whelmo GITHUB_EVENT_NAME=push GITHUB_REF=refs/heads/main LEPTOSKIT_APP_TARGET=desktop
 		GITHUB_WORKFLOW_REF=leptoskit/whelmo/.github/workflows/release.yml@refs/heads/main GITHUB_SHA="$BUILD_COMMIT"
 		GITHUB_RUN_ID=42 GITHUB_RUN_ATTEMPT=1 RELEASE_TAG=v0.1.0 GITHUB_OUTPUT="$log/output" RUNNER_ENVIRONMENT=self-hosted
@@ -224,7 +246,7 @@ for store in play solana; do
 	assert_status 0 "$store signing only"
 	assert_file_contains "$log/output" review=false 'disabled by default'
 	for invalid in GITHUB_REPOSITORY=fork/whelmo GITHUB_EVENT_NAME=workflow_dispatch GITHUB_WORKFLOW_REF=other \
-		GITHUB_REF=refs/heads/dev RELEASE_TAG=v0.1.1 EXPECTED_COMMIT="$revision" STORE_APPROVAL= \
+		GITHUB_REF=refs/heads/dev RELEASE_TAG=v0.1.1 EXPECTED_COMMIT="$revision" STORE_APPROVAL= STORE_REQUEST_SHA256= STORE_REQUEST_SHA256="$app_cert" \
 		STORE_APPROVAL="${approval/$tree/$revision}" STORE_APPROVAL="${approval%:*}" STORE_APPROVAL="${approval/:123:/:124:}" \
 		STORE_PRIVATE_RUNNER=false STORE_REVIEW=false WHELMO_RELEASE_PLAN=false PLAN=ota PLAN=reject MOCK_VERSION=0.5.1 RUNNER_ENVIRONMENT=github-hosted UNMOUNTED=true \
 		LEPTOSKIT_PUBLISH_SOLANA_KEYPAIR=unexpected; do
@@ -255,7 +277,7 @@ for store in play solana; do
 		reject_review route STORE_APPROVAL="${approval/:production-exists/}"
 	fi
 	reject_review route PLAN_DISTRIBUTION="$wrong_distribution"
-	assert_contains "$OUTPUT" 'matching store bootstrap plan' 'cross-store signing plan rejected'
+	assert_contains "$OUTPUT" 'matching store plan' 'cross-store signing plan rejected'
 	fresh_job
 	reject_review route PREVIOUS_REVIEW=true
 	fresh_job
@@ -272,6 +294,19 @@ for store in play solana; do
 	run_review capture
 	assert_status 0 "$store private capture"
 	cmp "$src" "$slot/$file"
+	assert_file_contains "$slot/receipt" ":request:$request_digest:" 'receipt binds approved request'
+	fresh_job
+	printf '\n' >>"$archive/request.json"
+	reject_review preflight
+	# Even a fresh approval with semantically identical JSON cannot replace
+	# the exact request already bound to this signing receipt.
+	new_digest=$(sha_of "$archive/request.json")
+	mkdir "$volume/requests/$distribution/$new_digest"
+	cp "$archive/request.json" "$volume/requests/$distribution/$new_digest/request.json"
+	fresh_job
+	reject_review preflight STORE_REQUEST_SHA256="$new_digest" STORE_APPROVAL="${approval/$request_digest/$new_digest}"
+	assert_contains "$OUTPUT" 'original release or digest mismatch' 'conflicting retry reached custody guard'
+	cp "$dir/request" "$archive/request.json"
 	fresh_job
 	reject_review route GITHUB_RUN_ID=43
 	fresh_job
@@ -280,7 +315,7 @@ for store in play solana; do
 	assert_file_contains "$log/output" build=false 'must not sign again'
 	fresh_job
 	reject_review preflight PLAN_DISTRIBUTION="$wrong_distribution"
-	assert_contains "$OUTPUT" 'matching store bootstrap plan' 'cross-store recovery plan rejected'
+	assert_contains "$OUTPUT" 'matching store plan' 'cross-store recovery plan rejected'
 	if [[ $store == play ]]; then
 		for invalid in BREAK_BUILD=missing BREAK_BUILD=mismatch BUNDLETOOL_VERSION=1.17.0; do
 			fresh_job

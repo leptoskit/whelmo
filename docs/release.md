@@ -109,19 +109,78 @@ release PR tree and declarations before merge. Delivery requires the planner
 below and private custody. Recovery verifies the original signing digest
 against the immutable receipt for the final SHA and originating run.
 
-Leave `WHELMO_RELEASE_PLAN` unset until the pinned CLI supports the contract.
-Set it to `true` in each protected environment above to require
-`lk release plan --input FILE` before signing. The request uses
-`dev.leptoskit.quant`, the table's target/platform/distribution, bootstrap
-intent, the checked-in candidate commit/version/build and `shipped: null`.
-The CLI must return one JSON object with a nonblank `release_id`,
-`route: "store"` and an exact echo of every request field, including the
-explicit null `shipped`. Missing CLI support, malformed or mismatched output,
-OTA and rejection stop the job. Each Android store must receive its own plan
-before signing and again before submission or recovery. A Play plan cannot
-authorize Solana or vice versa. A direct desktop plan cannot authorize the
-Mac App Store package. Signing-only runs can leave the planner unset
-or `false` to retain the existing bootstrap path.
+### Approved store requests
+
+Keep store review disabled until a released, compatible CLI and matching SDK
+are pinned and the owner completes the destination runbook. Provision the
+pinned tools on the protected runners before enabling review. Signing-only
+jobs retain the optional `WHELMO_RELEASE_PLAN` bootstrap check. That check
+cannot authorize submission. Developer ID uses `desktop` / `direct` only.
+
+For each destination, before merging the reviewed release PR:
+
+1. Establish what customers can actually install. Check store availability
+   and the private release ledger. A tag, signed artifact, upload, pending
+   review or approval awaiting public release is insufficient. Select the
+   last **shipped native** commit, version and build for this destination,
+   plus the previous shipped guest if any. Verify their ancestry and the
+   original receipt digests against the private archive. Resolve uncertainty
+   with the owner. Never infer a baseline or reset to bootstrap on failure.
+2. Prepare one ordinary planner request using the application ID
+   `dev.leptoskit.quant` and the exact target, platform and distribution from
+   the table above. Read `candidate.version` and numeric `candidate.build`
+   from the reviewed tree. Set `candidate.commit` to `tree:` followed by
+   the full lowercase result of `git rev-parse 'HEAD^{tree}'` on that PR.
+   Only an explicitly approved first release can use `"intent":"bootstrap"`
+   with `"shipped":null` and no previous guest. For later releases choose the
+   actual `patch`, `minor`, `major` or `breaking` intent. Supply `shipped`
+   with full commit SHA, version and numeric build, and `previous` for any
+   prior guest. Keep full history from the native release through the guest
+   to the merge. The pinned planner determines compatibility, including
+   rejection of invalid native patches. Unknown compatibility evidence can
+   proceed only when the planner explicitly returns `store`.
+3. Where available, use the original `lk release evidence` output for each
+   shipped revision. For example, `--out shipped` produces the pin for
+   `shipped/receipt.json`. Put its `path` and `sha256` in `shipped.evidence`.
+   Use a separate folder such as `previous/receipt.json` for
+   `previous.evidence`. Each path must have one folder and the literal
+   filename `receipt.json`. Use ASCII letters, digits, underscores and hyphens
+   in the folder name, starting with a letter or digit. Dots may separate
+   segments that follow the same rule. Names must differ even ignoring case.
+   Verify each receipt's original SHA-256 and retain its complete directory,
+   including `native/inputs.json`, `host.json`, `runtime.json`, `app.wasm`,
+   `data.json` and `codepush.json`. The pinned CLI verifies the companion
+   files against that receipt. Exclude secrets and never invent a receipt.
+4. Hash the exact request bytes with `shasum -a 256 request.json`. On the
+   destination's authenticated private volume, provision
+   `requests/DISTRIBUTION/REQUEST_SHA256/request.json` with the evidence
+   directories beside it. Enforce owner-only provisioning and immutable,
+   read-only access for both jobs. No checkout paths, symlinks or CI artifacts.
+   Whitespace changes require a new digest. Keep the request through recovery.
+5. In each named protected environment set `WHELMO_RELEASE_PLAN=true` and
+   the same lowercase request digest for that destination. Include
+   `:request:REQUEST_SHA256` in the exact owner approval as documented
+   for the store. Do not set approvals or digests at organization or
+   repository level.
+
+| Distribution | Protected digest variable | Environments |
+| --- | --- | --- |
+| `app-store` | `IOS_REVIEW_REQUEST_SHA256` | `ios-store` |
+| `mac-app-store` | `MAS_REQUEST_SHA256` | `mac-app-store-sign`, `mac-app-store-review` |
+| `google-play` | `ANDROID_PLAY_REQUEST_SHA256` | `android-play-review`, `android-play-submit` |
+| `solana-dapp-store` | `ANDROID_SOLANA_REQUEST_SHA256` | `android-solana`, `android-solana-submit` |
+
+Before signing and again before delivery or recovery the protected jobs run
+`lk release plan --input "$request" --request-sha256 "$approved_digest" --merged-commit "$final_sha"`
+against the full checkout, without credentials. The CLI verifies the raw
+bytes and resolves the reviewed tree to the actual merge. Require one flat
+plan with a nonblank release ID, reasons, the exact echoed request with only
+the candidate commit substituted, and route `store`. The SDK may omit
+null `previous` and `evidence` fields. Every supplied pin must match.
+OTA, rejection, stale plans and missing referenced evidence stop the job. Record
+the request digest with the final SHA, run ID and signed artifact receipt.
+A different request cannot recover an existing build. Store approval,
+publication controls and CodePush remain separate from planning.
 
 ### Verification and recovery
 
