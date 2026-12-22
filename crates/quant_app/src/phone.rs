@@ -963,6 +963,26 @@ impl State {
 		}
 	}
 
+	/// Answer Android's Back the way the button on the screen does: from the
+	/// Sample vault or from connecting to the welcome screen. Returns `false`
+	/// where there is nowhere to go back to, and Android leaves whelmo.
+	#[cfg(companion_ui)]
+	pub fn go_back(&self) -> bool {
+		if self.in_sample_vault() {
+			self.exit_sample_vault();
+			return true;
+		}
+		let connecting = self.pairing.get_untracked()
+			&& self
+				.snapshot
+				.with_untracked(|s| matches!(s.link, Link::Unpaired));
+		if connecting {
+			self.problem.set(None);
+			self.pairing.set(false);
+		}
+		connecting
+	}
+
 	/// The isolated [`State`] backing the active Sample vault session, if
 	/// Sample vault is currently open.
 	pub(crate) fn active_sample_state(&self) -> Option<State> {
@@ -2136,8 +2156,7 @@ fn pair_stage(state: &State) -> Element {
 					.class("mb-2")
 					.test_id("back")
 					.on_press(move || {
-						back.problem.set(None);
-						back.pairing.set(false);
+						back.go_back();
 					})
 			},
 		))
@@ -3269,6 +3288,34 @@ mod tests {
 			.unwrap();
 		assert!(tester.query_by_text("STEP 1 OF 2").unwrap().is_none());
 		assert!(done.lock().unwrap().is_empty());
+	}
+
+	#[test]
+	fn androids_back_returns_to_the_welcome_screen_before_it_leaves() {
+		const WELCOME: &str = "Measure your life. Keep it yours.";
+		let (mut tester, state, done) = harness(Snapshot {
+			headline: "Not connected to your vault".into(),
+			collecting: true,
+			sources: rows(0),
+			..Snapshot::default()
+		});
+		assert!(!state.go_back());
+		for (open, test) in [
+			("get-started", "back"),
+			("open-sample-vault", "exit-sample-vault"),
+		] {
+			tester.tap(&Finder::test_id(open)).unwrap();
+			tester.find(&Finder::test_id(test)).unwrap();
+			assert!(state.go_back());
+			tester.pump();
+			tester.get_by_text(WELCOME).unwrap();
+			assert!(!state.go_back());
+		}
+		assert!(done.lock().unwrap().is_empty());
+
+		// Paired, there is nothing behind the home screen.
+		let (_, state, _) = harness(ready());
+		assert!(!state.go_back());
 	}
 
 	#[test]
