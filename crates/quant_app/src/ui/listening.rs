@@ -105,8 +105,7 @@ fn meaning(mode: Listening, hours: u32) -> String {
 			)
 		}
 		Listening::Words => {
-			"Always listening. Writes down what is said, then deletes the sound a couple of hours \
-			 later."
+			"Always listening. Writes down what is said, then deletes the sound within hours."
 				.to_owned()
 		}
 		Listening::Everything => {
@@ -158,7 +157,7 @@ fn row(state: &State, choice: Listening, mode: Listening, settings: &CaptureSett
 				.child(Text(choice.label()).class(ROW_TITLE))
 				.child(
 					Text(meaning(choice, settings.rewind_hours))
-						.class(format!("max-w-[560px] {MUTED}")),
+						.class(format!("max-w-[640px] {MUTED}")),
 				),
 		)
 }
@@ -201,7 +200,7 @@ fn keep(state: &State, settings: &CaptureSettings) -> Element {
 				 keeping sound when the disk has under 5 GB free. What was written down stays \
 				 until you delete it. A change here applies from now on.",
 			)
-			.class(format!("max-w-[560px] {MUTED}")),
+			.class(format!("max-w-[640px] {MUTED}")),
 		)
 }
 
