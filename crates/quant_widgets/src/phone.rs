@@ -18,10 +18,10 @@ use quant_model::phone::Link;
 use quant_model::phone::Snapshot;
 use quant_model::phone::Storage;
 
-use super::Status;
+use super::OLD;
 use super::Tone;
+use super::heading;
 use super::paint;
-use super::plain;
 use super::quiet;
 use super::widget;
 
@@ -30,12 +30,30 @@ pub const KIND: &str = "collector";
 
 /// The widget for a snapshot.
 pub fn picture(snapshot: &Snapshot) -> Widget {
-	widget(KIND, layouts(snapshot), snapshot.fresh_until)
+	let old = snapshot
+		.fresh_until
+		.map(|at| (at, plain(Tone::Quiet, OLD.0, OLD.1)));
+	widget(KIND, layouts(snapshot), old)
+}
+
+/// A picture that only says something: from the top of the small widget, and
+/// in the middle of the larger one, which it would leave mostly empty.
+fn plain(tone: Tone, title: &str, detail: &str) -> Layouts {
+	let words = || {
+		Column()
+			.gap(4)
+			.child(heading(tone, title))
+			.child(quiet(detail).lines(4))
+	};
+	Layouts::new().size(Size::Small, words()).size(
+		Size::Medium,
+		Column().child(Spacer()).child(words()).child(Spacer()),
+	)
 }
 
 fn layouts(snapshot: &Snapshot) -> Layouts {
 	if let Some((tone, title, detail)) = stopped(snapshot) {
-		return plain(&Status::new(tone, title), detail);
+		return plain(tone, title, detail);
 	}
 	let problem = problem(snapshot);
 	let tone = if snapshot.collecting && problem.is_none() {
@@ -43,7 +61,11 @@ fn layouts(snapshot: &Snapshot) -> Layouts {
 	} else {
 		Tone::Warn
 	};
-	let status = Status::of(tone, &snapshot.headline);
+	let title = if snapshot.collecting {
+		"Collecting"
+	} else {
+		"Turned off"
+	};
 	let shown = rows(snapshot);
 	// A problem takes the place of when the last delivery was.
 	let shown = if problem.is_some() {
@@ -53,7 +75,7 @@ fn layouts(snapshot: &Snapshot) -> Layouts {
 	};
 	let small = Column()
 		.gap(4)
-		.child(status.row())
+		.child(heading(tone, title))
 		.children(problem.map(|(short, _)| quiet(short).paint(paint::WARN).lines(2)))
 		.child(Spacer())
 		.children(shown.iter().map(|(name, value)| {
@@ -63,7 +85,7 @@ fn layouts(snapshot: &Snapshot) -> Layouts {
 		}));
 	let medium = Column()
 		.gap(6)
-		.child(status.row())
+		.child(heading(tone, title))
 		.children(problem.map(|(_, long)| quiet(long).lines(2)))
 		.child(Spacer())
 		.children(rows(snapshot).map(|(name, value)| line(name, value)));
@@ -78,30 +100,15 @@ fn stopped(snapshot: &Snapshot) -> Option<(Tone, &'static str, &'static str)> {
 	if matches!(snapshot.storage, Storage::Failed { .. }) {
 		return Some((
 			Tone::Warn,
-			"Not collecting",
-			"This phone's storage can't be opened. Open whelmo to see why.",
+			"Can't save",
+			"This phone's storage can't be opened.",
 		));
 	}
 	let (title, detail) = match &snapshot.link {
-		Link::Unpaired => {
-			(
-				"Not connected",
-				"Open whelmo to connect this phone to your vault.",
-			)
-		}
+		Link::Unpaired => ("Not set up", "Open whelmo to connect this phone."),
 		Link::Connecting => ("Connecting…", "whelmo is reaching for your vault."),
-		Link::Pending { .. } => {
-			(
-				"Not approved",
-				"Your vault has yet to let this phone in. Open whelmo to see how.",
-			)
-		}
-		Link::Revoked => {
-			(
-				"Not connected",
-				"Your vault no longer accepts this phone. Open whelmo to connect it again.",
-			)
-		}
+		Link::Pending { .. } => ("Waiting", "Open whelmo to see how to approve this phone."),
+		Link::Revoked => ("Removed", "Your vault no longer accepts this phone."),
 		Link::Ready | Link::Unreachable { .. } => return None,
 	};
 	Some((Tone::Quiet, title, detail))
@@ -127,7 +134,7 @@ fn problem(snapshot: &Snapshot) -> Option<(&'static str, &'static str)> {
 	if matches!(snapshot.link, Link::Unreachable { .. }) {
 		Some((
 			"Vault out of reach",
-			"Your vault is out of reach. Readings wait on this phone.",
+			"Your vault is out of reach. Readings wait here.",
 		))
 	} else if snapshot.upload_problem.is_some() {
 		Some((
@@ -222,7 +229,7 @@ mod tests {
 		};
 		for size in [Size::Small, Size::Medium] {
 			let pending = drawn(size, &pending);
-			assert!(pending.contains("text \"Not approved\""));
+			assert!(pending.contains("text \"Waiting\""));
 			assert!(!pending.contains("K7QD"));
 		}
 		let ready = Snapshot {

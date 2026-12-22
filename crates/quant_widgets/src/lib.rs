@@ -8,13 +8,10 @@
 
 use leptoskit_plugin_home_widgets::Kind;
 use leptoskit_plugin_home_widgets::layout::Align;
-use leptoskit_plugin_home_widgets::layout::Column;
 use leptoskit_plugin_home_widgets::layout::Icon;
 use leptoskit_plugin_home_widgets::layout::Layouts;
 use leptoskit_plugin_home_widgets::layout::MAX_TEXT_BYTES;
 use leptoskit_plugin_home_widgets::layout::Row;
-use leptoskit_plugin_home_widgets::layout::Size;
-use leptoskit_plugin_home_widgets::layout::Spacer;
 use leptoskit_plugin_home_widgets::layout::Stack;
 use leptoskit_plugin_home_widgets::layout::Symbol;
 use leptoskit_plugin_home_widgets::layout::Text;
@@ -43,62 +40,28 @@ enum Tone {
 	Quiet,
 }
 
-/// How things are. Every size starts with the title, which has to fit on one
-/// line of the smallest: about 16 letters.
-struct Status {
-	tone: Tone,
-	title: String,
-	/// More about it, for a widget with room.
-	#[cfg_attr(
-		not(any(test, feature = "desktop")),
-		expect(dead_code, reason = "the phone's widget has rows for the rest")
-	)]
-	detail: Option<String>,
-}
-
-impl Status {
-	fn new(tone: Tone, title: impl Into<String>) -> Self {
-		Self {
-			tone,
-			title: title.into(),
-			detail: None,
-		}
-	}
-
-	/// The app's status line, such as "Recording · 6 sources", split at its
-	/// first dot.
-	fn of(tone: Tone, line: &str) -> Self {
-		let (title, detail) = line
-			.split_once(" · ")
-			.map_or((line, None), |(title, detail)| (title, Some(detail)));
-		Self {
-			detail: detail.map(ToOwned::to_owned),
-			..Self::new(tone, title)
-		}
-	}
-
-	/// The dot and the title.
-	fn row(&self) -> Stack {
-		let ink = match self.tone {
-			#[cfg(feature = "desktop")]
-			Tone::Live => paint::LIVE,
-			#[cfg(feature = "phone")]
-			Tone::Good => paint::GOOD,
-			Tone::Warn => paint::WARN,
-			Tone::Quiet => paint::META,
-		};
-		Row()
-			.gap(6)
-			.align(Align::Center)
-			.child(Symbol(Icon::Dot).style(TextStyle::Caption).paint(ink))
-			.child(
-				Text(fit(&self.title))
-					.style(TextStyle::Headline)
-					.paint(paint::INK)
-					.lines(2)
-					.fill(),
-			)
-	}
+/// The first line of every size: the dot and a title. The title has to fit on
+/// one line of the smallest, about 16 letters on a Mac and 11 on a phone.
+fn heading(tone: Tone, title: &str) -> Stack {
+	let ink = match tone {
+		#[cfg(feature = "desktop")]
+		Tone::Live => paint::LIVE,
+		#[cfg(feature = "phone")]
+		Tone::Good => paint::GOOD,
+		Tone::Warn => paint::WARN,
+		Tone::Quiet => paint::META,
+	};
+	Row()
+		.gap(6)
+		.align(Align::Center)
+		.child(Symbol(Icon::Dot).style(TextStyle::Caption).paint(ink))
+		.child(
+			Text(fit(title))
+				.style(TextStyle::Headline)
+				.paint(paint::INK)
+				.lines(2)
+				.fill(),
+		)
 }
 
 /// Secondary words.
@@ -118,44 +81,22 @@ fn fit(words: &str) -> String {
 	format!("{}{ELLIPSIS}", words[..end].trim_end())
 }
 
-/// A picture that only says something: from the top of the small widget, and
-/// in the middle of the larger ones, which it would leave mostly empty.
-fn plain(status: &Status, detail: &str) -> Layouts {
-	let words = || {
-		Column()
-			.gap(4)
-			.child(status.row())
-			.child(quiet(detail).lines(4))
-	};
-	Layouts::new().size(Size::Small, words()).size(
-		Size::Medium,
-		Column().child(Spacer()).child(words()).child(Spacer()),
-	)
-}
+/// The title and the words of a picture that is too old to trust.
+const OLD: (&str, &str) = ("Not updated", "Open whelmo to see what it is doing now.");
 
-/// The widget `kind`, showing `now` until `until`, when it says it is old.
-fn widget(kind: &str, now: Layouts, until: Option<u64>) -> Widget {
+/// The widget `kind`, showing `now`, and from a time on something else.
+fn widget(kind: &str, now: Layouts, later: Option<(u64, Layouts)>) -> Widget {
 	let kind = Kind::new(kind).expect("a kind of letters");
 	let widget = Widget::new(kind, now).background(paint::CARD);
-	let Some(until) = until else { return widget };
-	let old = Status::new(Tone::Quiet, "Not updated");
-	let detail = "Open whelmo to see what it is doing now.";
-	widget.change(until, plain(&old, detail))
+	match later {
+		Some((at, layouts)) => widget.change(at, layouts),
+		None => widget,
+	}
 }
 
 #[cfg(test)]
 mod tests {
 	use super::*;
-
-	#[test]
-	fn a_status_line_splits_at_its_first_dot() {
-		let recording = Status::of(Tone::Quiet, "Recording · 5 of 6 · 2");
-		assert_eq!(recording.title, "Recording");
-		assert_eq!(recording.detail.as_deref(), Some("5 of 6 · 2"));
-		let paused = Status::of(Tone::Quiet, "Paused");
-		assert_eq!(paused.title, "Paused");
-		assert_eq!(paused.detail, None);
-	}
 
 	#[test]
 	fn long_words_are_cut_between_letters() {

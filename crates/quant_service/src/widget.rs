@@ -74,7 +74,7 @@ impl Widget {
 		let action = menu::action(button)?;
 		match action {
 			Action::Save(_) | Action::Pause(_) | Action::Resume => self.answer = Answer::Awaited,
-			Action::Open => {}
+			// The system opens the app itself.
 			_ => return None,
 		}
 		Some(action)
@@ -168,8 +168,7 @@ mod tests {
 		let mut widget = Widget::new(keep);
 		assert_eq!(widget.press("pause.60", 3), Some(Action::Pause(Some(60))));
 		assert_eq!(widget.press("resume", 3), Some(Action::Resume));
-		assert_eq!(widget.press("open", 3), Some(Action::Open));
-		for button in ["quit", "panel", "settings.screen", "save.x", ""] {
+		for button in ["open", "quit", "panel", "settings.screen", "save.x", ""] {
 			assert_eq!(widget.press(button, 0), None, "{button}");
 		}
 		assert_eq!(widget.press("save.5", 61), None, "made before the app ran");

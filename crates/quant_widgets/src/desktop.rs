@@ -25,11 +25,11 @@ use quant_model::QUICK_SAVES;
 use quant_model::Snapshot;
 use quant_model::SourceRow;
 
-use super::Status;
+use super::OLD;
 use super::Tone;
 use super::fit;
+use super::heading;
 use super::paint;
-use super::plain;
 use super::quiet;
 use super::widget;
 
@@ -45,42 +45,76 @@ const PAUSES: [(&str, &str, &str); 3] = [
 	("pause.60", "1 hour", "Pause for 1 hour"),
 	("pause.forever", "Until resumed", "Pause until resumed"),
 ];
-/// The sources the large widget has room for.
-const MAX_SOURCES: usize = 4;
+/// The lines the large widget has room for under its buttons.
+const SOURCE_LINES: usize = 5;
+
+/// What whelmo is doing.
+struct Status {
+	tone: Tone,
+	title: String,
+	/// More about it.
+	detail: Option<String>,
+}
+
+impl Status {
+	/// The app's status line, such as "Recording · 6 sources", split at its
+	/// first dot. "Paused until 15:30" is too long for one line of the small
+	/// widget, so the time becomes the detail.
+	fn new(tone: Tone, line: &str) -> Self {
+		let (title, detail) = if let Some(time) = line.strip_prefix("Paused until ") {
+			("Paused", Some(format!("Until {time}")))
+		} else if let Some((title, detail)) = line.split_once(" · ") {
+			(title, Some(detail.to_owned()))
+		} else {
+			(line, None)
+		};
+		Self {
+			tone,
+			title: title.to_owned(),
+			detail,
+		}
+	}
+
+	fn heading(&self) -> Stack {
+		heading(self.tone, &self.title)
+	}
+}
 
 /// The widget for a snapshot. `notice` is what came of a button pressed in
 /// it; the snapshot's own may be about something done in the window.
 pub fn picture(snapshot: &Snapshot, notice: Option<&Notice>) -> Widget {
-	widget(KIND, layouts(snapshot, notice), snapshot.fresh_until)
+	let old = snapshot.fresh_until.map(|at| (at, stopped(OLD.0, OLD.1)));
+	widget(KIND, layouts(snapshot, notice), old)
 }
 
 /// What the widget shows once whelmo has quit. The daemon may well be
 /// recording still, so it doesn't say otherwise.
 pub fn closed() -> Widget {
-	let status = Status::new(Tone::Quiet, "whelmo is closed");
-	let detail = "Click to open it and see what is recording.";
-	widget(KIND, plain(&status, detail), None)
+	let now = stopped("whelmo is closed", "Open it to see what is recording.");
+	widget(KIND, now, None)
+}
+
+/// A picture that only says how things are, with nothing to do but open
+/// whelmo.
+fn stopped(title: &str, detail: &str) -> Layouts {
+	let content = Column()
+		.gap(4)
+		.child(heading(Tone::Quiet, title))
+		.child(quiet(detail).lines(3))
+		.child(Spacer())
+		.child(open());
+	Layouts::new().size(Size::Small, content)
 }
 
 fn layouts(snapshot: &Snapshot, notice: Option<&Notice>) -> Layouts {
 	if snapshot.link != Link::Ready {
 		return unready(snapshot);
 	}
-	let status = status(snapshot);
+	let status = Status::new(tone(snapshot), &snapshot.headline);
 	Layouts::new()
 		.size(Size::Small, small(snapshot, &status, notice))
 		.size(Size::Medium, medium(snapshot, &status, notice))
 		.size(Size::Large, large(snapshot, &status, notice))
-}
-
-fn status(snapshot: &Snapshot) -> Status {
-	let mut status = Status::of(tone(snapshot), &snapshot.headline);
-	// "Paused until 15:30" is too long for one line of the small widget.
-	if let Some(time) = snapshot.headline.strip_prefix("Paused until ") {
-		"Paused".clone_into(&mut status.title);
-		status.detail = Some(format!("Until {time}"));
-	}
-	status
 }
 
 fn tone(snapshot: &Snapshot) -> Tone {
@@ -102,19 +136,13 @@ fn unready(snapshot: &Snapshot) -> Layouts {
 		Link::Pending { .. } => ("Not approved yet", "whelmo is waiting to be let in."),
 		Link::Revoked => ("Access revoked", "whelmo has to be let in again."),
 	};
-	let content = Column()
-		.gap(4)
-		.child(Status::new(Tone::Quiet, title).row())
-		.child(quiet(detail).lines(3))
-		.child(Spacer())
-		.child(main("open", Icon::Forward, "Open whelmo"));
-	Layouts::new().size(Size::Small, content)
+	stopped(title, detail)
 }
 
 fn small(snapshot: &Snapshot, status: &Status, notice: Option<&Notice>) -> Stack {
 	let content = Column()
 		.gap(4)
-		.child(status.row())
+		.child(status.heading())
 		.children(line(snapshot, status, notice))
 		.child(Spacer());
 	if snapshot.paused {
@@ -122,7 +150,7 @@ fn small(snapshot: &Snapshot, status: &Status, notice: Option<&Notice>) -> Stack
 	} else if listens(snapshot) {
 		content.child(main("save.5", Icon::Save, "Save 5 min").spoken("Save the last 5 minutes"))
 	} else {
-		content.child(main("open", Icon::Forward, "Open whelmo"))
+		content.child(open())
 	}
 }
 
@@ -155,17 +183,22 @@ fn large(snapshot: &Snapshot, status: &Status, notice: Option<&Notice>) -> Stack
 			.child(Row().gap(6).children(pauses))
 	};
 	let sources = &snapshot.sources;
-	let more = sources.len().saturating_sub(MAX_SOURCES);
+	let shown = if sources.len() > SOURCE_LINES {
+		SOURCE_LINES - 1
+	} else {
+		sources.len()
+	};
+	let more = sources.len() - shown;
 	content
 		.child(Spacer())
-		.children(sources.iter().take(MAX_SOURCES).map(source))
+		.children(sources.iter().take(shown).map(source))
 		.children((more > 0).then(|| quiet(format!("and {more} more"))))
 }
 
 /// The status, with its detail at the far end.
 fn top(status: &Status) -> Stack {
 	status
-		.row()
+		.heading()
 		.children(status.detail.as_deref().map(|detail| quiet(fit(detail))))
 }
 
@@ -195,7 +228,9 @@ fn saves(content: Stack, snapshot: &Snapshot, notice: Option<&Notice>, rows: &[&
 	if !listens(snapshot) {
 		let why = "Listening is off, so there is nothing to save.";
 		let line = notice.map_or_else(|| quiet(why).lines(2), told);
-		return content.child(line).child(other("open", "Open whelmo"));
+		return content
+			.child(line)
+			.child(other("open", "Open whelmo").opens_app());
 	}
 	let line = notice.map_or_else(|| quiet("Save the last"), told);
 	rows.iter().fold(content.child(line), |content, row| {
@@ -238,6 +273,11 @@ fn main(id: &str, icon: Icon, label: &str) -> ButtonNode {
 		.icon(icon)
 		.paint(paint::ON_ACCENT, paint::ACCENT)
 		.fill()
+}
+
+/// Opens whelmo, which works when it isn't running too.
+fn open() -> ButtonNode {
+	main("open", Icon::Forward, "Open whelmo").opens_app()
 }
 
 fn other(id: &str, label: impl Into<String>) -> ButtonNode {
@@ -319,6 +359,24 @@ mod tests {
 	}
 
 	#[test]
+	fn a_status_line_splits_at_its_first_dot() {
+		let split = |line| {
+			let status = Status::new(Tone::Live, line);
+			(status.title, status.detail)
+		};
+		let split_to = |title: &str, detail: Option<&str>| (title.into(), detail.map(Into::into));
+		assert_eq!(
+			split("Recording · 5 of 6 · 2"),
+			split_to("Recording", Some("5 of 6 · 2"))
+		);
+		assert_eq!(
+			split("Paused until 15:30"),
+			split_to("Paused", Some("Until 15:30"))
+		);
+		assert_eq!(split("Paused"), split_to("Paused", None));
+	}
+
+	#[test]
 	fn a_small_widget_saves_the_last_five_minutes() {
 		assert_eq!(
 			drawn(Size::Small, &recording()),
@@ -371,6 +429,10 @@ mod tests {
 		assert!(large.contains("button pause.forever \"Until resumed\""));
 		assert!(large.contains("text \"Screen\"\n    text \"Needs permission\""));
 		assert!(large.ends_with("text \"and 2 more\"\n"), "{large}");
+
+		let mut five = recording();
+		five.sources.pop();
+		assert!(!drawn(Size::Large, &five).contains("more"));
 	}
 
 	#[test]
@@ -439,7 +501,7 @@ mod tests {
 	}
 
 	#[test]
-	fn an_old_picture_says_so_and_drops_its_buttons() {
+	fn an_old_picture_says_so_and_only_opens_whelmo() {
 		let widget = picture(&recording(), None);
 		let [(at, old)] = widget.changes() else {
 			panic!("one change");
@@ -447,7 +509,8 @@ mod tests {
 		assert_eq!(*at, UNTIL);
 		let old = old.get(Size::Large).unwrap().to_string();
 		assert!(old.contains("text \"Not updated\""));
-		assert!(!old.contains("button"));
+		assert_eq!(old.matches("button").count(), 1);
+		assert!(old.contains("button open \"Open whelmo\""));
 		assert!(closed().changes().is_empty());
 	}
 }
