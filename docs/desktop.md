@@ -53,28 +53,48 @@ Every colour has a light and a dark value in `crates/quant_app/src/palette.rs`. 
 The Capture tab says what this Mac records, in plain words, with a switch for each part. It needs an owner session, like every change to capture, and each switch saves straight to the daemon; the tab redraws from what the daemon stored, so it never shows a setting whelmo is not using.
 
 - **Pause** for 15 minutes, an hour, or until you resume, from the top of the tab.
-- **Listening.** **Rewind** keeps the last 24 hours of sound (choose the microphone, what the Mac plays, or both). The **Listener** transcribes speech near the Mac as it happens. A note beside them says that people nearby are recorded too.
+- **Listening.** One choice for how much of what it hears whelmo keeps ([below](#listening-modes)), and whether it hears the microphone, what the Mac plays, or both. A note says that people nearby are recorded too.
 - **Calls.** **Notice calls** watches which app holds the microphone (Zoom, FaceTime and calls relayed from an iPhone, Teams, Slack, WhatsApp, Discord, Webex, Telegram, Signal and others, plus Meet or Zoom in a browser when **Calls in a browser** is on). It reads only Core Audio's list of processes that are recording, never audio, and needs macOS 14.2 or later. Each call becomes a `comms.call` record. With **Keep call audio and a transcript** on (the default), the call's stretch of the Rewind buffer, from 5 seconds before it was noticed to 2 seconds after it ended, is saved as an `audio.clip` titled "Call on Zoom" and transcribed on the Mac. The microphone and what the Mac played are mixed into one file, so both sides are heard. Calls under 20 seconds are ignored. If Rewind is off or paused, the call is still listed, marked **Not recorded** with the reason. A note beside the switches covers consent: in many places everyone on a call must agree before it is recorded.
 - **Screenshots.** On or off, how often (every 5, 10 or 30 seconds, or every minute, when the screen changed), and when: any time, or set hours with an optional weekdays-only switch. Outside those hours the screen source reports "paused: outside screenshot hours".
 - **Never captured.** Skip private browsing windows; the apps that are never captured (password managers from the start), each with **Capture again**; apps used in the last week, to exclude with one tap; and a field to exclude any app by bundle id.
 
-The same settings are JSON under `quant capture show` (`calls`, and `screen.schedule` with `from_hour`, `to_hour` and `days`, 1 for Monday).
+The same settings are JSON under `quant capture show` (`rewind`, `calls`, and `screen.schedule` with `from_hour`, `to_hour` and `days`, 1 for Monday).
+
+### Listening modes
+
+| Mode                  | When it listens | What is kept                                                                                   |
+| --------------------- | --------------- | ---------------------------------------------------------------------------------------------- |
+| **Off**               | Never           | Nothing. Calls are noticed, but not recorded.                                                  |
+| **Only during calls** | During calls    | Each call's sound and transcript.                                                              |
+| **Rewind** (default)  | Always          | Nothing, unless you save a moment or a call is kept. Sound deletes itself after 24 hours.      |
+| **Words only**        | Always          | What was said, as text. The sound goes about two hours after it was heard, once written down.  |
+| **Everything**        | Always          | The sound and the text, until you delete them or for 30 days, 90 days or a year. Not silences. |
+
+Set the mode in the window or with `quant capture listen words`; `quant capture listen` alone shows it, and `--keep-days 30` limits how long **Everything** keeps sound. Saving the last minutes and keeping calls work in every mode but **Off**; **Words only** can save back only as far as its sound goes. A change applies to what is heard from then on: it neither brings back sound that was not kept nor deletes sound that was.
+
+Speech is written down on this computer, one minute at a time and a little behind, with Apple's on-device recognizer or a Whisper model. It needs the same [permission or model](#capture-permissions) as saved clips. While something is missing, the Capture tab and `quant capture listen` say what, and sound waits up to its 24 hours for it. When the microphone only picked up the computer's own speakers, the words are kept once.
+
+**Everything** uses about 11 MB an hour for each input that is not silent. When the disk has less than 5 GB free, whelmo stops keeping sound past 24 hours and says so on **Now**; it goes on writing down what is said.
+
+History shows each conversation as one row, with **Show all** for the full text and **Play** when its sound was kept. Deleting the row deletes the text and the sound under it.
+
+These modes replace the **Listener** switch. A Listener that was already on keeps running until you turn it off or pick a mode.
 
 ### Call notes
 
 Use your usual calling app, microphone and camera. whelmo does not join the room
 or send a recording notice. Get everyone’s permission before recording.
 
-1. In **Capture**, select **Rewind only during calls** for call-only buffering
-   (`rewind.calls_only`, off by default) and leave **Listener** off. Listener
-   and screenshots run independently. Rewind opens the selected inputs on a
+1. In **Capture**, select **Only during calls** (`rewind.calls_only`) if
+   whelmo should not listen outside calls. Screenshots run independently. It
+   opens the selected inputs on a
    positive microphone poll and closes them on the first miss or error. The
    usual two-second polling interval and device startup can miss opening words
    or include a little sound after hangup. There is no lead-in. Even short
-   calls can leave temporary chunks until Rewind expiry. The 20-second minimum
+   calls can leave temporary chunks for up to 24 hours. The 20-second minimum
    applies to the saved call.
-2. Enable **Notice calls**, **Keep call audio and a transcript** and
-   **Rewind**. Choose both inputs to hear both sides. Enable **Calls in a
+2. Enable **Notice calls** and **Keep call audio and a transcript**, with any
+   listening mode but **Off**. Choose both inputs to hear both sides. Enable **Calls in a
    browser** for Meet, Zoom or Teams in a tab. Any matching app using the
    microphone can trigger detection, including browser dictation.
 3. Check **Calls** during the meeting. Refresh after hangup and open a
@@ -176,8 +196,8 @@ speech recognition. The standalone `quant` executable embeds its own
 and separate purpose strings for Microphone and Speech Recognition. macOS
 handles the Screen Recording prompt separately.
 
-To request Apple Speech permission for saved Rewind clips and uploaded ambient
-audio, run the following in a terminal in your Mac login session. Use the same
+To request Apple Speech permission for saved Rewind clips, uploaded ambient
+audio, and the **Words only** and **Everything** [listening modes](#listening-modes), run the following in a terminal in your Mac login session. Use the same
 installed `quant` executable as the LaunchAgent. If it is outside your `PATH`,
 use its full path in place of `quant`.
 
@@ -186,8 +206,9 @@ quant capture authorize-speech
 ```
 
 macOS prompts if it has no decision yet. The command reports the permission
-result for that invocation and exits without opening the vault or recording
-audio. If access was denied, check **System Settings → Privacy & Security →
+result for that invocation, transcribes a sentence made by the Mac's own voice
+to show that it works, and exits without opening the vault or recording audio.
+If access was denied, check **System Settings → Privacy & Security →
 Speech Recognition** for the entry macOS used. If access is restricted, ask the
 Mac's administrator. Background transcription checks the current permission
 and reports failures in the transcript status. A saved clip is transcribed once

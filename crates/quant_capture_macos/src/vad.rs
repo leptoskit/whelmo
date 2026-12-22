@@ -128,6 +128,21 @@ impl Vad {
 		finished
 	}
 
+	/// How long the segment still being spoken has run, in milliseconds.
+	/// Zero while nobody is speaking, and for a sound too short to keep.
+	pub fn speaking_ms(&self) -> u64 {
+		match &self.state {
+			State::Speaking {
+				segment,
+				speech_frames,
+				..
+			} if *speech_frames >= self.settings.min_speech_frames.max(1) => {
+				segment.len() as u64 * 1000 / u64::from(TARGET_RATE)
+			}
+			_ => 0,
+		}
+	}
+
 	/// End the stream, returning the open segment if it holds enough speech.
 	pub fn flush(&mut self) -> Option<Vec<i16>> {
 		let state = mem::replace(

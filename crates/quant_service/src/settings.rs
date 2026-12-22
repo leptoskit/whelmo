@@ -9,6 +9,7 @@ use quant_api::History;
 use quant_model::AppChoice;
 use quant_model::CaptureChange;
 use quant_model::CaptureSettings;
+use quant_model::Listening;
 use quant_model::ScreenHours;
 use serde_json::Value;
 use serde_json::json;
@@ -38,11 +39,38 @@ const KNOWN_NAMES: [(&str, &str); 15] = [
 	("com.roboform.*", "RoboForm"),
 ];
 
+/// The daemon's listening mode, as the window names it.
+pub fn listening(mode: quant_core::Listening) -> Listening {
+	match mode {
+		quant_core::Listening::Off => Listening::Off,
+		quant_core::Listening::Calls => Listening::Calls,
+		quant_core::Listening::Rewind => Listening::Rewind,
+		quant_core::Listening::Words => Listening::Words,
+		quant_core::Listening::Everything => Listening::Everything,
+	}
+}
+
+/// The window's listening mode, as the daemon stores it.
+fn stored(mode: Listening) -> quant_core::Listening {
+	match mode {
+		Listening::Off => quant_core::Listening::Off,
+		Listening::Calls => quant_core::Listening::Calls,
+		Listening::Rewind => quant_core::Listening::Rewind,
+		Listening::Words => quant_core::Listening::Words,
+		Listening::Everything => quant_core::Listening::Everything,
+	}
+}
+
 /// The Capture tab's view of the stored settings. `recent` is apps used
 /// lately, as `(bundle id, name)`, most used first.
 pub fn read(config: &Value, recent: &[(String, String)]) -> CaptureSettings {
 	let flag =
 		|section: &str, key: &str, default: bool| config[section][key].as_bool().unwrap_or(default);
+	let number = |key: &str| {
+		config["rewind"][key]
+			.as_u64()
+			.and_then(|number| u32::try_from(number).ok())
+	};
 	let strings = |section: &str, key: &str| -> Vec<String> {
 		config[section][key]
 			.as_array()
@@ -109,12 +137,9 @@ pub fn read(config: &Value, recent: &[(String, String)]) -> CaptureSettings {
 		}
 	});
 	CaptureSettings {
-		rewind: flag("rewind", "enabled", true),
-		calls_only: flag("rewind", "calls_only", false),
-		rewind_hours: config["rewind"]["hours"]
-			.as_u64()
-			.and_then(|hours| u32::try_from(hours).ok())
-			.unwrap_or(24),
+		listening: listening(quant_core::Listening::read(config)),
+		rewind_hours: number("hours").unwrap_or(24),
+		keep_days: number("keep_days"),
 		rewind_mic: flag("rewind", "mic", true),
 		rewind_system: flag("rewind", "system_audio", true),
 		listener: flag("audio", "enabled", false),
@@ -151,6 +176,10 @@ pub fn apply(config: &mut Value, change: &CaptureChange) -> Result<(), String> {
 	if !config.is_object() {
 		*config = json!({});
 	}
+	if let CaptureChange::Listen { mode } = change {
+		stored(*mode).write(config);
+		return Ok(());
+	}
 	let mut set = |section: &str, key: &str, value: Value| {
 		let object = config
 			.as_object_mut()
@@ -166,11 +195,13 @@ pub fn apply(config: &mut Value, change: &CaptureChange) -> Result<(), String> {
 			.insert(key.to_owned(), value);
 	};
 	match change {
-		CaptureChange::CallsOnly { on } => set("rewind", "calls_only", json!(on)),
-		CaptureChange::Rewind { on } => set("rewind", "enabled", json!(on)),
+		CaptureChange::Listen { .. } => unreachable!("written above"),
+		CaptureChange::KeepSound { days } => {
+			set("rewind", "keep_days", json!(days.map(|days| days.max(1))));
+		}
 		CaptureChange::RewindMic { on } => set("rewind", "mic", json!(on)),
 		CaptureChange::RewindSystem { on } => set("rewind", "system_audio", json!(on)),
-		CaptureChange::Listener { on } => set("audio", "enabled", json!(on)),
+		CaptureChange::StopListener => set("audio", "enabled", json!(false)),
 		CaptureChange::Calls { on } => set("calls", "enabled", json!(on)),
 		CaptureChange::KeepCalls { on } => set("calls", "record", json!(on)),
 		CaptureChange::CallBrowsers { on } => set("calls", "browsers", json!(on)),
@@ -306,9 +337,10 @@ mod tests {
 	#[test]
 	fn reads_the_defaults_in_plain_words() {
 		let settings = read(&defaults(), &recent());
-		assert!(settings.rewind && settings.rewind_mic && settings.rewind_system);
+		assert_eq!(settings.listening, Listening::Rewind);
+		assert_eq!((settings.rewind_hours, settings.keep_days), (24, None));
+		assert!(settings.rewind_mic && settings.rewind_system);
 		assert!(!settings.listener);
-		assert!(!settings.calls_only);
 		assert!(settings.calls && settings.keep_calls && settings.call_browsers);
 		assert!(settings.screen && settings.skip_private);
 		assert_eq!(settings.screen_every_secs, 10);
@@ -327,9 +359,6 @@ mod tests {
 	#[test]
 	fn changes_touch_one_field_and_keep_the_rest() {
 		let mut config = defaults();
-		apply(&mut config, &CaptureChange::Listener { on: true }).unwrap();
-		apply(&mut config, &CaptureChange::CallsOnly { on: true }).unwrap();
-		assert!(read(&config, &[]).calls_only);
 		apply(&mut config, &CaptureChange::KeepCalls { on: false }).unwrap();
 		apply(&mut config, &CaptureChange::ScreenEvery { secs: 0 }).unwrap();
 		apply(
@@ -363,7 +392,7 @@ mod tests {
 		assert_eq!(config["audio"]["whisper_model"], "/models/base.bin");
 		assert_eq!(config["screen"]["ocr_level"], "fast");
 		let settings = read(&config, &recent());
-		assert!(settings.listener && !settings.keep_calls);
+		assert!(!settings.keep_calls);
 		assert_eq!(settings.screen_every_secs, 2);
 		assert_eq!(settings.screen_hours, Some(ScreenHours::default()));
 		assert_eq!(config["screen"]["schedule"]["days"], json!([1, 2, 3, 4, 5]));
@@ -390,6 +419,32 @@ mod tests {
 	}
 
 	#[test]
+	fn a_listening_mode_reads_back_and_ends_the_old_listener() {
+		for mode in Listening::ALL {
+			let mut config = defaults();
+			config["audio"]["enabled"] = json!(true);
+			assert!(read(&config, &[]).listener);
+			apply(&mut config, &CaptureChange::Listen { mode }).unwrap();
+			let settings = read(&config, &[]);
+			assert_eq!(settings.listening, mode);
+			assert!(!settings.listener);
+			assert_eq!(config["audio"]["whisper_model"], "/models/base.bin");
+		}
+	}
+
+	#[test]
+	fn kept_sound_can_have_an_end() {
+		let mut config = defaults();
+		for days in [Some(30), None] {
+			apply(&mut config, &CaptureChange::KeepSound { days }).unwrap();
+			assert_eq!(read(&config, &[]).keep_days, days);
+		}
+		config["audio"]["enabled"] = json!(true);
+		apply(&mut config, &CaptureChange::StopListener).unwrap();
+		assert!(!read(&config, &[]).listener);
+	}
+
+	#[test]
 	fn private_windows_toggle_without_losing_other_titles() {
 		let mut config = defaults();
 		config["screen"]["excluded_title_patterns"] =
@@ -411,7 +466,8 @@ mod tests {
 	#[test]
 	fn an_empty_config_reads_as_the_defaults() {
 		let settings = read(&json!({}), &[]);
-		assert!(settings.rewind && settings.calls && settings.keep_calls && settings.screen);
+		assert_eq!(settings.listening, Listening::Rewind);
+		assert!(settings.calls && settings.keep_calls && settings.screen);
 		assert!(!settings.listener);
 		let mut config = json!(null);
 		apply(&mut config, &CaptureChange::Calls { on: false }).unwrap();

@@ -103,7 +103,7 @@ quant capture set --exclude-app com.apple.Notes --ocr accurate
 quant capture pause --minutes 30   # or `quant capture resume`
 ```
 
-Calls are noticed from which app holds the microphone (Zoom, FaceTime, Teams, Slack, WhatsApp, Meet in a browser and others, on macOS 14.2 or later). By default each call's stretch of the Rewind buffer, both sides mixed, is kept as a clip titled "Call on Zoom" and transcribed on the Mac, so an agent you approve can read the transcript. Any MCP agent with `audio:read` gets `quant_transcripts`, which lists calls (app, start, end and transcript, or why there is none), saved moments and speech in full, oldest first; add `comms:read` so it can name the app of a call it could not hear. Transcripts reach only agents you approved, for the range and purpose they ask with, and what an agent reads goes to the model provider it runs on. Recording laws differ: in many places, such as California and Germany, everyone on the call must agree first, so tell people you are recording. Turn call recording off in the window's **Capture** tab, or with `quant capture set` and the `calls` settings in `quant capture show`. The Capture tab also sets the listener, screenshot hours and the apps that are never captured. Phones do not let whelmo record calls: Android keeps a call's audio from other apps and iOS has no recording API, so take a call on the Mac to keep it ([calls on a phone](docs/phone.md#calls-on-a-phone)).
+Calls are noticed from which app holds the microphone (Zoom, FaceTime, Teams, Slack, WhatsApp, Meet in a browser and others, on macOS 14.2 or later). By default each call's stretch of the Rewind buffer, both sides mixed, is kept as a clip titled "Call on Zoom" and transcribed on the Mac, so an agent you approve can read the transcript. Any MCP agent with `audio:read` gets `quant_transcripts`, which lists calls (app, start, end and transcript, or why there is none), saved moments and speech in full, oldest first; add `comms:read` so it can name the app of a call it could not hear. Transcripts reach only agents you approved, for the range and purpose they ask with, and what an agent reads goes to the model provider it runs on. Recording laws differ: in many places, such as California and Germany, everyone on the call must agree first, so tell people you are recording. Turn call recording off in the window's **Capture** tab, or with `quant capture set` and the `calls` settings in `quant capture show`. The Capture tab also sets how much whelmo listens, screenshot hours and the apps that are never captured. Phones do not let whelmo record calls: Android keeps a call's audio from other apps and iOS has no recording API, so take a call on the Mac to keep it ([calls on a phone](docs/phone.md#calls-on-a-phone)).
 
 Everything captured shows up in the window's **History** tab (or `quant history`), where you can delete one item or a whole stretch of time: `quant forget <id>`, or `quant purge --stream '*' --from -1h --overlapping` for "the last hour, everywhere". See [the desktop app](docs/desktop.md#history).
 
@@ -170,7 +170,16 @@ The daemon keeps a rolling buffer of everything your microphone hears and everyt
 
 The difference from Backtrack is the cost. Backtrack kept a transcription model running and burned most of a core; Rewind does no continuous ML at all. While buffering it only downmixes, resamples to 16 kHz, runs the same cheap energy voice-activity detector the speech path uses, and writes 60-second AAC chunks with Apple's encoder on a utility-priority thread. Measured by feeding synthetic speech through the exact encode-and-chunk path (`cargo run -p quant_capture_macos --release --example rewind_bench`), that is **about 4 CPU-seconds per hour of audio — roughly 0.1% of one core** on an M4 Mac mini, against Backtrack's 70%. Nothing is transcribed until you save a moment; the clip is then transcribed once, on device (whisper.cpp if built with the `whisper` feature, otherwise Apple's speech recognizer).
 
-It keeps recording while the screen is locked or you are idle — that is the point — and stops only when you pause capture. When the `audio` speech source is also on, both share one microphone stream.
+It keeps recording while the screen is locked or you are idle — that is the point — and stops only when you pause capture.
+
+Rewind is one of five [listening modes](docs/desktop.md#listening-modes). The others listen only during calls, always write down what is said and delete the sound, keep both the sound and the words, or never listen. Everything stays on this computer, and speech is recognized here too:
+
+```sh
+quant capture listen                  # the current mode
+quant capture listen words            # write down what is said, delete the sound
+quant capture listen everything --keep-days 90
+quant capture listen rewind           # back to the default
+```
 
 ```sh
 quant rewind save 10m                 # the last ten minutes

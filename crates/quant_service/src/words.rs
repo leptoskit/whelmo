@@ -224,6 +224,7 @@ mod tests {
 			version: "0.1.0".into(),
 			sources,
 			paused,
+			listening: None,
 		}
 	}
 

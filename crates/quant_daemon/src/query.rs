@@ -437,6 +437,7 @@ pub async fn capture_status(
 			.map(SourceState::from)
 			.collect(),
 		paused: state.capture_control.paused(),
+		listening: Some(crate::capture::config(&state)?.listening()),
 	}))
 }
 

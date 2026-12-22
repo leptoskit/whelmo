@@ -571,12 +571,19 @@ architectures whose final packages were tested.
   transcription never show a Speech Recognition prompt. Repeat after a signed
   upgrade and check pause/resume, screen lock, sleep/wake and offline recovery.
 - Verify [call notes](desktop.md#call-notes) with the matching app and daemon.
-  With Listener off and Rewind restricted to calls, check that inputs stay
+  With listening set to **Only during calls**, check that inputs stay
   closed while idle, open on a synthetic call and close after hangup or pause.
   Verify a decision opens its transcript passage, lock removes the view and
   forgetting the call removes the clip. Before rolling back to a daemon that
   ignores `rewind.calls_only`, disable Rewind and verify it stays off after
   rollback. Otherwise the older daemon can resume continuous buffering.
+- Verify the [listening modes](desktop.md#listening-modes) with synthetic
+  speech through the installed daemon. In **Words only**, a spoken minute
+  appears in History within a few minutes and its sound is gone after about two
+  hours. In **Everything**, the row plays back, and deleting it deletes the
+  sound. Revoke Speech Recognition and check that Capture says why nothing is
+  written down. A daemon from before the modes ignores `rewind.keep`: after a
+  rollback it buffers like **Rewind**, and sound already kept stays kept.
 - Screen OCR runs on demand in an internal mode of the signed `quant`
   executable. A fresh Vision worker has up to 15 seconds for Fast or 120
   seconds for Accurate to allow for model compilation. Once warmed up,

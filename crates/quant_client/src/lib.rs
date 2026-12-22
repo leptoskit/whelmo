@@ -58,6 +58,7 @@ use quant_api::HistoryRequest;
 use quant_api::IngestRecords;
 use quant_api::IngestSeries;
 use quant_api::Ingested;
+use quant_api::ListenAudio;
 use quant_api::Me;
 use quant_api::Overview;
 use quant_api::OverviewRequest;
@@ -1110,6 +1111,25 @@ impl OwnerSession {
 	pub async fn save_audio(&self, request: &SaveAudio) -> Result<SavedClip> {
 		self.call(Method::POST, routes::OWNER_AUDIO_SAVE, Some(request))
 			.await
+	}
+
+	/// The sound of a stretch of time, as one `.m4a`, without saving it.
+	/// `NotFound` once the sound of it has been deleted.
+	pub async fn listen_audio(&self, request: &ListenAudio) -> Result<Bytes> {
+		let req = WireRequest {
+			method: Method::POST,
+			path: routes::OWNER_AUDIO_LISTEN.to_owned(),
+			headers: vec![
+				(routes::OWNER_HEADER.to_owned(), self.token.clone()),
+				("content-type".to_owned(), "application/json".to_owned()),
+			],
+			body: Bytes::from(serde_json::to_vec(request)?),
+		};
+		let (status, _, answer) = self.pool.send_typed(&req).await?;
+		if !status.is_success() {
+			return Err(decode::<()>(status, &answer).expect_err("error statuses decode to errors"));
+		}
+		Ok(answer)
 	}
 
 	/// State a claim about yourself.
