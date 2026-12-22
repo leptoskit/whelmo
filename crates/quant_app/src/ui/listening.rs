@@ -109,8 +109,7 @@ fn meaning(mode: Listening, hours: u32) -> String {
 				.to_owned()
 		}
 		Listening::Everything => {
-			"Always listening. Keeps the sound and writes down what is said, so you can read it or \
-			 play it back."
+			"Always listening. Writes down what is said, and keeps the sound to play back."
 				.to_owned()
 		}
 	}

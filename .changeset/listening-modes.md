@@ -8,4 +8,4 @@ Capture now has one choice for listening. **Off** never listens. **Only during c
 
 It all happens on your computer. `quant capture listen` does the same from a terminal, and these modes replace the Listener switch. History shows a conversation as one row that opens in full, and plays it when its sound was kept.
 
-Transcripts on the Mac work again: Apple's speech recognizer was answering on a queue the background service never read, so calls and saved moments never got their words.
+On the Mac, whelmo now receives Apple's speech results on a queue of its own. Before, they went to one the background service never read, so calls and saved moments timed out without a transcript. Run `quant capture authorize-speech` once: it asks for macOS's permission, then transcribes a made-up sentence to show that it works.
