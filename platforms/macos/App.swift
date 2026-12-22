@@ -94,7 +94,9 @@ final class MacApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// this on: a menu holds the thread while it shows, and the queue has to
     /// keep moving for its entries to stay current.
     @objc func showQuantMenu(_ sender: Any?) {
-        guard let menu = sender as? NSMenu else { return }
+        guard let sent = sender as? NSMenu else { return }
+        // The block below runs on the main thread, so the menu never leaves it.
+        nonisolated(unsafe) let menu = sent
         quick.close()
         RunLoop.main.perform {
             MainActor.assumeIsolated {
@@ -259,6 +261,7 @@ enum StatusItem {
 /// bringing the app forward, so the app in use stays in use.
 @MainActor
 final class QuickPanel {
+    fileprivate static let title = "whelmo quick panel"
     private static let size = NSSize(width: 360, height: 616)
     /// From the menu bar to the panel's top edge, and from the screen's side.
     private static let gap: CGFloat = 6
@@ -359,7 +362,7 @@ final class QuickPanel {
             contentRect: frame, styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered, defer: true
         )
-        panel.title = "whelmo quick panel"
+        panel.title = Self.title
         panel.level = .popUpMenu
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle, .transient]
         panel.isOpaque = false
@@ -657,9 +660,12 @@ enum Snapshots {
 
     static func capture(_ name: String, view: NSView? = nil) {
         guard let directory else { return }
-        guard let view = view ?? NSApp.keyWindow?.contentView ?? NSApp.windows.first(where: {
-            $0.isVisible && $0.title == MacApp.windowTitle
-        })?.contentView else {
+        // The panel covers the window while it is down. Neither has the
+        // keyboard on a locked screen, so it is not only looked for there.
+        let shown = [QuickPanel.title, MacApp.windowTitle].lazy.compactMap { title in
+            NSApp.windows.first { $0.isVisible && $0.title == title }
+        }.first
+        guard let view = view ?? NSApp.keyWindow?.contentView ?? shown?.contentView else {
             NSLog("quant snapshot: nothing to draw for %@", name)
             return
         }
