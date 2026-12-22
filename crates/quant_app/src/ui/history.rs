@@ -14,7 +14,6 @@ use leptoskit::native::reactive::For;
 use leptoskit::prelude::Button;
 use leptoskit::prelude::Dimension;
 use leptoskit::prelude::Element;
-use leptoskit::prelude::EventOutcome;
 use leptoskit::prelude::Get;
 use leptoskit::prelude::GetUntracked;
 use leptoskit::prelude::NativeEvent;
@@ -277,7 +276,6 @@ fn go_to(state: &State) -> Element {
 		.child(kit::icon_action(
 			Icon::Forward,
 			"Go to this date".to_owned(),
-			false,
 			"history-date-go".to_owned(),
 			move || open_date(&go, &date.get_untracked()),
 		))

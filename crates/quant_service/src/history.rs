@@ -70,21 +70,20 @@ pub fn range(span: Span, now: Timestamp, tz: &TimeZone) -> Option<(Timestamp, Ti
 /// The day a typed date names, as days back from today: `2019-05-20`,
 /// `20 May 2019`, `May 2019` (its first day) or `2019`.
 pub fn find_day(typed: &str, now: Timestamp, tz: &TimeZone) -> Result<u32, String> {
-	let words = typed.replace(',', " ");
-	let words = words.split_whitespace().collect::<Vec<_>>().join(" ");
-	let year = words.len() == 4 && words.bytes().all(|b| b.is_ascii_digit());
-	let date = if year {
-		Date::strptime("%Y-%m-%d", format!("{words}-01-01")).ok()
-	} else {
-		["%Y-%m-%d", "%d %B %Y", "%d %b %Y", "%B %d %Y", "%b %d %Y"]
-			.into_iter()
-			.find_map(|form| Date::strptime(form, &words).ok())
-			.or_else(|| {
-				["%d %B %Y", "%d %b %Y"]
-					.into_iter()
-					.find_map(|form| Date::strptime(form, format!("1 {words}")).ok())
-			})
+	let typed = typed.replace(',', " ");
+	let words: Vec<&str> = typed.split_whitespace().collect();
+	let year = |word: &str| word.len() == 4 && word.bytes().all(|b| b.is_ascii_digit());
+	// A month or a year alone starts on its first day.
+	let day = match words.as_slice() {
+		[only] if year(only) => format!("{only}-01-01"),
+		[month, of] if year(of) => format!("1 {month} {of}"),
+		_ => words.join(" "),
 	};
+	let date = ["%Y-%m-%d", "%d %B %Y", "%d %b %Y", "%B %d %Y", "%b %d %Y"]
+		.into_iter()
+		.find_map(|form| Date::strptime(form, &day).ok())
+		// Nobody means the year 19.
+		.filter(|date| date.year() >= 1900);
 	let date = date.ok_or("Type a date such as 2019-05-20 or 20 May 2019")?;
 	let back = now
 		.to_zoned(tz.clone())
@@ -712,7 +711,7 @@ mod tests {
 			),
 			imported(
 				"location.trip",
-				&[("mode", "walking".into()), ("distance_m", 2150.0.into())],
+				&[("mode", "walking".into()), ("distance_m", 2160.0.into())],
 			),
 			imported(
 				"location.trip",
@@ -774,7 +773,15 @@ mod tests {
 		assert_eq!(find("Sep 2019"), find("2019-09-01"));
 		assert_eq!(find("2019"), find("2019-01-01"));
 		assert_eq!(find("2026-12-03").unwrap_err(), "That day hasn't come yet");
-		for typed in ["", "soon", "20/05/2019", "2019-13-01", "32 May 2019"] {
+		for typed in [
+			"",
+			"soon",
+			"20 May",
+			"20 May 19",
+			"20/05/2019",
+			"2019-13-01",
+			"32 May 2019",
+		] {
 			assert!(find(typed).unwrap_err().contains("2019-05-20"), "{typed}");
 		}
 	}
