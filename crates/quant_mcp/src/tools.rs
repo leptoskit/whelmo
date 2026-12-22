@@ -525,7 +525,8 @@ impl Tool {
 					"Series",
 					"Numeric streams over time: health.heart_rate, health.hrv, health.steps, \
 					 motion.accelerometer, location.fix, sensor.*. Returns min/max/mean per \
-					 bucket by default; raw=true returns samples if the grant allows.",
+					 bucket by default; raw=true returns samples if the grant allows. For \
+					 amounts, such as health.steps, mean × count is the bucket's total.",
 					schema(
 						&json!({
 							"stream": { "type": "string", "description": "Series stream, such as health.heart_rate." },

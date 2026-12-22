@@ -135,22 +135,19 @@ async fn the_phone_screen_delivers_what_the_store_announces() {
 	store.announces = true;
 	let mut phone = Phone::open(&wasm, &data, &key, store);
 	phone.settle().await;
-	for (round, count) in [(1, 40), (2, 70)] {
-		assert!(phone.waiting.is_some(), "round {round} waits for the store");
-		phone.store.write(Timestamp::now().as_millisecond(), count);
-		// No tick and no reopening: the next regular read is minutes away.
-		tokio::time::timeout(Duration::from_secs(20), async {
-			while in_vault(&daemon).0 < round {
-				phone.pump();
-				tokio::time::sleep(Duration::from_millis(3)).await;
-			}
-		})
-		.await
-		.expect("announced steps reach the vault by themselves");
-		phone.settle().await;
-	}
-	assert_eq!(in_vault(&daemon), (2, 110.0));
+	// No tick and no reopening: the next regular read is minutes away.
+	phone.store.write(Timestamp::now().as_millisecond(), 40);
+	phone.until(|_| in_vault(&daemon) == (1, 40.0)).await;
+	phone.settle().await;
+	// The next delivery rests for a minute, but the reading is already safe.
+	phone.store.write(Timestamp::now().as_millisecond(), 70);
+	phone.until(|phone| phone.store.seen == 1).await;
+	phone.settle().await;
 	phone.close().await;
+
+	let mut worker = worker.restart();
+	worker.open_storage_with(&key, false).await;
+	assert_eq!(delivered(&daemon, &mut worker).await, (2, 110.0));
 }
 
 /// A call waiting for the store to be written to, and the size of the store
@@ -347,6 +344,18 @@ impl Phone {
 
 	async fn close(self) {
 		self.service.close().await.unwrap();
+	}
+
+	/// Run until `done`, which the phone has to reach by itself.
+	async fn until(&mut self, done: impl Fn(&Self) -> bool) {
+		tokio::time::timeout(Duration::from_secs(20), async {
+			while !done(self) {
+				self.pump();
+				tokio::time::sleep(Duration::from_millis(3)).await;
+			}
+		})
+		.await
+		.expect("the phone reads what the store announces");
 	}
 
 	/// Run until the health store has not been asked anything for a while.
