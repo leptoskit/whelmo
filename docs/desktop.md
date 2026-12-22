@@ -32,7 +32,7 @@ While paused, each size offers **Resume** instead of pausing, and with [listenin
 
 macOS draws the widget from the last picture whelmo gave it, so it says when that picture is too old to trust: "whelmo is closed" once you quit, and "Not up to date" after two to three hours without word, as after a crash. It never shows clips, transcripts or a pairing code, because anyone who sees the desktop sees the widget. Pressing a button is the same as choosing that entry in the menu, and needs whelmo running.
 
-Windows and Linux have no widget of this kind that an app can draw natively.
+On Windows and Linux, [pin the panel](#pin-the-panel) instead.
 
 ### On Windows and Linux
 
@@ -41,7 +41,18 @@ whelmo also has a tray icon there, with the same panel and menu. The window can 
 - **Windows.** A click opens the panel above the taskbar, beside the icon. A right click opens the menu.
 - **Linux.** The desktop draws the icon and its menu, and decides where the panel opens. A desktop without a tray, such as GNOME without the [AppIndicator extension](https://extensions.gnome.org/extension/615/appindicator-support/), has no icon to click. There, closing the window quits whelmo as before. `quant --panel` shows the panel from anywhere, so you can give it a keyboard shortcut in the desktop's settings.
 
-The window has ten sections: **Now** (the daemon's version and each capture source), **Capture** (what this Mac records, and what it never does), **History** (everything captured, a day at a time, and deleting any of it), **Calls** (notes and transcripts), **Clips** (play and rename saved moments), **Agents** (approve a pending pairing with the scopes and lookback you choose, deny it, or revoke a grant), **Questions** (what agents asked and answered), **Devices** (set up Touch ID and manage the owner devices that can unlock), **Settings** (light or dark, and opening at login), and **Audit** (the last 50 entries and whether the hash chain verifies).
+#### Pin the panel
+
+**Pin**, at the bottom of the panel, keeps it on the screen while you use other apps. It gets a title bar to move it by, and a click elsewhere or Escape no longer puts it away. **Unpin**, the title bar's close button, or a click on the tray icon lets it go. A pinned panel is back the next time whelmo starts. It lists your latest clips, so anyone who sees the screen can read their titles.
+
+- **Windows.** It stays above other windows, and comes back where you left it.
+- **Linux.** A desktop does not let an app put itself above the others or choose its place. Where the desktop offers it, right click the title bar and choose [**Always on Top**](https://itsfoss.com/always-on-top/).
+
+This stands in for a widget because neither has one whelmo could use. Widgets on Windows 11 come from apps [installed as an MSIX package](https://learn.microsoft.com/en-us/windows/apps/develop/widgets/implement-widget-provider-win32), which whelmo is not, and show on a board that opens over the desktop. Linux desktops share no kind of widget.
+
+### The window
+
+It has ten sections: **Now** (the daemon's version and each capture source), **Capture** (what this Mac records, and what it never does), **History** (everything captured, a day at a time, and deleting any of it), **Calls** (notes and transcripts), **Clips** (play and rename saved moments), **Agents** (approve a pending pairing with the scopes and lookback you choose, deny it, or revoke a grant), **Questions** (what agents asked and answered), **Devices** (set up Touch ID and manage the owner devices that can unlock), **Settings** (light or dark, and opening at login), and **Audit** (the last 50 entries and whether the hash chain verifies).
 
 ### Light and dark
 

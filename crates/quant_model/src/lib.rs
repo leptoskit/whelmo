@@ -116,6 +116,10 @@ mod desktop {
 		/// Whether the panel is dropped down from the menu bar.
 		#[serde(default)]
 		pub panel_open: bool,
+		/// Whether the panel stays on the screen until it is let go or closed.
+		/// Windows and Linux offer this; a Mac has a widget.
+		#[serde(default)]
+		pub panel_pinned: bool,
 		/// When a widget that still shows this has to say it is out of date,
 		/// in Unix seconds. It moves on every hour.
 		#[serde(default)]
@@ -488,8 +492,13 @@ mod desktop {
 		},
 		/// Show the "Open whelmo" window. The panel sends this.
 		OpenWindow,
-		/// Put the panel away.
+		/// Put the panel away, unless it is pinned.
 		ClosePanel,
+		/// Keep the panel on the screen, on Windows and Linux.
+		PinPanel {
+			/// Whether to, or to let it go again.
+			on: bool,
+		},
 		/// Quit whelmo. The daemon keeps recording.
 		Quit,
 		/// Fetch a challenge for this Mac's Touch ID key to sign. Answers a

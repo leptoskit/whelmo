@@ -172,6 +172,10 @@ pub(crate) fn job_for(command: Command) -> Option<Job> {
 			crate::desktop::ask(crate::desktop::Request::ClosePanel);
 			return None;
 		}
+		Command::PinPanel { on } => {
+			crate::desktop::ask(crate::desktop::Request::Pin(on));
+			return None;
+		}
 		Command::Quit => {
 			crate::desktop::ask(crate::desktop::Request::Quit);
 			return None;

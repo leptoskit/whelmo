@@ -121,9 +121,10 @@ mod application {
 		});
 		APP.with(|slot| slot.replace(Rc::downgrade(&app)));
 
-		if asked(PANEL) {
+		if asked(PANEL) || window::is_panel_pinned() {
 			app.toggle_panel();
-		} else if !(asked(window::BACKGROUND) && window::has_item()) {
+		}
+		if !asked(PANEL) && !(asked(window::BACKGROUND) && window::has_item()) {
 			app.open_window();
 		}
 		app.poll();
@@ -196,14 +197,15 @@ mod application {
 			for request in window::poll() {
 				match request {
 					Request::Open => {
-						self.close_panel();
+						self.dismiss_panel();
 						self.open_window();
 					}
 					// The desktop draws the item and its menu, and never says
 					// where the item is.
 					Request::Panel(_) => self.toggle_panel(),
 					Request::Settle | Request::Menu => {}
-					Request::ClosePanel => self.close_panel(),
+					Request::ClosePanel => self.dismiss_panel(),
+					Request::Pin(on) => self.pin_panel(on),
 					Request::Quit => self.running.quit(),
 				}
 			}
@@ -267,7 +269,7 @@ mod application {
 				Err(error) => return self.fail(error),
 			};
 			let view = &guest.window;
-			view.set_decorated(false);
+			view.set_decorated(window::is_panel_pinned());
 			view.set_resizable(false);
 			// A click anywhere else takes the focus, and puts it away.
 			let app = Rc::downgrade(self);
@@ -278,7 +280,7 @@ mod application {
 				} else if had_focus.replace(false)
 					&& let Some(app) = app.upgrade()
 				{
-					app.close_panel();
+					app.dismiss_panel();
 				}
 			});
 			let app = Rc::downgrade(self);
@@ -293,7 +295,7 @@ mod application {
 			keys.connect_key_pressed(move |_, key, _, _| {
 				match app.upgrade() {
 					Some(app) if key == gtk::gdk::Key::Escape => {
-						app.close_panel();
+						app.dismiss_panel();
 						gtk::glib::Propagation::Stop
 					}
 					_ => gtk::glib::Propagation::Proceed,
@@ -303,10 +305,31 @@ mod application {
 			self.panel.replace(Some(guest));
 		}
 
+		/// Keep the panel on the screen, or let it go again. Pinned, it gets
+		/// the desktop's own title bar: that moves and closes it, and its menu
+		/// is where a desktop offers to keep a window above the others, which
+		/// GTK leaves to it.
+		fn pin_panel(&self, on: bool) {
+			window::set_panel_pinned(on);
+			if let Some(guest) = &*self.panel.borrow() {
+				guest.window.set_decorated(on);
+			}
+		}
+
+		/// The person turned to something else, so put the panel away unless
+		/// it is pinned.
+		fn dismiss_panel(&self) {
+			if !window::is_panel_pinned() {
+				self.close_panel();
+			}
+		}
+
+		/// Put the panel away, which also lets go of a pinned one.
 		fn close_panel(&self) {
 			let open = self.panel.borrow().clone();
 			if let Some(guest) = open.filter(|guest| guest.window.is_visible()) {
 				guest.window.set_visible(false);
+				self.pin_panel(false);
 				window::set_panel_open(false);
 				// Nothing else would ever end a preview with no window.
 				if is_preview() && self.window.borrow().is_none() {

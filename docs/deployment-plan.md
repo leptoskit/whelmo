@@ -567,6 +567,9 @@ architectures whose final packages were tested.
   second click, a click elsewhere and Escape each put it away. A right click
   still opens the menu. On Windows and Linux, do the same from the tray, and
   check that closing the window leaves whelmo there and **Quit whelmo** ends it.
+  **Pin** the panel, move it and use another app: it stays, above the others on
+  Windows. Quit and start whelmo again, and it is back; its close button puts it
+  away for good.
 - Use a clean macOS user session with a disposable vault and synthetic inputs.
   Exercise the installed daemon at its stable path through its LaunchAgent.
   Record which executable macOS attributes Microphone, Screen Recording and

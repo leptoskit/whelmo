@@ -32,6 +32,8 @@ use crate::daemon::Shared;
 use crate::desktop::Action;
 use crate::desktop::Desktop;
 use crate::desktop::Request;
+#[cfg(any(target_os = "linux", windows))]
+use crate::pinned::Pinned;
 #[cfg(target_os = "macos")]
 use crate::widget::Publish;
 #[cfg(target_os = "macos")]
@@ -67,6 +69,8 @@ struct Core {
 	/// The widget on the desktop, when the host shows one.
 	#[cfg(target_os = "macos")]
 	widget: Option<Widget>,
+	#[cfg(any(target_os = "linux", windows))]
+	pinned: Pinned,
 	seen: u64,
 	was_fast: bool,
 	panel_open: bool,
@@ -89,9 +93,15 @@ pub fn start(config: Config) -> std::io::Result<Handle> {
 	}
 	let shared = Arc::new(Shared::default());
 	let appearance = crate::appearance::load(&crate::appearance::path(&config.identity));
+	#[cfg(any(target_os = "linux", windows))]
+	let pinned = Pinned::load(&config.identity);
 	shared.update(|s| {
 		s.opens_at_login = crate::autostart::is_registered();
 		s.appearance = appearance;
+		#[cfg(any(target_os = "linux", windows))]
+		{
+			s.panel_pinned = pinned.is_on();
+		}
 	});
 	shared.listen(Arc::new(crate::desktop::poll_soon));
 	let mut desktop = Desktop::install(Arc::clone(&shared));
@@ -106,6 +116,8 @@ pub fn start(config: Config) -> std::io::Result<Handle> {
 			desktop,
 			#[cfg(target_os = "macos")]
 			widget: PUBLISH.get().map(Widget::new),
+			#[cfg(any(target_os = "linux", windows))]
+			pinned,
 			seen: 0,
 			was_fast: false,
 			panel_open: false,
@@ -169,6 +181,39 @@ pub fn set_panel_open(open: bool) {
 	if changed {
 		crate::desktop::poll_soon();
 	}
+}
+
+/// Whether the panel stays on the screen.
+#[cfg(any(target_os = "linux", windows))]
+pub fn is_panel_pinned() -> bool {
+	CORE.with_borrow(|core| core.as_ref().is_some_and(|core| core.pinned.is_on()))
+}
+
+/// The host pinned the panel or let it go. It is kept for the next start.
+#[cfg(any(target_os = "linux", windows))]
+pub fn set_panel_pinned(on: bool) {
+	CORE.with_borrow_mut(|core| {
+		if let Some(core) = core.as_mut().filter(|core| core.pinned.is_on() != on) {
+			core.pinned.set(on);
+			core.handle.shared.update(|s| s.panel_pinned = on);
+		}
+	});
+}
+
+/// Where the person last moved the panel to: its top left corner.
+#[cfg(windows)]
+pub fn panel_place() -> Option<(i32, i32)> {
+	CORE.with_borrow(|core| core.as_ref().and_then(|core| core.pinned.place()))
+}
+
+/// The person moved the panel here.
+#[cfg(windows)]
+pub fn set_panel_place(place: (i32, i32)) {
+	CORE.with_borrow_mut(|core| {
+		if let Some(core) = core.as_mut() {
+			core.pinned.moved(place);
+		}
+	});
 }
 
 /// Do what a button in the widget asks for.

@@ -19,6 +19,8 @@ mod daemon;
 mod desktop;
 mod drive;
 mod history;
+#[cfg(any(target_os = "linux", windows))]
+mod pinned;
 mod playback;
 mod resident;
 mod service;
