@@ -1,9 +1,10 @@
 //! The quick panel: what drops down from the menu bar or the tray.
 //!
 //! It is a second, smaller view of the same service, for the few things worth
-//! doing without opening the window: keep what was just said, pause, and get
-//! back to the latest clips. The host draws its frame and decides where it
-//! hangs; this fills it, at about 360 by 576 points.
+//! doing without opening the window: keep what was just said, pause, choose how
+//! much is kept from now on, and get back to the latest clips. The host draws
+//! its frame and decides where it hangs; this fills it, at about 360 by 616
+//! points.
 
 use leptoskit::native::Role;
 use leptoskit::native::reactive::For;
@@ -17,12 +18,15 @@ use leptoskit::prelude::RwSignal;
 use leptoskit::prelude::ScrollView;
 use leptoskit::prelude::Set;
 use leptoskit::prelude::Text;
+use leptoskit::prelude::Update;
 use leptoskit::prelude::View;
 use leptoskit::prelude::With;
 use leptoskit::prelude::WithUntracked;
 use leptoskit::prelude::component;
+use quant_model::CaptureChange;
 use quant_model::Command;
 use quant_model::Link;
+use quant_model::Listening;
 use quant_model::Moment;
 use quant_model::Notice;
 use quant_model::Settings;
@@ -36,7 +40,9 @@ use super::kit::EYEBROW;
 use super::kit::META;
 use super::kit::MUTED;
 use super::kit::SECONDARY;
+use super::kit::SEGMENTS_FULL;
 use super::link_card;
+use super::listening;
 use super::unlock_form;
 use crate::palette::Hue;
 use crate::palette::tint;
@@ -55,7 +61,7 @@ const SAVES: [(u32, &str, &str, Hue, &str); 6] = [
 ];
 
 /// The clips listed. The rest are in the window.
-const LATEST: usize = 3;
+const LATEST: usize = 2;
 
 /// The frame's colour. macOS puts the panel on its own translucent material,
 /// so there the guest leaves it clear.
@@ -89,28 +95,29 @@ pub struct Quick {
 }
 
 /// A command that waits for the vault, and what to call it.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-struct Wanted {
-	minutes: Option<u32>,
-	resume: bool,
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Wanted {
+	/// Off the record, for so many minutes or until resumed.
+	Pause(Option<u32>),
+	Resume,
+	/// Keep this much of what is heard from now on.
+	Listen(Listening),
 }
 
 impl Wanted {
-	fn title(&self) -> &'static str {
-		if self.resume {
-			"Unlock to resume recording"
-		} else {
-			"Unlock to pause recording"
+	fn title(self) -> &'static str {
+		match self {
+			Self::Pause(_) => "Unlock to pause recording",
+			Self::Resume => "Unlock to resume recording",
+			Self::Listen(_) => "Unlock to change what whelmo keeps",
 		}
 	}
 
-	fn command(&self) -> Command {
-		if self.resume {
-			Command::Resume
-		} else {
-			Command::Pause {
-				minutes: self.minutes,
-			}
+	fn send(self, state: &State) {
+		match self {
+			Self::Pause(minutes) => state.send(Command::Pause { minutes }),
+			Self::Resume => state.send(Command::Resume),
+			Self::Listen(mode) => super::capture::change(state, CaptureChange::Listen { mode }),
 		}
 	}
 }
@@ -149,12 +156,13 @@ pub(super) fn follow(state: &State, next: &Snapshot) {
 		forget(state);
 		quick.saving.set(None);
 		state.problem.set(None);
+		settle(state);
 	}
 	if next.owner.is_some()
 		&& let Some(wanted) = quick.wanted.get_untracked()
 	{
 		forget(state);
-		state.send(wanted.command());
+		wanted.send(state);
 	}
 }
 
@@ -167,6 +175,17 @@ pub(super) fn touched(state: &State) {
 	state.quick.touching.set(false);
 	if !state.snapshot.with_untracked(|s| s.panel_open) {
 		forget(state);
+	}
+}
+
+/// Forget why the last change of mode failed: something newer was asked for,
+/// or the panel went away.
+fn settle(state: &State) {
+	if state
+		.capture
+		.with_untracked(|panel| panel.problem.is_some())
+	{
+		state.capture.update(|panel| panel.problem = None);
 	}
 }
 
@@ -242,9 +261,10 @@ fn header(state: &State) -> Element {
 				kit::toggle("Recording", on, "panel-recording", move |on| {
 					ask(
 						&state,
-						Wanted {
-							minutes: None,
-							resume: on,
+						if on {
+							Wanted::Resume
+						} else {
+							Wanted::Pause(None)
 						},
 					);
 				})
@@ -252,10 +272,12 @@ fn header(state: &State) -> Element {
 		))
 }
 
-/// Pause or resume, by way of the passphrase if the vault is locked.
+/// Do what only the owner may, by way of the passphrase if the vault is
+/// locked.
 fn ask(state: &State, wanted: Wanted) {
+	settle(state);
 	if state.snapshot.with_untracked(|s| s.owner.is_some()) {
-		state.send(wanted.command());
+		wanted.send(state);
 	} else {
 		state.quick.wanted.set(Some(wanted));
 		state.ask_to_unlock();
@@ -281,20 +303,21 @@ fn body(state: &State) -> Element {
 		))
 		.child(For(
 			move || wanted.get().into_iter().collect::<Vec<_>>(),
-			Clone::clone,
-			move |wanted| unlock_card(&unlock, &wanted),
+			|wanted| *wanted,
+			move |wanted| unlock_card(&unlock, wanted),
 		))
 		.child(Show(ready, move || {
 			View()
 				.child(saves(&connected))
 				.child(pauses(&connected))
+				.child(listens(&connected))
 				.child(permissions(&connected))
 				.child(latest(&connected))
 		}))
 }
 
 /// The passphrase, asked for where the person already is.
-fn unlock_card(state: &State, wanted: &Wanted) -> Element {
+fn unlock_card(state: &State, wanted: Wanted) -> Element {
 	let cancel = state.clone();
 	View()
 		.class(tint!(
@@ -355,6 +378,7 @@ fn save_key(
 	.class(hue.soft())
 	.test_id(format!("panel-save-{minutes}"))
 	.on_press(move || {
+		settle(&state);
 		state.quick.saving.set(Some(minutes));
 		state.send(Command::Save { minutes });
 	})
@@ -366,9 +390,12 @@ fn save_key(
 /// line that is always there, so nothing below it moves.
 fn outcome(state: &State) -> Element {
 	let (snapshot, problem, saving) = (state.snapshot, state.problem, state.quick.saving);
+	let capture = state.capture;
 	For(
 		move || {
-			let failed = problem.get();
+			let failed = problem
+				.get()
+				.or_else(|| capture.with(|panel| panel.problem.clone()));
 			let saving = saving.get();
 			vec![snapshot.with(|s| says(s, failed, saving))]
 		},
@@ -440,7 +467,11 @@ fn says(
 	if snapshot.paused {
 		return plain("Paused. Audio from before the pause can still be saved.");
 	}
-	plain("Clips are transcribed on this computer.")
+	plain(match snapshot.listening {
+		Some(Listening::Off) => "Not listening, so there is nothing new to save.",
+		Some(Listening::Calls) => "Only calls are heard, so only calls can be saved.",
+		_ => "Clips are transcribed on this computer.",
+	})
 }
 
 /// Off the record for a while. The switch at the top is for good.
@@ -463,18 +494,86 @@ fn pauses(state: &State) -> Element {
 							.accessibility_label(format!("Pause for {label}"))
 							.test_id(format!("panel-pause-{minutes}"))
 							.on_press(move || {
-								ask(
-									&state,
-									Wanted {
-										minutes: Some(minutes),
-										resume: false,
-									},
-								);
+								ask(&state, Wanted::Pause(Some(minutes)));
 							})
 					},
 				))
 		},
 	)
+}
+
+/// How much of what is heard is kept. The window has the rest: listening only
+/// during calls, or not at all.
+fn listens(state: &State) -> Element {
+	let snapshot = state.snapshot;
+	let state = state.clone();
+	For(
+		move || {
+			snapshot.with(|s| {
+				s.listening
+					.map(|mode| {
+						let line = listening::problem(&s.sources);
+						let failed = line.is_some();
+						(mode, failed, line.unwrap_or_else(|| keeps(mode, s.paused)))
+					})
+					.into_iter()
+					.collect::<Vec<_>>()
+			})
+		},
+		Clone::clone,
+		move |(mode, failed, line)| {
+			let ink = if failed {
+				tint!("text-xs leading-4 text-warn")
+			} else {
+				tint!("text-xs leading-4 text-meta")
+			};
+			View()
+				.class(tint!("gap-2 mt-3 pt-3 border-t border-edge"))
+				.child(
+					View()
+						.class(SEGMENTS_FULL)
+						.role(Role::RadioGroup)
+						.aria_label("Always listening")
+						.children(
+							[
+								(Listening::Rewind, "rewind"),
+								(Listening::Words, "words"),
+								(Listening::Everything, "everything"),
+							]
+							.map(|(choice, test)| {
+								let state = state.clone();
+								kit::option_fill(
+									choice.label(),
+									choice == mode,
+									format!("panel-listen-{test}"),
+									move || {
+										if choice != mode {
+											ask(&state, Wanted::Listen(choice));
+										}
+									},
+								)
+							}),
+						),
+				)
+				.child(Text(line).class(ink).test_id("panel-listening"))
+		},
+	)
+}
+
+/// What a mode means, in a line.
+fn keeps(mode: Listening, paused: bool) -> String {
+	let kept = match mode {
+		Listening::Off => return "Not listening. Choose one to start.".to_owned(),
+		Listening::Calls => return "Listening only during calls.".to_owned(),
+		Listening::Rewind => "Keeps only what you save.",
+		Listening::Words => "Keeps the words, not the sound.",
+		Listening::Everything => "Keeps the words and the sound.",
+	};
+	if paused {
+		kept.to_owned()
+	} else {
+		format!("Always listening. {kept}")
+	}
 }
 
 /// What the system still has to allow, once for each of its panes.
@@ -617,7 +716,6 @@ mod tests {
 	use std::sync::Mutex;
 
 	use leptoskit::native::Appearance;
-	use leptoskit::prelude::Update;
 	use leptoskit_testing::Finder;
 	use leptoskit_testing::Queries;
 	use leptoskit_testing::WidgetTester;
@@ -629,7 +727,7 @@ mod tests {
 	use crate::ui::Root;
 
 	const WIDTH: f32 = 360.0;
-	const HEIGHT: f32 = 576.0;
+	const HEIGHT: f32 = 616.0;
 
 	fn harness(snapshot: Snapshot) -> (WidgetTester, State, Arc<Mutex<Vec<Command>>>) {
 		let sent = Arc::new(Mutex::new(Vec::new()));
@@ -670,6 +768,7 @@ mod tests {
 			headline: "Recording · 2 sources".into(),
 			link: Link::Ready,
 			sources: vec![source("rewind", true, None), source("apps", true, None)],
+			listening: Some(Listening::Rewind),
 			moments: ["m1", "m2", "m3", "m4"].map(moment).to_vec(),
 			..Snapshot::default()
 		}
@@ -843,6 +942,48 @@ mod tests {
 	}
 
 	#[test]
+	fn a_listening_mode_waits_for_the_passphrase_and_says_what_it_keeps() {
+		let (mut tester, state, sent) = harness(Snapshot {
+			listening: Some(Listening::Rewind),
+			..locked()
+		});
+		assert!(tester.get_by_text(&keeps(Listening::Rewind, false)).is_ok());
+		tap(&mut tester, "panel-listen-rewind");
+		assert!(tester.query_by_test_id("panel-unlock").unwrap().is_none());
+		tap(&mut tester, "panel-listen-words");
+		assert!(sent.lock().unwrap().is_empty(), "nothing is sent locked");
+		let open = Snapshot {
+			version: 2,
+			owner: Some(owner()),
+			listening: Some(Listening::Rewind),
+			..locked()
+		};
+		state.apply_snapshot(open.clone());
+		tester.pump();
+		assert_eq!(
+			*sent.lock().unwrap(),
+			[Command::ChangeCapture(CaptureChange::Listen {
+				mode: Listening::Words
+			})]
+		);
+		state.capture.update(|c| c.problem = Some("No room".into()));
+		tester.pump();
+		assert!(tester.get_by_text("No room").is_ok());
+		tap(&mut tester, "panel-save-5");
+		assert!(
+			tester.get_by_text("No room").is_err(),
+			"a save is newer news"
+		);
+		state.apply_snapshot(Snapshot {
+			version: 3,
+			listening: Some(Listening::Words),
+			..open
+		});
+		tester.pump();
+		assert!(tester.get_by_text(&keeps(Listening::Words, false)).is_ok());
+	}
+
+	#[test]
 	fn a_missing_permission_shows_once_and_leads_to_settings() {
 		let screen = Some(Settings::ScreenRecording);
 		let (mut tester, _, sent) = harness(Snapshot {
@@ -868,8 +1009,8 @@ mod tests {
 	#[test]
 	fn the_latest_clips_play_and_the_window_is_a_press_away() {
 		let (mut tester, _, sent) = harness(locked());
-		assert!(tester.query_by_test_id("panel-play-m3").unwrap().is_some());
-		assert!(tester.query_by_test_id("panel-play-m4").unwrap().is_none());
+		assert!(tester.query_by_test_id("panel-play-m2").unwrap().is_some());
+		assert!(tester.query_by_test_id("panel-play-m3").unwrap().is_none());
 		tap(&mut tester, "panel-play-m1");
 		tap(&mut tester, "panel-open");
 		tap(&mut tester, "panel-quit");
@@ -916,10 +1057,10 @@ mod tests {
 					],
 					..locked()
 				});
-				state.quick.wanted.set(Some(Wanted {
-					minutes: None,
-					resume: paused,
-				}));
+				state
+					.quick
+					.wanted
+					.set(Some(Wanted::Listen(Listening::Words)));
 				let view = state.clone();
 				let tester = WidgetTester::new(
 					move || {

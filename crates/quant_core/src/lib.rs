@@ -8,6 +8,7 @@
 
 mod claim;
 mod id;
+mod listening;
 pub mod paths;
 mod record;
 mod series;
@@ -17,6 +18,7 @@ mod time;
 
 pub use claim::*;
 pub use id::*;
+pub use listening::*;
 pub use record::*;
 pub use series::*;
 pub use sink::*;

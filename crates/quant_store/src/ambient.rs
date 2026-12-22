@@ -1,4 +1,6 @@
-//! Durable transcription work, committed alongside incoming phone records.
+//! Durable transcription work, committed alongside the audio it is for: phone
+//! segments as they arrive, and rolling-buffer chunks the owner wants written
+//! down.
 
 use jiff::SignedDuration;
 use jiff::Timestamp;
@@ -9,12 +11,43 @@ use rusqlite::params;
 
 use crate::Result;
 use crate::Store;
+use crate::from_micros;
 use crate::micros;
 use crate::records::COLUMNS;
 use crate::records::record_from_row;
 
+/// The `source` of a transcript of what this computer's microphone heard.
+pub const MICROPHONE: &str = "microphone";
+
+/// The `source` of a transcript of what this computer played: the other side
+/// of a call, a video, a podcast.
+pub const COMPUTER_AUDIO: &str = "computer audio";
+
+/// When somebody was speaking in a segment. A minute with one sentence in it
+/// gets the sentence's times, so minutes of speech add up to speech. Without
+/// the recorder's word for it, the whole segment.
+fn spoken_span(segment: &Record) -> (Timestamp, Option<Timestamp>) {
+	let offset = |key: &str| {
+		segment
+			.data
+			.get(key)
+			.and_then(serde_json::Value::as_i64)
+			.map(SignedDuration::from_millis)
+	};
+	match (offset("speech_from_ms"), offset("speech_to_ms")) {
+		(Some(from), Some(to)) if from < to => {
+			let within = |at: Timestamp| segment.end.map_or(at, |end| at.min(end));
+			(
+				within(segment.start + from),
+				Some(within(segment.start + to)),
+			)
+		}
+		_ => (segment.start, segment.end),
+	}
+}
+
 impl Store {
-	/// The next eligible phone audio segment, including late offline imports.
+	/// The next eligible audio segment, including late offline imports.
 	/// Failures wait with backoff rather than blocking newer segments.
 	pub fn pending_ambient_audio(&self, now: Timestamp) -> Result<Option<Record>> {
 		let conn = self.read_conn();
@@ -31,35 +64,75 @@ impl Store {
 	/// media, mark the source, and remove its job. If the owner purged the
 	/// segment during recognition, nothing is recreated. Repeats are harmless.
 	pub fn finish_ambient_audio(&self, id: RecordId, text: &str, now: Timestamp) -> Result<()> {
-		let mut conn = self.conn();
-		let tx = conn.transaction()?;
 		let text = text.trim();
-		let new_id = RecordId::new();
-		if !text.is_empty() {
-			tx.prepare_cached(
-				"INSERT INTO records
-				 (id, stream, family, device, start_us, end_us, observed_us, text, data)
-				 SELECT ?1, 'audio.transcript', 'audio', r.device, r.start_us, r.end_us, ?2, ?3,
-				 json_object('chunk_id', ?4, 'source_stream', 'audio.ambient', 'source',
-				 coalesce(json_extract(r.data, '$.source'), 'phone'))
-				 FROM records r JOIN transcriptions t ON t.record = r.rowid WHERE r.id = ?5",
-			)?
-			.execute(params![
-				new_id.0.as_bytes().as_slice(),
-				micros(now),
-				text,
-				id.to_string(),
-				id.0.as_bytes().as_slice()
-			])?;
-		}
 		let status = if text.is_empty() {
 			"no speech found"
 		} else {
 			"done"
 		};
+		self.settle_transcription(id, text, status, now)
+	}
+
+	/// Finish a segment without a transcript, saying why there is none.
+	pub fn skip_ambient_audio(&self, id: RecordId, why: &str, now: Timestamp) -> Result<()> {
+		self.settle_transcription(id, "", why, now)
+	}
+
+	fn settle_transcription(
+		&self,
+		id: RecordId,
+		text: &str,
+		status: &str,
+		now: Timestamp,
+	) -> Result<()> {
+		let mut conn = self.conn();
+		let tx = conn.transaction()?;
+		let source = tx
+			.prepare_cached(&format!(
+				"SELECT {COLUMNS} FROM records r JOIN transcriptions t ON t.record = r.rowid
+				 WHERE r.id = ?1"
+			))?
+			.query_row([id.0.as_bytes().as_slice()], record_from_row)
+			.optional()?
+			.transpose()?;
+		let Some(source) = source else {
+			return Ok(());
+		};
+		if !text.is_empty() {
+			let (start, end) = spoken_span(&source);
+			let mut data = serde_json::json!({
+				"chunk_id": id.to_string(),
+				"source_stream": source.stream.as_str(),
+				"source": match source.data.get("source").and_then(|v| v.as_str()) {
+					Some("mic") => MICROPHONE,
+					Some("system") => COMPUTER_AUDIO,
+					Some(other) => other,
+					None => "phone",
+				},
+			});
+			// The sound outlives the words, so whoever reads them can offer
+			// to play it.
+			if source.data.get("keep").and_then(|v| v.as_str()) == Some("everything") {
+				data["sound"] = "kept".into();
+			}
+			tx.prepare_cached(
+				"INSERT INTO records
+				 (id, stream, family, device, start_us, end_us, observed_us, text, data)
+				 VALUES (?1, 'audio.transcript', 'audio', ?2, ?3, ?4, ?5, ?6, ?7)",
+			)?
+			.execute(params![
+				RecordId::new().0.as_bytes().as_slice(),
+				source.device.0.as_bytes().as_slice(),
+				micros(start),
+				end.map(micros),
+				micros(now),
+				text,
+				data.to_string(),
+			])?;
+		}
 		tx.prepare_cached(
 			"UPDATE records SET data = json_set(coalesce(data, '{}'), '$.transcript_status', ?1)
-			 WHERE id = ?2 AND rowid IN (SELECT record FROM transcriptions)",
+			 WHERE id = ?2",
 		)?
 		.execute(params![status, id.0.as_bytes().as_slice()])?;
 		tx.prepare_cached(
@@ -68,6 +141,20 @@ impl Store {
 		.execute([id.0.as_bytes().as_slice()])?;
 		tx.commit()?;
 		Ok(())
+	}
+
+	/// How many segments wait to be written down, and when the oldest began.
+	pub fn transcription_backlog(&self) -> Result<Option<(usize, Timestamp)>> {
+		let conn = self.read_conn();
+		let (waiting, oldest): (i64, Option<i64>) = conn
+			.prepare_cached(
+				"SELECT count(*), min(r.start_us)
+				 FROM transcriptions t JOIN records r ON r.rowid = t.record",
+			)?
+			.query_row([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+		oldest
+			.map(|oldest| Ok((usize::try_from(waiting).unwrap_or(0), from_micros(oldest)?)))
+			.transpose()
 	}
 
 	/// Persist a failure and retry it with exponential backoff, capped at an
@@ -133,7 +220,6 @@ mod tests {
 	use super::*;
 	use crate::RecordQuery;
 	use crate::Selector;
-	use crate::from_micros;
 
 	fn chunk(at: Timestamp) -> Record {
 		Record::new("audio.ambient".parse().unwrap(), DeviceId::new())
@@ -202,6 +288,68 @@ mod tests {
 		assert_eq!(
 			store.pending_ambient_audio(now).unwrap().unwrap().id,
 			late.id
+		);
+	}
+
+	/// A minute of the rolling buffer with somebody speaking from 12 s to
+	/// 20 s in, as the daemon stores it when it wants the words.
+	fn buffered(at: Timestamp, source: &str, keep: &str) -> Record {
+		Record::new("audio.buffer".parse().unwrap(), DeviceId::new())
+			.starting(at)
+			.ending(at + SignedDuration::from_secs(60))
+			.with("source", source)
+			.with("speech_from_ms", 12_000)
+			.with("speech_to_ms", 20_000)
+			.with("keep", keep)
+			.with("transcript_status", "pending")
+			.with_media(MediaRef::of(source.as_bytes(), "audio/mp4"))
+	}
+
+	#[test]
+	fn buffered_sound_is_written_down_only_when_asked() {
+		let store = Store::open_in_memory(&VaultKey::generate()).unwrap();
+		let at: Timestamp = "2026-12-22T12:00:00Z".parse().unwrap();
+		let later = at + SignedDuration::from_mins(5);
+		let mut unasked = buffered(at, "mic", "words");
+		unasked.data.remove("transcript_status");
+		store.insert_records(&[unasked]).unwrap();
+		assert!(store.pending_ambient_audio(later).unwrap().is_none());
+		assert_eq!(store.transcription_backlog().unwrap(), None);
+
+		let mic = buffered(at, "mic", "words");
+		let system = buffered(at, "system", "everything");
+		store
+			.insert_records(&[mic.clone(), system.clone()])
+			.unwrap();
+		assert_eq!(store.transcription_backlog().unwrap(), Some((2, at)));
+		// What the computer played goes first, so an echo of it in the
+		// microphone can be recognised.
+		assert_eq!(
+			store.pending_ambient_audio(later).unwrap().unwrap().id,
+			system.id
+		);
+		store
+			.finish_ambient_audio(system.id, "the launch slips a week", later)
+			.unwrap();
+		assert_eq!(
+			store.pending_ambient_audio(later).unwrap().unwrap().id,
+			mic.id
+		);
+		store
+			.skip_ambient_audio(mic.id, "same as computer audio", later)
+			.unwrap();
+		assert!(store.pending_ambient_audio(later).unwrap().is_none());
+
+		let found = transcripts(&store);
+		assert_eq!(found.len(), 1);
+		assert_eq!(found[0].start, at + SignedDuration::from_secs(12));
+		assert_eq!(found[0].end, Some(at + SignedDuration::from_secs(20)));
+		assert_eq!(found[0].data["source"], COMPUTER_AUDIO);
+		assert_eq!(found[0].data["source_stream"], "audio.buffer");
+		assert_eq!(found[0].data["sound"], "kept");
+		assert_eq!(
+			store.record(mic.id).unwrap().unwrap().data["transcript_status"],
+			"same as computer audio"
 		);
 	}
 

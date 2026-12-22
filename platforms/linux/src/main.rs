@@ -52,7 +52,7 @@ mod application {
 	/// name.
 	const APPLICATION: &str = "dev.leptoskit.quant";
 	const WINDOW_SIZE: (i32, i32) = (900, 860);
-	const PANEL_SIZE: (i32, i32) = (360, 576);
+	const PANEL_SIZE: (i32, i32) = (360, 616);
 	/// Shows the quick panel instead of the window, for a keyboard shortcut in
 	/// the desktop's settings. Some desktops have no tray to click.
 	const PANEL: &str = "--panel";

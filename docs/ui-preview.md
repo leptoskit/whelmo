@@ -29,8 +29,8 @@ Captures are PNGs of the native interface. Use `QUANT_SNAPSHOT_APPEARANCE=dark`
 to capture the dark palette. These settings affect this app process only.
 
 The step `panel` drops the quick panel down, or puts it away, so
-`panel;capture:panel` draws it. In the open preview it is **Quick Panel** in the
-app's menu. On Linux, run `.leptoskit/linux/app/quant --panel`.
+`panel;capture:panel` draws it. The open preview has a waveform icon in the menu
+bar that drops it down, and **Quick Panel** in the app's menu. On Linux, run `.leptoskit/linux/app/quant --panel`.
 
 The preview and desktop targets currently write to the same generated macOS
 bundle path. Rebuild with `scripts/build-macos.sh desktop --release`

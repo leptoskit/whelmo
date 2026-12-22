@@ -54,7 +54,7 @@ mod application {
 	type Mounted = Rc<Cell<Option<NodeId>>>;
 	type Failure = Rc<RefCell<Option<Box<dyn std::error::Error>>>>;
 	const WINDOW_SIZE: (i32, i32) = (900, 860);
-	const PANEL_SIZE: (i32, i32) = (360, 576);
+	const PANEL_SIZE: (i32, i32) = (360, 616);
 	/// How often a development session checks for a rebuilt guest.
 	const DEVELOPMENT_POLL: Duration = Duration::from_millis(100);
 	/// The app's folders under `%LOCALAPPDATA%`.

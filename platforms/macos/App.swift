@@ -29,6 +29,9 @@ final class MacApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         quantDesktopNextIsPanel()
         return self?.makeGuest()
     }
+    /// The preview's own menu-bar item, for its panel to hang from. The app's
+    /// is made by the core, which a preview never starts.
+    private var previewItem: NSStatusItem?
     private var terminating = false
     private static let windowSize = NSSize(width: 860, height: 780)
     /// `window` in crates/quant_app/src/palette.rs.
@@ -51,6 +54,7 @@ final class MacApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         if Self.isPreview {
             openQuant(nil)
+            addPreviewItem()
             Snapshots.startIfAsked(self)
             return
         }
@@ -62,6 +66,16 @@ final class MacApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
             return
         }
         Snapshots.startIfAsked(self)
+    }
+
+    private func addPreviewItem() {
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        item.button?.image = NSImage(
+            systemSymbolName: "waveform", accessibilityDescription: Self.windowTitle
+        )
+        item.button?.target = self
+        item.button?.action = #selector(togglePanel(_:))
+        previewItem = item
     }
 
     /// Drops the panel down from the menu-bar item, or puts it away. The core
@@ -245,7 +259,7 @@ enum StatusItem {
 /// bringing the app forward, so the app in use stays in use.
 @MainActor
 final class QuickPanel {
-    private static let size = NSSize(width: 360, height: 576)
+    private static let size = NSSize(width: 360, height: 616)
     /// From the menu bar to the panel's top edge, and from the screen's side.
     private static let gap: CGFloat = 6
     private static let margin: CGFloat = 8
