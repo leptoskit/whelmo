@@ -3140,13 +3140,16 @@ mod tests {
 	fn every_word_can_be_read_in_light_and_in_dark() {
 		use leptoskit::native::Appearance as Drawn;
 
+		/// Takes a phone to the screen under test.
+		type Open = fn(&State);
+
 		let unpaired = Snapshot {
 			headline: "Not connected to your vault".into(),
 			collecting: true,
 			sources: rows(0),
 			..Snapshot::default()
 		};
-		let states: [(&str, Snapshot, fn(&State)); 7] = [
+		let states: [(&str, Snapshot, Open); 7] = [
 			("welcome", unpaired.clone(), |_| {}),
 			("pairing", unpaired.clone(), |state| state.pairing.set(true)),
 			("sample vault", unpaired, |state| {
@@ -3154,9 +3157,11 @@ mod tests {
 			}),
 			("phone", ready(), |_| {}),
 			("vault", ready(), |state| {
-				state.select_segment(Segment::Vault)
+				state.select_segment(Segment::Vault);
 			}),
-			("ask", ready(), |state| state.select_segment(Segment::Ask)),
+			("ask", ready(), |state| {
+				state.select_segment(Segment::Ask);
+			}),
 			("launch", ready(), |state| state.splash.set(true)),
 		];
 		for choice in [Drawn::Light, Drawn::Dark] {
