@@ -1,0 +1,418 @@
+//! The Mac's widget: what whelmo is doing, saving the last minutes, and
+//! pausing.
+//!
+//! Its buttons carry the ids of the quick actions in `quant_service`'s menu,
+//! so a press means what the menu entry means.
+
+use leptoskit_plugin_home_widgets::layout::Button;
+use leptoskit_plugin_home_widgets::layout::ButtonNode;
+use leptoskit_plugin_home_widgets::layout::Column;
+use leptoskit_plugin_home_widgets::layout::Icon;
+use leptoskit_plugin_home_widgets::layout::Layouts;
+use leptoskit_plugin_home_widgets::layout::Row;
+use leptoskit_plugin_home_widgets::layout::Size;
+use leptoskit_plugin_home_widgets::layout::Spacer;
+use leptoskit_plugin_home_widgets::layout::Stack;
+use leptoskit_plugin_home_widgets::layout::Symbol;
+use leptoskit_plugin_home_widgets::layout::Text;
+use leptoskit_plugin_home_widgets::layout::TextNode;
+use leptoskit_plugin_home_widgets::layout::TextStyle;
+use leptoskit_plugin_home_widgets::layout::Widget;
+use quant_model::Link;
+use quant_model::Notice;
+use quant_model::QUICK_SAVES;
+use quant_model::Snapshot;
+use quant_model::SourceRow;
+
+use super::Status;
+use super::Tone;
+use super::fit;
+use super::paint;
+use super::plain;
+use super::quiet;
+use super::widget;
+
+/// The widget's name in `leptoskit.toml`.
+pub const KIND: &str = "now";
+
+/// The spans the medium widget has room for, in minutes.
+const FEW_SAVES: [u32; 4] = [5, 15, 60, 100];
+/// The longest pauses it has room for: the action, how it reads, and how it
+/// is spoken.
+const PAUSES: [(&str, &str, &str); 3] = [
+	("pause.30", "30 min", "Pause for 30 minutes"),
+	("pause.60", "1 hour", "Pause for 1 hour"),
+	("pause.forever", "Until I resume", "Pause until I resume"),
+];
+/// The sources the large widget has room for.
+const MAX_SOURCES: usize = 4;
+
+/// The widget for a snapshot. `notice` is what came of a button pressed in
+/// it; the snapshot's own may be about something done in the window.
+pub fn picture(snapshot: &Snapshot, notice: Option<&Notice>) -> Widget {
+	widget(KIND, layouts(snapshot, notice), snapshot.fresh_until)
+}
+
+/// What the widget shows once whelmo has quit. The daemon may well be
+/// recording still, so it doesn't say otherwise.
+pub fn closed() -> Widget {
+	let status = Status {
+		tone: Tone::Quiet,
+		line: "whelmo is closed",
+	};
+	let detail = "Click to open it and see what is recording.";
+	widget(KIND, plain(&status, detail), None)
+}
+
+fn layouts(snapshot: &Snapshot, notice: Option<&Notice>) -> Layouts {
+	if snapshot.link != Link::Ready {
+		return unready(snapshot);
+	}
+	let status = Status {
+		tone: tone(snapshot),
+		line: &snapshot.headline,
+	};
+	Layouts::new()
+		.size(Size::Small, small(snapshot, &status, notice))
+		.size(Size::Medium, medium(snapshot, &status, notice))
+		.size(Size::Large, large(snapshot, &status, notice))
+}
+
+fn tone(snapshot: &Snapshot) -> Tone {
+	if !snapshot.paused && snapshot.sources.iter().any(|source| source.running) {
+		Tone::Live
+	} else {
+		Tone::Warn
+	}
+}
+
+/// Nothing can be saved or paused until whelmo reaches the vault and is let
+/// in, which the window explains.
+fn unready(snapshot: &Snapshot) -> Layouts {
+	let line = if snapshot.headline.is_empty() {
+		"Connecting to whelmo…"
+	} else {
+		&snapshot.headline
+	};
+	// Only its first part is shown: the rest may be a pairing code, which has
+	// no place on a desktop.
+	let status = Status {
+		tone: Tone::Quiet,
+		line,
+	};
+	let content = Column()
+		.gap(4)
+		.child(status.row())
+		.child(Spacer())
+		.child(main("open", Icon::Forward, "Open whelmo"));
+	Layouts::new().size(Size::Small, content)
+}
+
+fn small(snapshot: &Snapshot, status: &Status<'_>, notice: Option<&Notice>) -> Stack {
+	let content = Column()
+		.gap(4)
+		.child(status.row())
+		.children(line(status, notice))
+		.child(Spacer());
+	if snapshot.paused {
+		content.child(main("resume", Icon::Play, "Resume"))
+	} else {
+		content.child(main("save.5", Icon::Save, "Save 5 min").spoken("Save the last 5 minutes"))
+	}
+}
+
+fn medium(snapshot: &Snapshot, status: &Status<'_>, notice: Option<&Notice>) -> Stack {
+	let saves = Row().gap(6).children(FEW_SAVES.map(save));
+	let content = Column()
+		.gap(6)
+		.child(top(status))
+		.child(result(notice))
+		.child(saves)
+		.child(Spacer());
+	if snapshot.paused {
+		return content.child(main("resume", Icon::Play, "Resume"));
+	}
+	let pauses = PAUSES.iter().take(2).map(|(id, label, spoken)| {
+		other(id, format!("Pause {label}"))
+			.icon(Icon::Pause)
+			.spoken(*spoken)
+	});
+	content.child(Row().gap(6).children(pauses))
+}
+
+fn large(snapshot: &Snapshot, status: &Status<'_>, notice: Option<&Notice>) -> Stack {
+	let (first, second) = QUICK_SAVES.split_at(QUICK_SAVES.len() / 2);
+	let saves = |minutes: &[u32]| Row().gap(6).children(minutes.iter().copied().map(save));
+	let content = Column()
+		.gap(8)
+		.child(top(status))
+		.child(result(notice))
+		.child(saves(first))
+		.child(saves(second));
+	let content = if snapshot.paused {
+		content.child(main("resume", Icon::Play, "Resume"))
+	} else {
+		let pauses = PAUSES
+			.iter()
+			.map(|(id, label, spoken)| other(id, *label).spoken(*spoken));
+		content
+			.child(quiet("Pause for"))
+			.child(Row().gap(6).children(pauses))
+	};
+	let sources = &snapshot.sources;
+	let more = sources.len().saturating_sub(MAX_SOURCES);
+	content
+		.child(Spacer())
+		.children(sources.iter().take(MAX_SOURCES).map(source))
+		.children((more > 0).then(|| quiet(format!("and {more} more"))))
+}
+
+/// The status, with its detail at the far end.
+fn top(status: &Status<'_>) -> Stack {
+	status
+		.row()
+		.children(status.detail().map(|detail| quiet(fit(detail))))
+}
+
+/// Under the status in the small widget: what came of the last press, or
+/// the status's own detail.
+fn line(status: &Status<'_>, notice: Option<&Notice>) -> Option<TextNode> {
+	notice
+		.map(|notice| told(notice).lines(3))
+		.or_else(|| status.detail().map(|detail| quiet(fit(detail)).lines(2)))
+}
+
+/// Above the save buttons: what came of the last press, or what they do.
+fn result(notice: Option<&Notice>) -> TextNode {
+	notice.map_or_else(|| quiet("Save the last"), told)
+}
+
+fn told(notice: &Notice) -> TextNode {
+	quiet(fit(&notice.text)).paint(if notice.error {
+		paint::BAD
+	} else {
+		paint::GOOD
+	})
+}
+
+/// One source, and whether it is running.
+fn source(source: &SourceRow) -> Stack {
+	let (ink, state) = if source.running {
+		(paint::GOOD, "On")
+	} else if source.settings.is_some() {
+		(paint::WARN, "Needs permission")
+	} else {
+		(paint::META, "Off")
+	};
+	Row()
+		.gap(6)
+		.child(Symbol(Icon::Dot).style(TextStyle::Caption).paint(ink))
+		.child(
+			Text(named(&source.name))
+				.style(TextStyle::Caption)
+				.paint(paint::INK)
+				.fill(),
+		)
+		.child(quiet(state))
+}
+
+/// The one button that matters most, across the widget's width.
+fn main(id: &str, icon: Icon, label: &str) -> ButtonNode {
+	Button(id, label)
+		.icon(icon)
+		.paint(paint::ON_ACCENT, paint::ACCENT)
+		.fill()
+}
+
+fn other(id: &str, label: impl Into<String>) -> ButtonNode {
+	Button(id, label).paint(paint::INK, paint::QUIET).fill()
+}
+
+fn save(minutes: u32) -> ButtonNode {
+	let (label, spoken) = match minutes {
+		60 => ("1 hour".to_owned(), "hour".to_owned()),
+		m if m > 60 && m.is_multiple_of(60) => {
+			let hours = format!("{} hours", m / 60);
+			(hours.clone(), hours)
+		}
+		_ => (format!("{minutes} min"), format!("{minutes} minutes")),
+	};
+	other(&format!("save.{minutes}"), label).spoken(format!("Save the last {spoken}"))
+}
+
+/// A source's name, as the window puts it.
+fn named(name: &str) -> &'static str {
+	match name {
+		"rewind" => "Rewind",
+		"calls" => "Calls",
+		"audio" => "Listener",
+		"screen" => "Screen",
+		"apps" => "Apps",
+		"input" => "Typing",
+		_ => "Other",
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use quant_model::Settings;
+
+	use super::*;
+
+	const UNTIL: u64 = 1_800_000_000;
+
+	fn recording() -> Snapshot {
+		let source = |name: &str, running, settings| {
+			SourceRow {
+				name: name.into(),
+				running,
+				detail: None,
+				settings,
+			}
+		};
+		Snapshot {
+			headline: "Recording · 4 sources".into(),
+			link: Link::Ready,
+			sources: vec![
+				source("rewind", true, None),
+				source("calls", true, None),
+				source("screen", false, Some(Settings::ScreenRecording)),
+				source("apps", true, None),
+				source("input", true, None),
+				source("audio", false, None),
+			],
+			fresh_until: Some(UNTIL),
+			..Snapshot::default()
+		}
+	}
+
+	fn at(size: Size, widget: &Widget) -> String {
+		widget.encode().unwrap();
+		widget.now().get(size).unwrap().to_string()
+	}
+
+	fn drawn(size: Size, snapshot: &Snapshot) -> String {
+		at(size, &picture(snapshot, None))
+	}
+
+	fn lines(expected: &[&str]) -> String {
+		expected.join("\n") + "\n"
+	}
+
+	#[test]
+	fn a_small_widget_saves_the_last_five_minutes() {
+		assert_eq!(
+			drawn(Size::Small, &recording()),
+			lines(&[
+				"column",
+				"  row",
+				"    symbol Dot",
+				"    text \"Recording\"",
+				"  text \"4 sources\"",
+				"  spacer",
+				"  button save.5 \"Save 5 min\"",
+			])
+		);
+	}
+
+	#[test]
+	fn a_medium_widget_saves_and_pauses() {
+		assert_eq!(
+			drawn(Size::Medium, &recording()),
+			lines(&[
+				"column",
+				"  row",
+				"    symbol Dot",
+				"    text \"Recording\"",
+				"    text \"4 sources\"",
+				"  text \"Save the last\"",
+				"  row",
+				"    button save.5 \"5 min\"",
+				"    button save.15 \"15 min\"",
+				"    button save.60 \"1 hour\"",
+				"    button save.100 \"100 min\"",
+				"  spacer",
+				"  row",
+				"    button pause.30 \"Pause 30 min\"",
+				"    button pause.60 \"Pause 1 hour\"",
+			])
+		);
+	}
+
+	#[test]
+	fn a_large_widget_offers_every_span_and_lists_the_sources() {
+		let large = drawn(Size::Large, &recording());
+		for minutes in QUICK_SAVES {
+			assert!(
+				large.contains(&format!("button save.{minutes} ")),
+				"{large}"
+			);
+		}
+		assert!(large.contains("button save.180 \"3 hours\""));
+		assert!(large.contains("button pause.forever \"Until I resume\""));
+		assert!(large.contains("text \"Screen\"\n    text \"Needs permission\""));
+		assert!(large.ends_with("text \"and 2 more\"\n"), "{large}");
+	}
+
+	#[test]
+	fn a_paused_widget_resumes_and_can_still_save() {
+		let paused = Snapshot {
+			headline: "Paused until 15:30".into(),
+			paused: true,
+			..recording()
+		};
+		for size in [Size::Small, Size::Medium, Size::Large] {
+			let drawn = drawn(size, &paused);
+			assert!(drawn.contains("text \"Paused until 15:30\""));
+			assert!(drawn.contains("button resume \"Resume\""));
+			assert!(!drawn.contains("button pause."));
+			assert_eq!(drawn.contains("button save."), size != Size::Small);
+		}
+	}
+
+	#[test]
+	fn what_came_of_a_press_shows_in_every_size() {
+		let notice = Notice {
+			text: format!("Could not save:\n{}", "the disk is full ".repeat(30)),
+			error: true,
+		};
+		let widget = picture(&recording(), Some(&notice));
+		for size in [Size::Small, Size::Medium, Size::Large] {
+			let drawn = at(size, &widget);
+			assert!(drawn.contains("text \"Could not save: the disk is full"));
+			assert!(drawn.contains('…'));
+		}
+	}
+
+	#[test]
+	fn only_the_window_opens_before_whelmo_is_let_in() {
+		let pending = Snapshot {
+			headline: "Waiting for approval · K7QD-M2XA".into(),
+			link: Link::Pending {
+				code: "K7QD-M2XA".into(),
+			},
+			..Snapshot::default()
+		};
+		for snapshot in [pending, Snapshot::default()] {
+			for size in [Size::Small, Size::Large] {
+				let drawn = drawn(size, &snapshot);
+				assert!(drawn.contains("button open \"Open whelmo\""));
+				assert_eq!(drawn.matches("button").count(), 1);
+				assert!(!drawn.contains("K7QD"));
+			}
+		}
+	}
+
+	#[test]
+	fn an_old_picture_says_so_and_drops_its_buttons() {
+		let widget = picture(&recording(), None);
+		let [(at, old)] = widget.changes() else {
+			panic!("one change");
+		};
+		assert_eq!(*at, UNTIL);
+		let old = old.get(Size::Large).unwrap().to_string();
+		assert!(old.contains("text \"Not up to date\""));
+		assert!(!old.contains("button"));
+		assert!(closed().changes().is_empty());
+	}
+}

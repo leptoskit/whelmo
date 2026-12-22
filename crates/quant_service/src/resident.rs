@@ -32,6 +32,10 @@ use crate::daemon::Shared;
 use crate::desktop::Action;
 use crate::desktop::Desktop;
 use crate::desktop::Request;
+#[cfg(target_os = "macos")]
+use crate::widget::Publish;
+#[cfg(target_os = "macos")]
+use crate::widget::Widget;
 
 /// What the window's service needs from the core.
 #[derive(Clone)]
@@ -60,6 +64,9 @@ struct Core {
 	handle: Handle,
 	worker: Option<JoinHandle<()>>,
 	desktop: Desktop,
+	/// The widget on the desktop, when the host shows one.
+	#[cfg(target_os = "macos")]
+	widget: Option<Widget>,
 	seen: u64,
 	was_fast: bool,
 	panel_open: bool,
@@ -70,6 +77,9 @@ thread_local! {
 	/// Which view the next guest draws. The host says so just before it
 	/// starts one, because a guest cannot be told anything as it launches.
 	static NEXT: Cell<Surface> = const { Cell::new(Surface::Window) };
+	/// How the host shows the widget, if this build carries one.
+	#[cfg(target_os = "macos")]
+	static PUBLISH: Cell<Option<Publish>> = const { Cell::new(None) };
 }
 
 /// Start the core on the UI thread, or return the running one.
@@ -94,6 +104,8 @@ pub fn start(config: Config) -> std::io::Result<Handle> {
 			handle: handle.clone(),
 			worker: Some(worker),
 			desktop,
+			#[cfg(target_os = "macos")]
+			widget: PUBLISH.get().map(Widget::new),
 			seen: 0,
 			was_fast: false,
 			panel_open: false,
@@ -159,6 +171,22 @@ pub fn set_panel_open(open: bool) {
 	}
 }
 
+/// Do what a button in the widget asks for.
+#[cfg(target_os = "macos")]
+fn press(button: &str, age_seconds: u32) {
+	CORE.with_borrow_mut(|core| {
+		if let Some(core) = core.as_mut()
+			&& let Some(action) = core
+				.widget
+				.as_mut()
+				.and_then(|widget| widget.press(button, age_seconds))
+		{
+			core.act(action);
+		}
+	});
+	crate::desktop::poll_soon();
+}
+
 /// Bring the menu bar up to date and act on what was chosen. Runs on the
 /// UI thread whenever the worker, the item, or its menu wakes it.
 ///
@@ -185,6 +213,10 @@ pub fn stop() {
 	let core = CORE.with_borrow_mut(Option::take);
 	if let Some(mut core) = core {
 		core.desktop.close();
+		#[cfg(target_os = "macos")]
+		if let Some(widget) = &mut core.widget {
+			widget.close();
+		}
 		let Core { handle, worker, .. } = core;
 		drop(handle);
 		if let Some(worker) = worker {
@@ -203,6 +235,10 @@ impl Core {
 		if let Some(snapshot) = shared.snapshot_since(self.seen) {
 			self.seen = snapshot.version;
 			self.desktop.show(&snapshot);
+			#[cfg(target_os = "macos")]
+			if let Some(widget) = &mut self.widget {
+				widget.show(&snapshot);
+			}
 		}
 		if shared.take_open_window() {
 			// Work from the menu needs the passphrase. The panel asks for it
@@ -308,4 +344,30 @@ pub extern "C" fn quant_desktop_next_is_panel() {
 #[unsafe(no_mangle)]
 pub extern "C" fn quant_desktop_panel(open: bool) {
 	set_panel_open(open);
+}
+
+/// Say how to show the widget. The host calls this before
+/// [`quant_desktop_start`] when the app carries one.
+#[cfg(target_os = "macos")]
+#[allow(unsafe_code, reason = "the Swift host calls this C entry point")]
+#[unsafe(no_mangle)]
+pub extern "C" fn quant_desktop_widget(publish: Publish) {
+	PUBLISH.set(Some(publish));
+}
+
+/// Someone pressed `button` in the widget, `age_seconds` ago.
+///
+/// # Safety
+///
+/// `button` must be a NUL-terminated string valid for the call.
+#[cfg(target_os = "macos")]
+#[allow(unsafe_code, reason = "the Swift host calls this C entry point")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn quant_desktop_widget_press(
+	button: *const std::ffi::c_char,
+	age_seconds: u32,
+) {
+	// SAFETY: the caller passes a NUL-terminated string valid for the call.
+	let button = unsafe { std::ffi::CStr::from_ptr(button) };
+	press(&button.to_string_lossy(), age_seconds);
 }

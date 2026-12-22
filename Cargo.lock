@@ -5620,6 +5620,7 @@ dependencies = [
  "leptoskit_plugin_battery",
  "leptoskit_plugin_ble",
  "leptoskit_plugin_health",
+ "leptoskit_plugin_home_widgets",
  "leptoskit_plugin_location",
  "leptoskit_plugin_notifications",
  "leptoskit_plugin_pedometer",
@@ -5656,6 +5657,7 @@ dependencies = [
  "leptoskit_plugin_ble",
  "leptoskit_plugin_device_keys",
  "leptoskit_plugin_health",
+ "leptoskit_plugin_home_widgets",
  "leptoskit_plugin_location",
  "leptoskit_plugin_notifications",
  "leptoskit_plugin_pedometer",
@@ -5666,6 +5668,7 @@ dependencies = [
  "leptoskit_testing",
  "leptoskit_watch",
  "quant_model",
+ "quant_widgets",
  "serde_json",
  "wasm-bindgen",
  "wasm-bindgen-futures",
@@ -5931,6 +5934,7 @@ dependencies = [
  "leptoskit_plugin_battery",
  "leptoskit_plugin_ble",
  "leptoskit_plugin_health",
+ "leptoskit_plugin_home_widgets",
  "leptoskit_plugin_location",
  "leptoskit_plugin_pedometer",
  "leptoskit_plugin_secure_store",
@@ -5973,6 +5977,7 @@ version = "1.0.0"
 dependencies = [
  "leptoskit_bridge_ffi",
  "leptoskit_plugin_device_keys",
+ "leptoskit_plugin_home_widgets",
  "quant_service",
 ]
 
@@ -6079,6 +6084,7 @@ dependencies = [
  "leptoskit_bridge_ffi",
  "leptoskit_native",
  "leptoskit_plugin_autostart",
+ "leptoskit_plugin_home_widgets",
  "leptoskit_plugin_menu",
  "leptoskit_plugin_tray",
  "leptoskit_wasm",
@@ -6092,6 +6098,7 @@ dependencies = [
  "quant_core",
  "quant_model",
  "quant_relay",
+ "quant_widgets",
  "reqwest",
  "rqrr",
  "serde",
@@ -6198,6 +6205,14 @@ dependencies = [
  "wasm-encoder",
  "wasmparser 0.263.0",
  "zeroize",
+]
+
+[[package]]
+name = "quant_widgets"
+version = "1.0.0"
+dependencies = [
+ "leptoskit_plugin_home_widgets",
+ "quant_model",
 ]
 
 [[package]]

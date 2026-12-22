@@ -64,7 +64,7 @@ jobs:
         run: cargo test --locked
       - name: Test watch and phone app crates
         run: |
-          cargo test --locked -p quant_app -p quant_model -p quant_phone
+          cargo test --locked -p quant_app -p quant_model -p quant_phone -p quant_widgets
           cargo test --locked -p quant_app -p quant_model -p quant_phone --features quant_phone/watch
       - name: Check phone and wearable Wasm guest targets
         if: matrix.os == 'ubuntu-latest'

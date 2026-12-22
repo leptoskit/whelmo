@@ -180,6 +180,9 @@ reject_multiline "prepared bundle build" "$prepared_build"
 	fail "prepared app already contains quant"
 [ -f "$repo/platforms/macos/App.entitlements" ] || fail "platforms/macos/App.entitlements is missing"
 [ -f "$repo/platforms/macos/Daemon.entitlements" ] || fail "platforms/macos/Daemon.entitlements is missing"
+[ -f "$repo/platforms/macos/Widgets.entitlements" ] || fail "platforms/macos/Widgets.entitlements is missing"
+[ -d "$source_app/Contents/PlugIns/Widgets.appex" ] && [ ! -L "$source_app/Contents/PlugIns/Widgets.appex" ] ||
+	fail "prepared app is missing its widgets"
 [ -f "$repo/scripts/package-macos.sh" ] || fail "scripts/package-macos.sh is missing"
 [ -f "$script_dir/verify.sh" ] || fail "scripts/store/macos/verify.sh is missing"
 
@@ -381,12 +384,17 @@ if ! codesign --force --sign "$identity_hash" --options runtime --timestamp \
 	fail "failed to sign the quant daemon CLI with Developer ID Application and hardened runtime"
 fi
 if ! codesign --force --sign "$identity_hash" --options runtime --timestamp \
+	--entitlements "$repo/platforms/macos/Widgets.entitlements" \
+	"$app/Contents/PlugIns/Widgets.appex" >"$stage/codesign-widgets.log" 2>&1; then
+	fail "failed to sign the widgets with Developer ID Application and hardened runtime"
+fi
+if ! codesign --force --sign "$identity_hash" --options runtime --timestamp \
 	--entitlements "$stage/App.entitlements" "$app" >"$stage/codesign-app.log" 2>&1; then
 	fail "failed to sign Quant.app with Developer ID Application and hardened runtime"
 fi
 
 # package-macos.sh release verifies the menu-bar bundle, embedded CLI metadata,
-# both Developer ID signatures, hardened runtime, secure timestamps, reviewed
+# all three Developer ID signatures, hardened runtime, secure timestamps, reviewed
 # entitlements and profile identifiers, and a disposable expansion of the ZIP.
 notary_zip="$stage/Quant-notary.zip"
 if ! bash "$repo/scripts/package-macos.sh" release "$team_id" "$app" "$notary_zip" \

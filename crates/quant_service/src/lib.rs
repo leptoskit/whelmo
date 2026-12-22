@@ -23,6 +23,8 @@ mod playback;
 mod resident;
 mod service;
 mod settings;
+#[cfg(any(target_os = "macos", test))]
+mod widget;
 #[cfg(any(target_os = "linux", windows))]
 pub mod window;
 mod words;

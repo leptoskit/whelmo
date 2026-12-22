@@ -137,8 +137,17 @@ mode = "menu-bar"
 package_id = "dev.leptoskit.quant"
 viewport_width = 860.0
 viewport_height = 780.0
-plugins = ["quant", "device-keys"]
+plugins = ["quant", "device-keys", "home-widgets"]
 missing-plugins = "error"
+
+# The widget for the desktop and Notification Center. `kind` is `KIND` in
+# crates/quant_widgets/src/desktop.rs; renaming it removes the ones people
+# have placed. Mac App Store builds leave it out with `--without-widgets`.
+[[targets.desktop.native.widgets]]
+kind = "now"
+name = "whelmo"
+description = "See what is recording, save the last minutes, and pause."
+sizes = ["small", "medium", "large"]
 
 [targets.landing]
 platform = "web"
@@ -296,7 +305,16 @@ plugins = [
 	"background",
 	"secure-store",
 	"notifications",
+	"home-widgets",
 ]
+
+# The home screen widget. `kind` is `KIND` in crates/quant_widgets/src/phone.rs;
+# renaming it removes the ones people have placed.
+[[targets.android.native.widgets]]
+kind = "collector"
+name = "whelmo"
+description = "See whether this phone is collecting and when it last sent."
+sizes = ["small", "medium"]
 
 # The same phone collector on an iPhone. The host is platforms/ios. Location
 # updates with the "Always" grant keep the app running; `background` adds
@@ -324,7 +342,20 @@ plugins = [
 	"thermal",
 	"background",
 	"secure-store",
+	"home-widgets",
 ]
+
+# The storage the app shares with its widget. Store builds leave the widget
+# out until the App Group exists in the developer account; see
+# docs/deployment-plan.md, section 9.
+[targets.ios.native.ios]
+app-group = "group.dev.leptoskit.quant"
+
+[[targets.ios.native.widgets]]
+kind = "collector"
+name = "whelmo"
+description = "See whether this iPhone is collecting and when it last sent."
+sizes = ["small", "medium"]
 
 # Wear OS smartwatch collector (Pixel Watch, Samsung Galaxy Watch / One UI
 # Watch, TicWatch, and all Wear OS 3+ devices). Runs standalone with direct

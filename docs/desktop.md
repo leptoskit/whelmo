@@ -19,6 +19,20 @@ A second click, a click anywhere else, Escape, or going to another app or Space 
 
 A right click opens a plain menu instead, with the same saves, **Pause for 30 minutes**, **1 hour** or **until resumed**, **Resume**, **Open whelmo…** and **Quit whelmo**.
 
+### The widget
+
+On macOS 14 or later, whelmo has a widget for the desktop and Notification Center, in three sizes. Open whelmo once, then right click the desktop, choose **Edit Widgets…** and look for whelmo. [Apple's guide to widgets on a Mac](https://support.apple.com/guide/mac-help/add-and-customize-widgets-mchl52be5da5/mac) has the details.
+
+- **Small** says what whelmo is doing and saves the last 5 minutes.
+- **Medium** saves the last 5, 15, 60 or 100 minutes and pauses for 30 minutes or an hour.
+- **Large** saves every span the panel does, pauses until you resume, and lists the sources and which of them need a permission.
+
+While paused, each size offers **Resume** instead. What came of a press, such as "Saved the last 5 minutes", shows in the widget for two minutes. A locked vault asks for its passphrase in the window when you pause or resume.
+
+macOS draws the widget from the last picture whelmo gave it, so it says when that picture is too old to trust: "whelmo is closed" once you quit, and "Not up to date" after two to three hours without word, as after a crash. It never shows clips, transcripts or a pairing code, because anyone who sees the desktop sees the widget. Pressing a button is the same as choosing that entry in the menu, and needs whelmo running.
+
+Windows and Linux have no widget of this kind that an app can draw natively.
+
 ### On Windows and Linux
 
 whelmo also has a tray icon there, with the same panel and menu. The window can be closed and whelmo stays in the tray; opening it again brings back the same copy. "Open whelmo at login" starts it in the tray, with no window.
@@ -110,6 +124,7 @@ The same is available from a terminal: `quant history --from -2h` lists items wi
 | ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `quant_service`        | Native Rust: the worker thread with the signed `quant_client` and the owner session, the menu-bar item (`leptoskit_plugin_tray`), and the service both views talk to. |
 | `quant_app`            | The window and the panel, a leptoskit Wasm guest written with builder calls. It only talks to `quant_service`.                                              |
+| `quant_widgets`        | What the widgets show, on the Mac and on a phone, in `leptoskit_plugin_home_widgets`' layouts. The build generates the WidgetKit extension that draws them.  |
 | `quant_model`          | What the window and the service say to each other.                                                                                                          |
 | `platforms/macos/`     | The shared AppKit host and the build hook that generates each target's Info.plist before signing.                                                          |
 | `assets/tray/icon.png` | The menu-bar icon: the whelmo mark as a black-on-transparent template image, 36 × 36 pixels (18 points at 2×), drawn from `assets/brand/mono.svg`.         |

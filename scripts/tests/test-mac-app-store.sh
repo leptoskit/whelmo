@@ -147,7 +147,7 @@ shift 2
 work=$RUNNER_TEMP/whelmo-mas
 case "$1 $2" in
 'native build')
-	[[ $* == 'native build macos --release --unsigned --build-number 2' ]]
+	[[ $* == 'native build macos --release --unsigned --without-widgets --build-number 2' ]]
 	plist=platforms/macos/Info.plist
 	[[ $(plutil -extract CFBundleSupportedPlatforms.0 raw -o - "$plist") == MacOSX &&
 		$(plutil -extract LSApplicationCategoryType raw -o - "$plist") == public.app-category.utilities &&

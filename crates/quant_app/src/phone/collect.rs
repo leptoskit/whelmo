@@ -48,6 +48,10 @@ use leptoskit_plugin_ble::gatt;
 use leptoskit_plugin_ble::guest::Ble;
 use leptoskit_plugin_health as health;
 use leptoskit_plugin_health::guest::Health;
+#[cfg(feature = "widgets")]
+use leptoskit_plugin_home_widgets::guest::HomeWidgets;
+#[cfg(feature = "widgets")]
+use leptoskit_plugin_home_widgets::layout::Widget;
 use leptoskit_plugin_location as location;
 use leptoskit_plugin_location::guest::Location;
 use leptoskit_plugin_notifications as notifications;
@@ -85,6 +89,8 @@ use quant_model::phone::MAX_EVENT_PAGES;
 use quant_model::phone::MAX_STATS_STREAMS;
 use quant_model::phone::Reading;
 use quant_model::phone::ReplyData;
+#[cfg(feature = "widgets")]
+use quant_model::phone::Snapshot;
 #[cfg(companion_ui)]
 use quant_model::phone::StatsAccess;
 #[cfg(companion_ui)]
@@ -517,10 +523,14 @@ async fn watch_links(state: State) {
 async fn follow(state: State) {
 	let mut seen = 0;
 	let mut last = None;
+	#[cfg(feature = "widgets")]
+	let mut drawn = None;
 	loop {
 		match bridge::watch(seen).await {
 			Ok(snapshot) => {
 				seen = snapshot.version;
+				#[cfg(feature = "widgets")]
+				draw_widget(&snapshot, &mut drawn).await;
 				let now = (snapshot.collecting, snapshot.storage == Storage::Open);
 				state.apply_snapshot(snapshot);
 				#[cfg(feature = "watchos")]
@@ -538,6 +548,22 @@ async fn follow(state: State) {
 			}
 		}
 	}
+}
+
+/// Bring the home screen's widget up to date. Most readings change nothing it
+/// shows.
+#[cfg(feature = "widgets")]
+async fn draw_widget(snapshot: &Snapshot, drawn: &mut Option<Widget>) {
+	let picture = quant_widgets::phone::picture(snapshot);
+	if drawn.as_ref() == Some(&picture) {
+		return;
+	}
+	// A build without widgets answers `Unavailable`, and the app works the
+	// same without one.
+	if let Ok(widgets) = HomeWidgets::new() {
+		let _ = widgets.publish(&picture).await;
+	}
+	*drawn = Some(picture);
 }
 
 async fn run(state: State) {

@@ -51,9 +51,11 @@ phone = [
 	"dep:leptoskit_plugin_thermal",
 	"dep:leptoskit_plugin_watch_sync",
 ]
-android = ["phone", "companion"]
-ios = ["phone", "companion"]
+android = ["phone", "companion", "widgets"]
+ios = ["phone", "companion", "widgets"]
 harmonyos = ["phone", "companion"]
+# The widget for the home screen of an Android phone or an iPhone.
+widgets = ["dep:leptoskit_plugin_home_widgets", "dep:quant_widgets"]
 # Watches skip the companion screens; only they read wrist sensors and
 # ferry readings to the phone.
 watch = ["phone", "dep:leptoskit_plugin_wearable", "dep:base64"]
@@ -90,6 +92,7 @@ leptoskit_plugin_battery = { workspace = true, features = ["guest"], optional = 
 leptoskit_plugin_ble = { workspace = true, features = ["guest"], optional = true }
 leptoskit_plugin_device_keys = { workspace = true, features = ["guest"], optional = true }
 leptoskit_plugin_health = { workspace = true, features = ["guest"], optional = true }
+leptoskit_plugin_home_widgets = { workspace = true, features = ["guest"], optional = true }
 leptoskit_plugin_location = { workspace = true, features = ["guest"], optional = true }
 leptoskit_plugin_notifications = { workspace = true, features = ["guest"], optional = true }
 leptoskit_plugin_pedometer = { workspace = true, features = ["guest"], optional = true }
@@ -98,6 +101,7 @@ leptoskit_plugin_thermal = { workspace = true, features = ["guest"], optional = 
 leptoskit_plugin_watch_sync = { workspace = true, features = ["guest"], optional = true }
 leptoskit_plugin_wearable = { workspace = true, features = ["guest"], optional = true }
 quant_model = { workspace = true, default-features = false, optional = true }
+quant_widgets = { workspace = true, features = ["phone"], optional = true }
 serde_json = { workspace = true, optional = true }
 # Match the CLI's embedded wasm-bindgen.
 wasm-bindgen = { version = "=0.2.129", optional = true }
@@ -128,6 +132,7 @@ zeroize = { workspace = true, optional = true }
 
 [dev-dependencies]
 leptoskit_testing = { workspace = true }
+quant_widgets = { workspace = true }
 
 [build-dependencies]
 leptoskit_build = { workspace = true }

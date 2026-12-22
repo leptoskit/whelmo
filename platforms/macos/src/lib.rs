@@ -22,4 +22,10 @@ mod preview {
 
 	#[unsafe(no_mangle)]
 	extern "C" fn quant_desktop_panel(_open: bool) {}
+
+	#[unsafe(no_mangle)]
+	extern "C" fn quant_desktop_widget(_publish: extern "C" fn(*const u8, usize)) {}
+
+	#[unsafe(no_mangle)]
+	extern "C" fn quant_desktop_widget_press(_button: *const std::ffi::c_char, _age: u32) {}
 }

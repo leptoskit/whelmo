@@ -19,7 +19,7 @@ use quant_model::Settings;
 mod hosted;
 #[cfg(target_os = "macos")]
 mod macos;
-mod menu;
+pub(crate) mod menu;
 mod tray;
 
 #[cfg(not(target_os = "macos"))]

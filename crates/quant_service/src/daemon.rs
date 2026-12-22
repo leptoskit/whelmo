@@ -1475,6 +1475,7 @@ impl Worker {
 			snapshot.unlock_reason = unlock_reason;
 			snapshot.notice = notice;
 			snapshot.touch_id.device_id = touch_id;
+			snapshot.fresh_until = Some(quant_model::fresh_until(now.as_second()));
 		});
 	}
 }
