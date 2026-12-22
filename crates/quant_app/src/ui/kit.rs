@@ -13,6 +13,7 @@ use leptoskit::prelude::Heading;
 use leptoskit::prelude::Pressable;
 use leptoskit::prelude::RwSignal;
 use leptoskit::prelude::Set;
+use leptoskit::prelude::Show;
 use leptoskit::prelude::Text;
 use leptoskit::prelude::View;
 use leptoskit::prelude::With;
@@ -76,6 +77,46 @@ pub(super) const FIELD_GROW: &str = tint!(
 /// A text field inside [`FIELD`].
 pub(super) const INPUT: &str =
 	tint!("flex-1 min-h-8 h-full bg-transparent border-0 text-sm text-ink");
+
+/// A text field with a `hint` while it is `empty`, inside a frame `height`
+/// points tall. The hint is drawn here, behind the input: a Mac colours its
+/// own at 1.6:1 in light mode. Give the input its accessibility label.
+pub(super) fn hinted(
+	input: Element,
+	height: u8,
+	hint: &'static str,
+	empty: impl Fn() -> bool + Send + Sync + 'static,
+) -> Element {
+	View()
+		.class("relative flex-1 min-w-0 self-stretch")
+		.class(words_below_the_top(height))
+		.child(
+			View()
+				.class("absolute inset-0 justify-center")
+				.aria_hidden(true)
+				.child(Show(empty, move || {
+					Text(hint).class(tint!("text-sm leading-5 text-meta truncate"))
+				})),
+		)
+		.child(input.class(tint!(
+			"flex-1 min-h-0 bg-transparent border-0 text-sm text-ink"
+		)))
+}
+
+/// Where a field starts in its frame. leptoskit 0.5.1 puts a Mac field's
+/// words at the top of its box, so there the box starts lower and its words
+/// come out level with the hint. The next leptoskit centres them, and this
+/// goes with it.
+const fn words_below_the_top(height: u8) -> &'static str {
+	if !cfg!(feature = "macos") {
+		return "pt-0";
+	}
+	match height {
+		44 => "pt-3",
+		42 => "pt-[10px]",
+		_ => "pt-[7px]",
+	}
+}
 
 /// The frame around a one-of-many choice: its [`option`]s sit inside it as
 /// segments, the way a native segmented control draws.

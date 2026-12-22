@@ -500,18 +500,19 @@ fn transcript(parts: Arc<Vec<String>>, selected: Option<usize>, review: Review) 
 			View()
 				.class(kit::FIELD)
 				.child(theme::icon(Icon::Search, tint!("w-4 h-4 text-muted")))
-				.child(
+				.child(kit::hinted(
 					TextInput()
-						.class(kit::INPUT)
 						.bind_value(move || query.get())
-						.placeholder("Find in transcript")
 						.test_id("call-search")
 						.accessibility_label("Find in transcript")
 						.on_change(move |s: &str| {
 							page.set(0);
 							query.set(s.to_owned());
 						}),
-				),
+					36,
+					"Find in transcript",
+					move || query.with(String::is_empty),
+				)),
 		)
 		.child(For(
 			move || vec![(query.get(), page.get())],

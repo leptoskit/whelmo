@@ -228,13 +228,10 @@ fn finders(state: &State) -> Element {
 /// reply rebuilds, so typing keeps its focus.
 fn search(state: &State) -> Element {
 	let state = state.clone();
+	let panel = state.history;
 	let typed = state.history.with(|panel| panel.query.search.clone());
 	let input = TextInput()
-		.class(tint!(
-			"flex-1 h-11 bg-transparent border-0 text-sm text-ink"
-		))
 		.value(typed)
-		.placeholder("Search what you said or saw")
 		.accessibility_label("Search your history")
 		.test_id("history-search")
 		.on_change(move |text: &str| {
@@ -253,14 +250,19 @@ fn search(state: &State) -> Element {
 		});
 	View()
 		.class(tint!(
-			"flex-1 max-md:flex-none flex-row items-center gap-2 pl-3.5 pr-3 rounded-xl border \
-			 border-outline bg-field"
+			"flex-1 max-md:flex-none flex-row items-center h-[46px] gap-2 pl-3.5 pr-3 rounded-xl \
+			 border border-outline bg-field"
 		))
 		.child(theme::icon(
 			Icon::Search,
 			tint!("w-[18px] h-[18px] text-meta"),
 		))
-		.child(input)
+		.child(kit::hinted(
+			input,
+			44,
+			"Search what you said or saw",
+			move || panel.with(|panel| panel.query.search.is_empty()),
+		))
 }
 
 /// Jump to any day. Imported history can be years back, too far to step.
@@ -268,12 +270,8 @@ fn go_to(state: &State) -> Element {
 	let date = state.date;
 	let (enter, go) = (state.clone(), state.clone());
 	let input = TextInput()
-		.class(tint!(
-			"flex-1 h-11 bg-transparent border-0 text-sm text-ink"
-		))
 		// Bound, as a redraw must keep what was typed.
 		.value(date.get())
-		.placeholder("Go to 20 May 2019")
 		.accessibility_label("Go to a date, such as 20 May 2019")
 		.test_id("history-date")
 		.on_change(move |text: &str| date.set(text.to_owned()))
@@ -285,14 +283,16 @@ fn go_to(state: &State) -> Element {
 		});
 	View()
 		.class(tint!(
-			"w-[240px] max-md:w-full flex-row items-center gap-2 pl-3.5 pr-1.5 rounded-xl border \
-			 border-outline bg-field"
+			"w-[240px] max-md:w-full flex-row items-center h-[46px] gap-2 pl-3.5 pr-1.5 \
+			 rounded-xl border border-outline bg-field"
 		))
 		.child(theme::icon(
 			Icon::Clock,
 			tint!("w-[18px] h-[18px] text-meta"),
 		))
-		.child(input)
+		.child(kit::hinted(input, 44, "Go to 20 May 2019", move || {
+			date.with(String::is_empty)
+		}))
 		.child(kit::icon_action(
 			Icon::Forward,
 			"Go to this date".to_owned(),

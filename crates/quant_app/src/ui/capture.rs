@@ -607,6 +607,7 @@ fn add_app(state: &State) -> Element {
 	// The native field shows the committed value, so the field binds the
 	// draft: a reply that redraws the cards keeps what was typed, and
 	// clearing the draft empties the field on screen.
+	let panel = state.capture;
 	let typed = state.capture.with(|panel| panel.typed.clone());
 	View()
 		.class(CARD)
@@ -623,10 +624,8 @@ fn add_app(state: &State) -> Element {
 					View()
 						.class(ADD_FIELD)
 						.test_id("capture-add-app-field")
-						.child(
+						.child(kit::hinted(
 							TextInput()
-								.class(kit::INPUT)
-								.placeholder(APP_HINT)
 								.accessibility_label("App to exclude")
 								.test_id("capture-add-app")
 								.value(typed)
@@ -641,7 +640,10 @@ fn add_app(state: &State) -> Element {
 									}
 									EventOutcome::Handled
 								}),
-						),
+							42,
+							APP_HINT,
+							move || panel.with(|panel| panel.typed.is_empty()),
+						)),
 				)
 				.child(
 					Button("Exclude")

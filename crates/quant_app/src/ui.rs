@@ -2957,9 +2957,7 @@ fn unlock_form(state: &State) -> Element {
 					|asked| *asked,
 					move |_| {
 						let enter = enter.clone();
-						PasswordInput()
-							.class(INPUT)
-							.placeholder("Vault passphrase")
+						let input = PasswordInput()
 							.accessibility_label("Vault passphrase")
 							.test_id("passphrase")
 							.focus_on(enter.unlock_focus())
@@ -2974,7 +2972,10 @@ fn unlock_form(state: &State) -> Element {
 									submit_passphrase(&enter, value.clone());
 								}
 								EventOutcome::Handled
-							})
+							});
+						kit::hinted(input, 36, "Vault passphrase", move || {
+							passphrase.with(String::is_empty)
+						})
 					},
 				)))
 				.child(
