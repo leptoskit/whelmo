@@ -29,6 +29,8 @@ use std::sync::Arc;
 use std::sync::OnceLock;
 
 #[cfg(companion_ui)]
+use leptoskit::native::Role;
+#[cfg(companion_ui)]
 use leptoskit::native::animation::Presence;
 #[cfg(companion_ui)]
 use leptoskit::native::animation::Spring;
@@ -64,6 +66,8 @@ use leptoskit::prelude::With;
 use leptoskit::prelude::WithUntracked;
 #[cfg(companion_ui)]
 use leptoskit::prelude::component;
+#[cfg(companion_ui)]
+use quant_model::Appearance;
 use quant_model::phone::Command;
 #[cfg(companion_ui)]
 use quant_model::phone::CompanionAgentsReply;
@@ -93,6 +97,8 @@ use quant_model::phone::Storage;
 #[cfg(companion_ui)]
 use quant_model::phone::StreamDetailReply;
 
+#[cfg(companion_ui)]
+use crate::palette::tint;
 #[cfg(companion_ui)]
 use crate::theme;
 #[cfg(companion_ui)]
@@ -559,6 +565,9 @@ pub enum Action {
 	Allow(Step),
 	/// Give up on storage that can't be opened and start an empty one.
 	ResetStorage,
+	/// Keep the light or dark choice for the next launch.
+	#[cfg(companion_ui)]
+	KeepAppearance(Appearance),
 	/// Push this phone's saved vault pairing link to a paired watch over
 	/// `watch-sync`.
 	PushPairLinkToWatch,
@@ -659,6 +668,9 @@ pub struct State {
 	pub splash: RwSignal<bool>,
 	/// Whether the owner has left the welcome screen to pair this phone.
 	pub pairing: RwSignal<bool>,
+	/// Light, dark, or as the phone is set.
+	#[cfg(companion_ui)]
+	pub appearance: RwSignal<Appearance>,
 	/// Which of the three companion segments is active.
 	#[cfg(companion_ui)]
 	pub segment: RwSignal<Segment>,
@@ -872,6 +884,7 @@ impl State {
 			live_workout: RwSignal::new(false),
 			splash: RwSignal::new(false),
 			pairing: RwSignal::new(false),
+			appearance: RwSignal::new(Appearance::default()),
 			segment: RwSignal::new(Segment::Phone),
 			vault_ui,
 			ask_ui: RwSignal::new(ask::AskUiState {
@@ -1689,8 +1702,16 @@ pub(crate) fn apply_stream_detail_to(
 pub fn Screen(state: State) -> Element {
 	let splash = state.splash;
 	let pages = state.clone();
+	// The launch screen is always night, so what shows around it, behind the
+	// system's bars, is night too until it lifts.
+	let around = if splash.get() {
+		theme::NIGHT
+	} else {
+		theme::SCREEN
+	};
 	View()
-		.class(theme::SCREEN)
+		.class("flex-1 min-h-screen")
+		.class(around)
 		.child(screen_header(&state))
 		.child(
 			// One scroll view per page. A shared one kept the last page's
@@ -1777,7 +1798,9 @@ fn screen_header(state: &State) -> Element {
 #[cfg(companion_ui)]
 /// The bar a header pins above the scroll view, clear of the top safe area.
 pub(crate) fn pinned_header() -> Element {
-	View().class("pt-safe-offset-3 pb-3 border-b border-[#2A2560] bg-[#0E0C24]")
+	View().class(tint!(
+		"pt-safe-offset-3 pb-3 border-b border-edge bg-window"
+	))
 }
 
 #[cfg(companion_ui)]
@@ -1791,19 +1814,15 @@ fn segment_bar(state: &State) -> Element {
 		Clone::clone,
 		move |active| {
 			View()
-				.class("flex-row gap-1 p-1 rounded-2xl border border-[#2A2560] bg-[#17143A]")
+				.class(tint!(
+					"flex-row gap-1 p-1 rounded-2xl border border-edge bg-card"
+				))
 				.test_id("segment-bar")
 				.children(Segment::ALL.into_iter().map(|tab| {
 					let pick = state.clone();
 					let is_active = tab == active;
 					Button(tab.label())
-						.class(if is_active {
-							"flex-1 py-2.5 rounded-xl bg-[#6B5BF5] text-white text-sm \
-							 font-semibold active:bg-[#5A4AE6]"
-						} else {
-							"flex-1 py-2.5 rounded-xl text-[#A9A3D6] text-sm font-medium \
-							 active:bg-[#221E4F]"
-						})
+						.class(segment_button(is_active))
 						.accessibility_label(format!("{} tab", tab.label()))
 						.test_id(format!("tab-{}", tab.id()))
 						.on_press(move || pick.select_segment(tab))
@@ -2007,7 +2026,7 @@ fn welcome_view(state: &State) -> Element {
 				.child(Text("YOUR PRIVATE MEMORY").class(theme::EYEBROW))
 				.child(
 					Text("Measure your life. Keep it yours.")
-						.class("text-2xl font-bold leading-tight text-[#F4F1FF]")
+						.class(tint!("text-2xl font-bold leading-tight text-ink"))
 						.test_id("welcome"),
 				)
 				.child(
@@ -2083,7 +2102,7 @@ fn welcome_view(state: &State) -> Element {
 /// One of the welcome screen's three promises, rising into place in turn.
 fn promise(n: u8, icon: Icon, title: &'static str, text: &'static str) -> Element {
 	View()
-		.class("flex-row items-start gap-3 p-3 rounded-2xl bg-[#17143A]")
+		.class(tint!("flex-row items-start gap-3 p-3 rounded-2xl bg-card"))
 		.entering(
 			Presence::fade()
 				.slide_by(0.0, 18.0)
@@ -2190,10 +2209,67 @@ fn phone_segment(state: &State) -> Element {
 		.child(delivery_card(state))
 		// The watch card sits above the source list rather than last: with
 		// every permission still unasked, the cards above it already fill a
-		// 3200-point test viewport, and the unchanged wearables test must be
+		// 4000-point test viewport, and the unchanged wearables test must be
 		// able to reach its buttons.
 		.child(wearables_card(state))
 		.child(collecting_card(state))
+		.child(appearance_card(state))
+}
+
+#[cfg(companion_ui)]
+/// Light, dark, or as the phone is set.
+fn appearance_card(state: &State) -> Element {
+	let appearance = state.appearance;
+	let state = state.clone();
+	View()
+		.class(theme::CARD)
+		.child(Text("Appearance").class(theme::HEADING))
+		.child(Text("Auto follows this phone's own light or dark setting.").class(theme::MUTED))
+		.child(For(
+			move || vec![appearance.get()],
+			|chosen| *chosen,
+			move |chosen| {
+				View()
+					.class(tint!(
+						"flex-row gap-1 p-1 rounded-2xl border border-outline bg-well"
+					))
+					.role(Role::RadioGroup)
+					.accessibility_label("Appearance")
+					.children(
+						[
+							(Appearance::System, "Auto", "appearance-auto"),
+							(Appearance::Light, "Light", "appearance-light"),
+							(Appearance::Dark, "Dark", "appearance-dark"),
+						]
+						.map(|(choice, name, test)| {
+							let state = state.clone();
+							Button(name)
+								.class(segment_button(choice == chosen))
+								.role(Role::Radio)
+								.aria_checked(choice == chosen)
+								.test_id(test)
+								.on_press(move || {
+									theme::wear(choice);
+									state.appearance.set(choice);
+									state.act(Action::KeepAppearance(choice));
+								})
+						}),
+					)
+			},
+		))
+}
+
+#[cfg(companion_ui)]
+/// One segment of a one-of-many bar: the chosen one is filled.
+const fn segment_button(chosen: bool) -> &'static str {
+	if chosen {
+		tint!(
+			"flex-1 py-2.5 rounded-xl bg-accent text-white text-sm font-semibold \
+			 active:bg-accent-press"
+		)
+	} else {
+		tint!("flex-1 py-2.5 rounded-xl text-muted text-sm font-medium active:bg-control-hover")
+	}
 }
 
 #[cfg(companion_ui)]
@@ -2223,17 +2299,17 @@ fn top_bar(state: &State) -> Element {
 fn status_pill(collecting: bool) -> Element {
 	let (pill, dot, label, ink) = if collecting {
 		(
-			"flex-row items-center gap-2 px-3 py-1.5 rounded-full bg-[#2B1C3A]",
-			"w-2 h-2 rounded-full bg-[#FF7A59] animate-pulse",
+			tint!("flex-row items-center gap-2 px-3 py-1.5 rounded-full bg-coral-soft"),
+			tint!("w-2 h-2 rounded-full bg-live animate-pulse"),
 			"RECORDING",
-			"text-xs leading-4 font-semibold text-[#FF9C82]",
+			tint!("text-xs leading-4 font-semibold text-coral"),
 		)
 	} else {
 		(
-			"flex-row items-center gap-2 px-3 py-1.5 rounded-full bg-[#221E4F]",
-			"w-2 h-2 rounded-full bg-[#6F68A8]",
+			tint!("flex-row items-center gap-2 px-3 py-1.5 rounded-full bg-quiet"),
+			tint!("w-2 h-2 rounded-full bg-outline"),
 			"PAUSED",
-			"text-xs leading-4 font-semibold text-[#A9A3D6]",
+			tint!("text-xs leading-4 font-semibold text-muted"),
 		)
 	};
 	View()
@@ -2284,10 +2360,10 @@ fn hero(state: &State) -> Element {
 			move |collecting| {
 				let toggle = toggle.clone();
 				View()
-					.class(
+					.class(tint!(
 						"flex-row items-center justify-between gap-3 pt-4 border-t \
-						 border-[#3A3380]",
-					)
+						 border-edge-strong"
+					))
 					.child(
 						View()
 							.class("flex-1 gap-1")
@@ -2439,7 +2515,7 @@ fn vault_view(state: &State, part: &VaultPart) -> Element {
 						.child(Text("PAIRING CODE").class(theme::CAPTION))
 						.child(
 							Text(code.clone())
-								.class("text-4xl leading-[44px] font-bold text-[#F4F1FF]")
+								.class(tint!("text-4xl leading-[44px] font-bold text-ink"))
 								.test_id("code"),
 						),
 				)
@@ -2605,10 +2681,11 @@ fn pair_view(state: &State) -> Element {
 						.child(theme::field(
 							TextInput()
 								.value(link.get_untracked())
-								.placeholder("quant://link?addr=…")
 								.accessibility_label("Pairing link")
 								.test_id("link")
 								.on_change(move |text: &str| link.set(text.to_owned())),
+							"quant://link?addr=…",
+							move || link.with(String::is_empty),
 						))
 						.child(stage_problem(state, "mt-3")),
 				)
@@ -2641,8 +2718,12 @@ fn step(n: u8, text: &'static str) -> Element {
 			// As tall as the first line, so the number sits beside it however
 			// far the text wraps.
 			View()
-				.class("w-7 h-7 rounded-full items-center justify-center bg-[#251F5C]")
-				.child(Text(n.to_string()).class("text-sm leading-5 font-bold text-[#9D90FF]")),
+				.class(tint!(
+					"w-7 h-7 rounded-full items-center justify-center bg-violet-soft"
+				))
+				.child(
+					Text(n.to_string()).class(tint!("text-sm leading-5 font-bold text-accent-ink")),
+				),
 		)
 		.child(Text(text).class(theme::BODY).class("flex-1"))
 }
@@ -3026,8 +3107,80 @@ mod tests {
 		let view = state.clone();
 		// Taller than a phone, so a test can reach every card without
 		// scrolling.
-		let tester = WidgetTester::new(move || Screen(view.clone()), 390.0, 3200.0).unwrap();
+		let tester = WidgetTester::new(move || Screen(view.clone()), 390.0, 4000.0).unwrap();
 		(tester, state, done)
+	}
+
+	#[test]
+	fn the_appearance_card_sends_the_choice_and_marks_it() {
+		let (mut tester, state, done) = harness(ready());
+		assert_eq!(state.appearance.get_untracked(), Appearance::System);
+		for (test, choice) in [
+			("appearance-dark", Appearance::Dark),
+			("appearance-light", Appearance::Light),
+			("appearance-auto", Appearance::System),
+		] {
+			tester.tap(&Finder::test_id(test)).unwrap();
+			tester.pump();
+			assert_eq!(state.appearance.get_untracked(), choice);
+			assert_eq!(
+				done.lock().unwrap().pop(),
+				Some(Action::KeepAppearance(choice))
+			);
+			let marked = tester.get(&Finder::test_id(test)).unwrap();
+			assert_eq!(
+				marked.props.aria().checked,
+				Some(true.into()),
+				"{test} is the marked one"
+			);
+		}
+	}
+
+	#[test]
+	fn every_word_can_be_read_in_light_and_in_dark() {
+		use leptoskit::native::Appearance as Drawn;
+
+		let unpaired = Snapshot {
+			headline: "Not connected to your vault".into(),
+			collecting: true,
+			sources: rows(0),
+			..Snapshot::default()
+		};
+		let states: [(&str, Snapshot, fn(&State)); 7] = [
+			("welcome", unpaired.clone(), |_| {}),
+			("pairing", unpaired.clone(), |state| state.pairing.set(true)),
+			("sample vault", unpaired, |state| {
+				state.enter_sample_vault();
+			}),
+			("phone", ready(), |_| {}),
+			("vault", ready(), |state| {
+				state.select_segment(Segment::Vault)
+			}),
+			("ask", ready(), |state| state.select_segment(Segment::Ask)),
+			("launch", ready(), |state| state.splash.set(true)),
+		];
+		for choice in [Drawn::Light, Drawn::Dark] {
+			for (name, snapshot, open) in &states {
+				let state = State::new(Arc::new(|_| {}));
+				state.snapshot.set(snapshot.clone());
+				open(&state);
+				let tester = WidgetTester::new(
+					move || {
+						let mut phone = View().class("flex-1").child(Screen(state.clone()));
+						phone.props.appearance = Some(choice);
+						phone
+					},
+					390.0,
+					4000.0,
+				)
+				.unwrap();
+				let faint = crate::palette::faint_words(&tester);
+				assert!(faint.is_empty(), "{name}, {choice}: {faint:?}");
+				// The launch screen matches the system's, which is night.
+				let night = crate::palette::backgrounds(&tester).contains(&0x0E_0C24);
+				assert_eq!(night, *name == "launch", "{name}, {choice}");
+			}
+		}
 	}
 
 	fn rows(location: u64) -> Vec<SourceRow> {

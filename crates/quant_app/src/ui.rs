@@ -29,6 +29,7 @@ use leptoskit::prelude::ScrollView;
 use leptoskit::prelude::Set;
 use leptoskit::prelude::Text;
 use leptoskit::prelude::TextInput;
+use leptoskit::prelude::Update;
 use leptoskit::prelude::Vector;
 use leptoskit::prelude::VectorPath;
 use leptoskit::prelude::View;
@@ -36,6 +37,7 @@ use leptoskit::prelude::ViewBox;
 use leptoskit::prelude::With;
 use leptoskit::prelude::WithUntracked;
 use leptoskit::prelude::component;
+use quant_model::Appearance;
 use quant_model::AuditRow;
 use quant_model::Command;
 use quant_model::GrantRow;
@@ -67,6 +69,8 @@ pub use history::HistoryPanel;
 pub use history::finish as finish_history;
 use leptoskit::native::Role;
 
+use crate::palette::Hue;
+use crate::palette::tint;
 use crate::theme;
 use crate::theme::Icon;
 
@@ -105,6 +109,36 @@ impl Tab {
 			Tab::Devices => "Devices",
 			Tab::Questions => "Questions",
 			Tab::Audit => "Audit",
+		}
+	}
+
+	/// What a page is, for the sidebar and its own title.
+	const fn icon(self) -> Icon {
+		match self {
+			Tab::Status => Icon::Pulse,
+			Tab::Moments => Icon::Clip,
+			Tab::Calls => Icon::Call,
+			Tab::History => Icon::Clock,
+			Tab::Capture => Icon::Mic,
+			Tab::Devices => Icon::Screen,
+			Tab::Agents => Icon::Key,
+			Tab::Questions => Icon::Chat,
+			Tab::Audit => Icon::Shield,
+		}
+	}
+
+	/// The page's own colour, the same in the sidebar, its title and its main
+	/// card.
+	const fn hue(self) -> Hue {
+		match self {
+			Tab::Status => Hue::Coral,
+			Tab::Calls | Tab::Audit => Hue::Green,
+			Tab::Moments => Hue::Pink,
+			Tab::History => Hue::Blue,
+			Tab::Capture => Hue::Amber,
+			Tab::Devices => Hue::Cyan,
+			Tab::Agents => Hue::Violet,
+			Tab::Questions => Hue::Lime,
 		}
 	}
 }
@@ -317,9 +351,8 @@ impl State {
 	}
 }
 
-// Quant is always night: the same palette as the phone, the icon and the
-// launch screen. The window sets the dark appearance, so system controls
-// draw dark too. The tokens and shared controls live in [`kit`].
+// The colours live in [`crate::palette`], and the tokens and shared controls
+// in [`kit`].
 
 use kit::BODY;
 use kit::CARD;
@@ -328,7 +361,6 @@ use kit::DANGER;
 use kit::EYEBROW;
 use kit::FIELD;
 use kit::FIELD_GROW;
-use kit::HERO;
 use kit::INPUT;
 use kit::LABEL;
 use kit::LIST;
@@ -370,7 +402,7 @@ pub fn Screen(state: State) -> Element {
 
 fn live_screen(state: &State) -> Element {
 	View()
-		.class("flex-1 flex-row bg-[#0E0C24]")
+		.class(tint!("flex-1 flex-row bg-window"))
 		.child(sidebar(state))
 		.child(
 			View()
@@ -397,10 +429,10 @@ fn live_screen(state: &State) -> Element {
 /// Below 768 points wide it narrows to icons.
 fn sidebar(state: &State) -> Element {
 	View()
-		.class(
-			"w-[200px] max-md:w-[68px] min-h-0 gap-5 px-3 pt-5 pb-4 border-r border-[#221E4F] \
-			 bg-[#0B0A1F]",
-		)
+		.class(tint!(
+			"w-[200px] max-md:w-[68px] min-h-0 gap-5 px-3 pt-5 pb-4 border-r border-edge \
+			 bg-sidebar"
+		))
 		.child(brand(state))
 		.child(ScrollView().class("flex-1 min-h-0").child(nav(state)))
 		.child(owner_box(state))
@@ -427,20 +459,19 @@ fn brand(state: &State) -> Element {
 		));
 	#[cfg(feature = "ui-preview")]
 	let view = view
-		.child(Text("PREVIEW · SAMPLE DATA").class(
-			"px-1.5 text-[10px] leading-4 font-semibold tracking-wider text-[#FFC46B] \
-			 max-md:hidden",
-		))
+		.child(Text("PREVIEW · SAMPLE DATA").class(tint!(
+			"px-1.5 text-[10px] leading-4 font-semibold tracking-wider text-warn max-md:hidden"
+		)))
 		.child(
 			View()
-				.class(
+				.class(tint!(
 					"md:hidden self-center w-[42px] items-center justify-center py-0.5 \
-					 rounded-[9px] border border-[#6B5320] bg-[#3D2E14]",
-				)
+					 rounded-[9px] border border-warn-edge bg-warn-soft"
+				))
 				.accessibility_label("Preview · sample data")
 				.child(
 					Text("Demo")
-						.class("text-[10px] leading-3 font-bold text-[#FFC46B]")
+						.class(tint!("text-[10px] leading-3 font-bold text-warn"))
 						.aria_hidden(true),
 				),
 		);
@@ -466,8 +497,9 @@ fn activity(snapshot: &Snapshot) -> (&'static str, bool) {
 
 /// What Quant is doing right now: a dot, a word, and the service's line.
 fn state_card(snapshot: RwSignal<Snapshot>, label: &'static str, live: bool) -> Element {
-	let frame = "gap-1 px-3 py-2.5 rounded-xl border border-[#2A2560] bg-[#120F2E] \
-	             max-md:items-center max-md:px-0";
+	let frame = tint!(
+		"gap-1 px-3 py-2.5 rounded-xl border border-edge bg-sunken max-md:items-center max-md:px-0"
+	);
 	// One word for the icon-sized sidebar, where the full label has no room.
 	// The card keeps the full word as its accessible label.
 	let compact = match label {
@@ -480,15 +512,15 @@ fn state_card(snapshot: RwSignal<Snapshot>, label: &'static str, live: bool) -> 
 	};
 	let (dot, ink, short) = if live {
 		(
-			"w-2.5 h-2.5 rounded-[5px] bg-[#FF7A59] animate-pulse",
-			"text-[13px] font-semibold text-[#F4F1FF] max-md:hidden",
-			"md:hidden text-[10px] leading-3 font-semibold text-[#F4F1FF]",
+			tint!("w-2.5 h-2.5 rounded-[5px] bg-live animate-pulse"),
+			tint!("text-[13px] font-semibold text-ink max-md:hidden"),
+			tint!("md:hidden text-[10px] leading-3 font-semibold text-ink"),
 		)
 	} else {
 		(
-			"w-2.5 h-2.5 rounded-[5px] border border-[#8E86D8]",
-			"text-[13px] font-semibold text-[#E4E0FA] max-md:hidden",
-			"md:hidden text-[10px] leading-3 font-semibold text-[#E4E0FA]",
+			tint!("w-2.5 h-2.5 rounded-[5px] border border-outline"),
+			tint!("text-[13px] font-semibold text-body max-md:hidden"),
+			tint!("md:hidden text-[10px] leading-3 font-semibold text-body"),
 		)
 	};
 	View()
@@ -503,7 +535,7 @@ fn state_card(snapshot: RwSignal<Snapshot>, label: &'static str, live: bool) -> 
 		)
 		.child(
 			Text(move || snapshot.with(|s| detail(label, &s.headline)))
-				.class("text-xs leading-snug text-[#B4AEE0] max-md:hidden")
+				.class(tint!("text-xs leading-snug text-muted max-md:hidden"))
 				.test_id("headline"),
 		)
 }
@@ -539,21 +571,6 @@ fn detail(label: &str, headline: &str) -> String {
 	headline.to_owned()
 }
 
-/// What a page is, for the sidebar.
-fn tab_icon(tab: Tab) -> Icon {
-	match tab {
-		Tab::Status => Icon::Pulse,
-		Tab::Moments => Icon::Clip,
-		Tab::Calls => Icon::Call,
-		Tab::History => Icon::Clock,
-		Tab::Capture => Icon::Mic,
-		Tab::Devices => Icon::Screen,
-		Tab::Agents => Icon::Key,
-		Tab::Questions => Icon::Chat,
-		Tab::Audit => Icon::Shield,
-	}
-}
-
 fn nav(state: &State) -> Element {
 	let tab = state.tab;
 	let snapshot = state.snapshot;
@@ -569,11 +586,11 @@ fn nav(state: &State) -> Element {
 				let mut view = View().class("gap-0.5");
 				if !label.is_empty() {
 					view = view
-						.child(Text(label).class(
-							"px-2.5 pb-1 text-xs font-semibold tracking-wider text-[#9A93D0] \
-							 max-md:hidden",
-						))
-						.child(View().class("md:hidden h-px mx-3 mb-2 bg-[#2A2560]"));
+						.child(Text(label).class(tint!(
+							"px-2.5 pb-1 text-xs font-semibold tracking-wider text-meta \
+							 max-md:hidden"
+						)))
+						.child(View().class(tint!("md:hidden h-px mx-3 mb-2 bg-edge")));
 				}
 				view.children(tabs.iter().map(|each| {
 					nav_item(
@@ -612,12 +629,11 @@ fn nav_item(
 	};
 	let state = state.clone();
 	let mut item = Pressable(label)
+		.class("relative flex-row items-center gap-2.5 h-9 px-2.5 rounded-lg max-md:justify-center")
 		.class(if open {
-			"relative flex-row items-center gap-2.5 h-9 px-2.5 rounded-lg bg-[#241F55] \
-			 max-md:justify-center"
+			each.hue().soft()
 		} else {
-			"relative flex-row items-center gap-2.5 h-9 px-2.5 rounded-lg bg-transparent \
-			 hover:bg-[#17143A] active:bg-[#17143A] max-md:justify-center"
+			tint!("bg-transparent hover:bg-quiet active:bg-quiet")
 		})
 		.test_id(format!("tab-{}", each.label()))
 		.on_press(move || {
@@ -629,18 +645,11 @@ fn nav_item(
 			}
 			tab.set(each);
 		})
-		.child(theme::icon(
-			tab_icon(each),
-			if open {
-				"w-[18px] h-[18px] text-[#F4F1FF]"
-			} else {
-				"w-[18px] h-[18px] text-[#9A93D0]"
-			},
-		))
+		.child(theme::icon(each.icon(), "w-[18px] h-[18px]").class(each.hue().ink()))
 		.child(Text(each.label()).class(if open {
-			"flex-1 text-sm font-semibold text-[#F4F1FF] max-md:hidden"
+			tint!("flex-1 text-sm font-semibold text-ink max-md:hidden")
 		} else {
-			"flex-1 text-sm font-medium text-[#B4AEE0] max-md:hidden"
+			tint!("flex-1 text-sm font-medium text-muted max-md:hidden")
 		}));
 	if open {
 		item = item.aria_current(leptoskit::native::Current::Page);
@@ -649,16 +658,16 @@ fn nav_item(
 		item = item
 			.child(
 				View()
-					.class(
+					.class(tint!(
 						"min-w-[20px] h-5 px-1.5 items-center justify-center rounded-[10px] \
-						 bg-[#5B4BD6] max-md:hidden",
-					)
+						 bg-accent max-md:hidden"
+					))
 					.child(Text(count.to_string()).class("text-xs font-bold text-white")),
 			)
-			.child(View().class(
+			.child(View().class(tint!(
 				"md:hidden absolute top-0.5 right-0.5 w-2.5 h-2.5 rounded-[5px] border \
-				 border-[#0B0A1F] bg-[#8B7CFF]",
-			));
+				 border-sidebar bg-accent-ink"
+			)));
 	}
 	item
 }
@@ -709,20 +718,24 @@ fn notice_banner(
 	let locked = text.starts_with("Locked");
 	let (frame, ink, icon) = if failed {
 		(
-			"flex-row items-center gap-3 mx-7 mt-5 pl-4 pr-1.5 py-1.5 rounded-xl border \
-			 border-[#7A2E45] bg-[#3D1626] max-md:mx-5",
-			"flex-1 text-sm font-medium text-[#FF8FA3]",
-			theme::icon(Icon::Bell, "w-[18px] h-[18px] text-[#FF8FA3]"),
+			tint!(
+				"flex-row items-center gap-3 mx-7 mt-5 pl-4 pr-1.5 py-1.5 rounded-xl border \
+				 border-bad-edge bg-bad-soft max-md:mx-5"
+			),
+			tint!("flex-1 text-sm font-medium text-bad"),
+			theme::icon(Icon::Bell, tint!("w-[18px] h-[18px] text-bad")),
 		)
 	} else {
 		(
-			"flex-row items-center gap-3 mx-7 mt-5 pl-4 pr-1.5 py-1.5 rounded-xl border \
-			 border-[#3A3380] bg-[#1A1742] max-md:mx-5",
-			"flex-1 text-sm font-medium text-[#F4F1FF]",
+			tint!(
+				"flex-row items-center gap-3 mx-7 mt-5 pl-4 pr-1.5 py-1.5 rounded-xl border \
+				 border-edge-strong bg-raised max-md:mx-5"
+			),
+			tint!("flex-1 text-sm font-medium text-ink"),
 			if locked {
-				theme::icon(Icon::Lock, "w-[18px] h-[18px] text-[#B7AEFF]")
+				theme::icon(Icon::Lock, tint!("w-[18px] h-[18px] text-link"))
 			} else {
-				theme::icon(Icon::Check, "w-[18px] h-[18px] text-[#5BE0B3]")
+				theme::icon(Icon::Check, tint!("w-[18px] h-[18px] text-good"))
 			},
 		)
 	};
@@ -741,13 +754,13 @@ fn notice_banner(
 		)
 		.child(
 			Pressable("Dismiss")
-				.class(
-					"w-8 h-8 items-center justify-center rounded-[16px] bg-[#2A2466] \
-					 hover:bg-[#3A3380]",
-				)
+				.class(tint!(
+					"w-8 h-8 items-center justify-center rounded-[16px] bg-quiet \
+					 hover:bg-control-press"
+				))
 				.test_id("notice-dismiss")
 				.on_press(dismiss)
-				.child(theme::icon(Icon::Close, "w-4 h-4 text-[#B4AEE0]")),
+				.child(theme::icon(Icon::Close, tint!("w-4 h-4 text-muted"))),
 		)
 }
 
@@ -873,8 +886,7 @@ fn link_card(link: &Link, daemon: Option<&str>) -> Element {
 			)
 		}
 	};
-	View()
-		.class(HERO)
+	kit::hero(Hue::Coral)
 		.child(theme::tile_warn(Icon::Sync))
 		.child(Text(title).class(CARD_TITLE).test_id("link"))
 		.children((!detail.is_empty()).then(|| Text(detail).class(MUTED)))
@@ -894,8 +906,7 @@ fn phone_card_for(state: &State, panel: PhonePanel) -> Element {
 	let connect = state.clone();
 	let hide = state.clone();
 	let open = panel != PhonePanel::Closed;
-	let mut view = View()
-		.class(CARD)
+	let mut view = kit::hero(Hue::Cyan)
 		.child(
 			View()
 				.class("flex-row items-start gap-3")
@@ -1096,23 +1107,25 @@ fn save_row(state: &State, live: bool, note: Option<&'static str>) -> Element {
 		.child(Text("SAVE THE LAST").class(EYEBROW))
 		.child(now::save_compact_tiles(state, live));
 	let mut strip = View()
-		.class("gap-2 px-5 py-3 rounded-2xl border border-[#2A2560] bg-[#141134]")
+		.class("gap-2 px-5 py-3 rounded-2xl border")
+		.class(Hue::Pink.edge())
+		.class(Hue::Pink.wash())
 		.test_id("clips-save-row")
 		.child(bar);
 	if let Some(note) = note {
 		let (icon, ink) = if live {
-			(Icon::Clock, "w-3.5 h-3.5 text-[#B4AEE0]")
+			(Icon::Clock, tint!("w-3.5 h-3.5 text-muted"))
 		} else {
-			(Icon::Warn, "w-3.5 h-3.5 text-[#FFC46B]")
+			(Icon::Warn, tint!("w-3.5 h-3.5 text-warn"))
 		};
 		strip = strip.child(
 			View()
 				.class("flex-row items-center gap-1.5")
 				.child(theme::icon(icon, ink))
 				.child(Text(note.to_owned()).class(if live {
-					"text-xs leading-4 text-[#B4AEE0]"
+					tint!("text-xs leading-4 text-muted")
 				} else {
-					"text-xs leading-4 text-[#FFC46B]"
+					tint!("text-xs leading-4 text-warn")
 				})),
 		);
 	}
@@ -1217,7 +1230,7 @@ fn moments_view(
 	};
 	let view = View()
 		.class("gap-5")
-		.child(kit::page("Clips", summary, None))
+		.child(kit::page(Tab::Moments, "Clips", summary, None))
 		.child(save_row(state, live, note));
 
 	// Backup is set up once and looked at rarely, so it follows the clips.
@@ -1379,7 +1392,14 @@ fn agents_tab(state: &State) -> Element {
 				Some((pending, grants)) => {
 					agents_view(&state, &pending, &grants, confirming.as_deref())
 				}
-				None => locked(&state, "Agents", "Unlock to see and approve agents."),
+				None => {
+					locked(
+						&state,
+						Tab::Agents,
+						"Agents",
+						"Unlock to see and approve agents.",
+					)
+				}
 			}
 		},
 	)
@@ -1419,6 +1439,7 @@ fn agents_view(
 	confirming: Option<&str>,
 ) -> Element {
 	let mut view = View().class("gap-5").child(kit::page(
+		Tab::Agents,
 		"Agents",
 		"AI tools you let read your memory. Nothing is shared until you approve it.",
 		None,
@@ -1573,13 +1594,14 @@ fn pending_card(state: &State, client: &PendingClient) -> Element {
 			.class("flex-row items-center gap-2.5")
 			.child(
 				View()
-					.class("w-6 h-6 items-center justify-center rounded-[12px] bg-[#2A2466]")
-					.child(Text(number).class("text-xs font-bold text-[#F4F1FF]")),
+					.class(tint!(
+						"w-6 h-6 items-center justify-center rounded-[12px] bg-quiet"
+					))
+					.child(Text(number).class(tint!("text-xs font-bold text-ink"))),
 			)
 			.child(Text(text).class(LABEL))
 	};
-	View()
-		.class(HERO)
+	kit::hero(Hue::Violet)
 		.child(
 			View()
 				.class("flex-row items-start gap-3")
@@ -1609,12 +1631,10 @@ fn pending_card(state: &State, client: &PendingClient) -> Element {
 				.child(step("1", format!("Look for this code in {}", client.name)))
 				.child(
 					View()
-						.class("self-start ml-[34px] px-4 py-2 rounded-lg bg-[#2A2466]")
-						.child(
-							Text(&client.code).class(
-								"text-xl font-medium font-mono tracking-widest text-[#F4F1FF]",
-							),
-						),
+						.class(tint!("self-start ml-[34px] px-4 py-2 rounded-lg bg-quiet"))
+						.child(Text(&client.code).class(tint!(
+							"text-xl font-medium font-mono tracking-widest text-ink"
+						))),
 				)
 				.child(View().class("ml-[34px]").child(matched)),
 		)
@@ -1640,7 +1660,9 @@ fn pending_card(state: &State, client: &PendingClient) -> Element {
 		)
 		.child(
 			View()
-				.class("flex-row items-center gap-2 pt-3 border-t border-[#3A3380]")
+				.class(tint!(
+					"flex-row items-center gap-2 pt-3 border-t border-edge-strong"
+				))
 				.child(
 					Text(if approval.matched {
 						"Approve lets it read only what is ticked."
@@ -1739,7 +1761,9 @@ fn grant_row(state: &State, grant: &GrantRow, first: bool, asked: bool) -> Eleme
 fn confirm_remove(state: &State, what: &str, test: String, command: Command) -> Element {
 	let (keep, remove) = (state.clone(), state.clone());
 	View()
-		.class("gap-3 mt-2 p-3 rounded-xl border border-[#7A2E45] bg-[#2A1222]")
+		.class(tint!(
+			"gap-3 mt-2 p-3 rounded-xl border border-bad-edge bg-bad-soft"
+		))
 		.child(Text(what.to_owned()).class(BODY).role(Role::Alert))
 		.child(
 			View()
@@ -1772,6 +1796,7 @@ fn devices_tab(state: &State) -> Element {
 	View()
 		.class("gap-5")
 		.child(kit::page(
+			Tab::Devices,
 			"Devices",
 			"Your phone sends what it notices to this computer. The devices below can also unlock \
 			 whelmo.",
@@ -1806,14 +1831,17 @@ fn devices_tab(state: &State) -> Element {
 					let unlock = state.clone();
 					kit::group("CAN UNLOCK WHELMO", None).child(
 						View()
-							.class(
-								"flex-row items-center gap-3 p-5 rounded-2xl border \
-								 border-[#2A2560] bg-[#141134]",
-							)
-							.child(theme::icon(Icon::Lock, "w-[18px] h-[18px] text-[#9A93D0]"))
+							.class(tint!(
+								"flex-row items-center gap-3 p-5 rounded-2xl border border-edge \
+								 bg-sunken"
+							))
+							.child(theme::icon(
+								Icon::Lock,
+								tint!("w-[18px] h-[18px] text-meta"),
+							))
 							.child(
 								Text("Unlock to manage owner devices.")
-									.class("flex-1 text-[13px] text-[#B4AEE0]"),
+									.class(tint!("flex-1 text-[13px] text-muted")),
 							)
 							.child(
 								Button("Unlock")
@@ -1864,20 +1892,19 @@ fn devices_view(
 	if devices.is_empty() {
 		list = list.child(
 			View()
-				.class(
-					"flex-row items-center gap-3 p-5 rounded-2xl border border-[#2A2560] \
-					 bg-[#141134]",
-				)
+				.class(tint!(
+					"flex-row items-center gap-3 p-5 rounded-2xl border border-edge bg-sunken"
+				))
 				.child(theme::icon(
 					Icon::Shield,
-					"w-[18px] h-[18px] text-[#9A93D0]",
+					tint!("w-[18px] h-[18px] text-meta"),
 				))
 				.child(
 					Text(
 						"Only your passphrase unlocks whelmo. Devices you enroll, such as a Mac \
 						 with Touch ID, show here.",
 					)
-					.class("flex-1 text-[13px] leading-relaxed text-[#B4AEE0]"),
+					.class(tint!("flex-1 text-[13px] leading-relaxed text-muted")),
 				),
 		);
 	} else {
@@ -1990,7 +2017,9 @@ fn device_row(
 		let (gone, is_this) = (id.clone(), this_mac);
 		text = text.child(
 			View()
-				.class("gap-3 mt-2 p-3 rounded-xl border border-[#7A2E45] bg-[#2A1222]")
+				.class(tint!(
+					"gap-3 mt-2 p-3 rounded-xl border border-bad-edge bg-bad-soft"
+				))
 				.child(
 					Text(format!(
 						"{} won't be able to unlock whelmo any more. Your passphrase still will.",
@@ -2042,7 +2071,14 @@ fn questions_tab(state: &State) -> Element {
 		move |questions| {
 			match questions {
 				Some(rows) => questions_view(&rows),
-				None => locked(&state, "Questions", "Unlock to read what agents asked."),
+				None => {
+					locked(
+						&state,
+						Tab::Questions,
+						"Questions",
+						"Unlock to read what agents asked.",
+					)
+				}
 			}
 		},
 	)
@@ -2056,7 +2092,7 @@ fn questions_view(rows: &[QuestionRow]) -> Element {
 	};
 	let view = View()
 		.class("gap-5")
-		.child(kit::page("Questions", subtitle, None));
+		.child(kit::page(Tab::Questions, "Questions", subtitle, None));
 	if rows.is_empty() {
 		return view.child(
 			kit::empty(
@@ -2098,7 +2134,7 @@ fn question_card(row: &QuestionRow) -> Element {
 				)
 				.child(kit::badge(tone, status)),
 		)
-		.child(Text(&row.question).class("text-base leading-6 font-semibold text-[#F4F1FF]"))
+		.child(Text(&row.question).class(tint!("text-base leading-6 font-semibold text-ink")))
 		.child(
 			View()
 				.class("gap-1")
@@ -2111,7 +2147,7 @@ fn question_card(row: &QuestionRow) -> Element {
 				.child(Text("What it was told").class(LABEL))
 				.child(
 					View()
-						.class("pl-3 border-l-2 border-[#4A4390]")
+						.class(tint!("pl-3 border-l-2 border-edge-strong"))
 						.child(Text(answer).class(BODY)),
 				)
 		}))
@@ -2149,7 +2185,14 @@ fn audit_tab(state: &State) -> Element {
 		move |audit| {
 			match audit {
 				Some((chain_ok, rows)) => audit_view(chain_ok, &rows),
-				None => locked(&state, "Audit log", "Unlock to read the audit log."),
+				None => {
+					locked(
+						&state,
+						Tab::Audit,
+						"Audit log",
+						"Unlock to read the audit log.",
+					)
+				}
 			}
 		},
 	)
@@ -2202,7 +2245,7 @@ fn audit_view(chain_ok: Option<bool>, rows: &[AuditRow]) -> Element {
 	};
 	let view = View()
 		.class("gap-5")
-		.child(kit::page("Audit log", subtitle, None))
+		.child(kit::page(Tab::Audit, "Audit log", subtitle, None))
 		.child(View().class("flex-row items-center gap-3").child(chain));
 	if rows.is_empty() {
 		return view.child(kit::empty(
@@ -2233,12 +2276,12 @@ fn audit_view(chain_ok: Option<bool>, rows: &[AuditRow]) -> Element {
 						.test_id(format!("audit-at-{}", row.seq))
 						.child(
 							Text(day)
-								.class("text-[13px] leading-5 text-[#9A93D0]")
+								.class(tint!("text-[13px] leading-5 text-meta"))
 								.accessibility_label(format!("{}, entry {}", row.at, row.seq)),
 						)
 						.children(clock.map(|clock| {
 							Text(clock)
-								.class("text-[13px] leading-4 tabular-nums text-[#9A93D0]")
+								.class(tint!("text-[13px] leading-4 tabular-nums text-meta"))
 								.aria_hidden(true)
 						})),
 				)
@@ -2247,7 +2290,7 @@ fn audit_view(chain_ok: Option<bool>, rows: &[AuditRow]) -> Element {
 						.class("flex-1 gap-1")
 						.child(
 							Text(&row.at)
-								.class("md:hidden text-xs leading-4 text-[#9A93D0]")
+								.class(tint!("md:hidden text-xs leading-4 text-meta"))
 								.accessibility_label(format!("{}, entry {}", row.at, row.seq)),
 						)
 						.child(Text(&row.actor).class(ROW_TITLE))
@@ -2259,7 +2302,7 @@ fn audit_view(chain_ok: Option<bool>, rows: &[AuditRow]) -> Element {
 						)
 						.children(row.outcome.strip_prefix("denied: ").map(|reason| {
 							Text(format!("Blocked: {}", denied_words(reason)))
-								.class("text-[13px] text-[#FF8FA3]")
+								.class(tint!("text-[13px] text-bad"))
 						})),
 				)
 				.child(if row.action == "pair.request" {
@@ -2301,31 +2344,37 @@ fn outcome_badge(outcome: &str) -> Element {
 
 /// A page that needs the vault: its title, and the passphrase asked for
 /// right here.
-fn locked(state: &State, title: &str, text: &str) -> Element {
+fn locked(state: &State, tab: Tab, title: &str, text: &str) -> Element {
 	View()
 		.class("gap-5")
-		.child(kit::page(title, "Private until you unlock whelmo.", None))
+		.child(kit::page(
+			tab,
+			title,
+			"Private until you unlock whelmo.",
+			None,
+		))
 		.child(lock_card(state, text))
 }
 
 fn lock_card(state: &State, text: &str) -> Element {
 	View()
-		.class(
-			"items-center gap-4 px-8 pt-10 pb-9 rounded-2xl border border-[#2A2560] bg-[#141134]",
-		)
+		.class(tint!(
+			"items-center gap-4 px-8 pt-10 pb-9 rounded-2xl border border-edge bg-sunken"
+		))
 		.child(
 			View()
-				.class("w-14 h-14 items-center justify-center rounded-2xl bg-[#251F5C]")
-				.child(theme::icon(Icon::Lock, "w-7 h-7 text-[#C9C3F0]")),
+				.class(tint!(
+					"w-14 h-14 items-center justify-center rounded-2xl bg-violet-soft"
+				))
+				.child(theme::icon(Icon::Lock, tint!("w-7 h-7 text-body"))),
 		)
 		.child(
 			View()
 				.class("items-center gap-1.5")
-				.child(Text("whelmo is locked").class("text-xl font-bold text-[#F4F1FF]"))
-				.child(
-					Text(text.to_owned())
-						.class("max-w-[380px] text-sm leading-relaxed text-center text-[#B4AEE0]"),
-				),
+				.child(Text("whelmo is locked").class(tint!("text-xl font-bold text-ink")))
+				.child(Text(text.to_owned()).class(tint!(
+					"max-w-[380px] text-sm leading-relaxed text-center text-muted"
+				))),
 		)
 		.child(
 			View()
@@ -2571,13 +2620,75 @@ fn revoke_device(state: &State, id: &str, this_mac: bool) {
 	}
 }
 
-/// The foot of the sidebar: whether the vault is open, and the way to lock
-/// or unlock it.
+/// The three appearances, in the order the narrow sidebar steps through them.
+const APPEARANCES: [(Appearance, &str, Icon); 3] = [
+	(Appearance::System, "Match this computer", Icon::Auto),
+	(Appearance::Light, "Light", Icon::Sun),
+	(Appearance::Dark, "Dark", Icon::Moon),
+];
+
+/// Light, dark, or as the computer is set. The window changes at once; the
+/// service keeps the choice for the next time it opens.
+fn appearance_switch(state: &State) -> Element {
+	let snapshot = state.snapshot;
+	let state = state.clone();
+	For(
+		move || vec![snapshot.with(|s| s.appearance)],
+		|chosen| *chosen,
+		move |chosen| {
+			let pick = |choice: Appearance| {
+				let state = state.clone();
+				move || {
+					theme::wear(choice);
+					state.snapshot.update(|s| s.appearance = choice);
+					state.send(Command::Appearance { choice });
+				}
+			};
+			let at = APPEARANCES
+				.iter()
+				.position(|(choice, ..)| *choice == chosen)
+				.unwrap_or(0);
+			let (_, name, icon) = APPEARANCES[at];
+			let next = APPEARANCES[(at + 1) % APPEARANCES.len()].0;
+			View()
+				.child(
+					View()
+						.class(kit::SEGMENTS_FULL)
+						.class("flex-nowrap max-md:hidden")
+						.role(Role::RadioGroup)
+						.aria_label("Appearance")
+						.children(APPEARANCES.map(|(choice, name, icon)| {
+							kit::option_icon(
+								icon,
+								name,
+								choice == chosen,
+								format!("appearance-{}", name.to_lowercase().replace(' ', "-")),
+								pick(choice),
+							)
+						})),
+				)
+				.child(
+					Pressable(format!("Appearance: {name}"))
+						.class(tint!(
+							"md:hidden h-10 items-center justify-center rounded-xl border \
+							 border-edge bg-sunken hover:bg-control-hover active:bg-control-press"
+						))
+						.test_id("appearance-next")
+						.on_press(pick(next))
+						.child(theme::icon(icon, tint!("w-[18px] h-[18px] text-body"))),
+				)
+		},
+	)
+}
+
+/// The foot of the sidebar: light or dark, whether the vault is open, and the
+/// way to lock or unlock it.
 fn owner_box(state: &State) -> Element {
 	let snapshot = state.snapshot;
 	let (unlock, lock) = (state.clone(), state.clone());
 	View()
-		.class("gap-2")
+		.class("gap-3")
+		.child(appearance_switch(state))
 		.child(Show(
 			move || snapshot.with(|s| s.owner.is_none()),
 			move || locked_box(&unlock),
@@ -2593,23 +2704,32 @@ fn locked_box(state: &State) -> Element {
 	let snapshot = state.snapshot;
 	let unlocking = state.unlocking;
 	View()
-		.class("gap-2 p-3 rounded-xl border border-[#2A2560] bg-[#141134] max-md:p-0")
+		.class(tint!(
+			"gap-2 p-3 rounded-xl border border-edge bg-sunken max-md:p-0"
+		))
 		.child(
 			Pressable("Unlock")
-				.class("md:hidden h-10 items-center justify-center rounded-lg hover:bg-[#221E4F]")
+				.class(tint!(
+					"md:hidden h-10 items-center justify-center rounded-lg hover:bg-control-hover"
+				))
 				.test_id("unlock-open-compact")
 				.on_press(move || unlocking.set(true))
-				.child(theme::icon(Icon::Lock, "w-[18px] h-[18px] text-[#C9C3F0]")),
+				.child(theme::icon(
+					Icon::Lock,
+					tint!("w-[18px] h-[18px] text-body"),
+				)),
 		)
 		.child(
 			View()
 				.class("flex-row items-center gap-2 max-md:hidden")
-				.child(theme::icon(Icon::Lock, "w-4 h-4 text-[#C9C3F0]"))
-				.child(Text("Locked").class("text-[13px] font-semibold text-[#F4F1FF]")),
+				.child(theme::icon(Icon::Lock, tint!("w-4 h-4 text-body")))
+				.child(Text("Locked").class(tint!("text-[13px] font-semibold text-ink"))),
 		)
 		.child(
 			Text(move || snapshot.with(locked_detail))
-				.class("pb-1 text-[13px] leading-snug text-[#B4AEE0] max-md:hidden")
+				.class(tint!(
+					"pb-1 text-[13px] leading-snug text-muted max-md:hidden"
+				))
 				.test_id("locked-state"),
 		)
 		.child(
@@ -2648,10 +2768,14 @@ fn lock_box(state: &State) -> Element {
 	let state = state.clone();
 	let compact = state.clone();
 	View()
-		.class("gap-2 p-3 rounded-xl border border-[#2A2560] bg-[#141134] max-md:p-0")
+		.class(tint!(
+			"gap-2 p-3 rounded-xl border border-edge bg-sunken max-md:p-0"
+		))
 		.child(
 			Pressable("Lock now")
-				.class("md:hidden h-10 items-center justify-center rounded-lg hover:bg-[#221E4F]")
+				.class(tint!(
+					"md:hidden h-10 items-center justify-center rounded-lg hover:bg-control-hover"
+				))
 				.test_id("lock-compact")
 				.on_press(move || {
 					compact.unlocking.set(false);
@@ -2659,14 +2783,14 @@ fn lock_box(state: &State) -> Element {
 				})
 				.child(theme::icon(
 					Icon::Shield,
-					"w-[18px] h-[18px] text-[#5BE0B3]",
+					tint!("w-[18px] h-[18px] text-good"),
 				)),
 		)
 		.child(
 			View()
 				.class("flex-row items-center gap-2 max-md:hidden")
-				.child(theme::icon(Icon::Shield, "w-4 h-4 text-[#5BE0B3]"))
-				.child(Text("Unlocked").class("text-[13px] font-semibold text-[#F4F1FF]")),
+				.child(theme::icon(Icon::Shield, tint!("w-4 h-4 text-good")))
+				.child(Text("Unlocked").class(tint!("text-[13px] font-semibold text-ink"))),
 		)
 		.child(
 			Text(move || {
@@ -2677,7 +2801,9 @@ fn lock_box(state: &State) -> Element {
 						.unwrap_or_default()
 				})
 			})
-			.class("pb-1 text-[13px] leading-snug text-[#B4AEE0] max-md:hidden")
+			.class(tint!(
+				"pb-1 text-[13px] leading-snug text-muted max-md:hidden"
+			))
 			.test_id("unlocked-until"),
 		)
 		.child(
@@ -2750,10 +2876,10 @@ fn unlock_form(state: &State) -> Element {
 				)
 				.child(
 					Button("Unlock")
-						.class(
-							"px-4 py-2.5 rounded-lg bg-[#5B4BD6] text-white text-[13px] \
-							 font-semibold hover:bg-[#6656E0] active:bg-[#4A3BB8]",
-						)
+						.class(tint!(
+							"px-4 py-2.5 rounded-lg bg-accent text-white text-[13px] \
+							 font-semibold hover:bg-accent-hover active:bg-accent-press"
+						))
 						.test_id("unlock")
 						.on_press(move || {
 							submit_passphrase(&submit, submit.passphrase.get_untracked());
@@ -2778,7 +2904,7 @@ fn unlock_form(state: &State) -> Element {
 					})
 				})
 			})
-			.class("text-xs leading-relaxed text-center text-[#9A93D0]")
+			.class(tint!("text-xs leading-relaxed text-center text-meta"))
 			.test_id("unlock-reason"),
 		)
 }
@@ -2880,6 +3006,7 @@ mod tests {
 				error: true,
 			}),
 			opens_at_login: Some(false),
+			appearance: Appearance::System,
 			..Snapshot::default()
 		}
 	}
@@ -3705,6 +3832,93 @@ mod tests {
 				ids: vec!["rec-s1".into(), "rec-s2".into()]
 			}]
 		);
+	}
+
+	/// The window drawn in one appearance, whatever the computer is set to.
+	fn harness_in(choice: leptoskit::native::Appearance) -> (WidgetTester, State) {
+		let state = State::new(Arc::new(|_| {}));
+		state.snapshot.set(unlocked());
+		let view = state.clone();
+		let tester = WidgetTester::new(
+			move || {
+				let mut window = View().class("flex-1").child(Screen(view.clone()));
+				window.props.appearance = Some(choice);
+				window
+			},
+			900.0,
+			1600.0,
+		)
+		.unwrap();
+		(tester, state)
+	}
+
+	#[test]
+	fn every_word_can_be_read_in_light_and_in_dark() {
+		use leptoskit::native::Appearance;
+
+		for choice in [Appearance::Light, Appearance::Dark] {
+			for tab in [
+				"Now",
+				"Calls",
+				"Clips",
+				"History",
+				"Capture",
+				"Devices",
+				"Agents",
+				"Questions",
+				"Audit",
+			] {
+				let (mut tester, state) = harness_in(choice);
+				tester.tap(&Finder::test_id(format!("tab-{tab}"))).unwrap();
+				if tab == "History" {
+					answer(&state);
+				}
+				tester.pump();
+				// Each appearance really is drawn in its own colours.
+				let window = tint!("bg-window").split(' ').map(|class| {
+					let hex = class.rsplit_once("[#").expect("a colour").1;
+					u32::from_str_radix(&hex[..6], 16).expect("a hex colour")
+				});
+				let window: Vec<_> = window.collect();
+				let drawn = crate::palette::backgrounds(&tester);
+				let dark = choice == Appearance::Dark;
+				assert!(
+					drawn.contains(&window[usize::from(dark)]),
+					"{tab}, {choice}"
+				);
+				assert!(
+					!drawn.contains(&window[usize::from(!dark)]),
+					"{tab}, {choice}"
+				);
+				let faint = crate::palette::faint_words(&tester);
+				assert!(faint.is_empty(), "{tab}, {choice}: {faint:?}");
+			}
+		}
+	}
+
+	#[test]
+	fn the_appearance_switch_sends_the_choice_and_marks_it() {
+		let (mut tester, state, sent) = harness(unlocked());
+		for (test, choice) in [
+			("appearance-dark", Appearance::Dark),
+			("appearance-light", Appearance::Light),
+			("appearance-match-this-computer", Appearance::System),
+		] {
+			tester.tap(&Finder::test_id(test)).unwrap();
+			tester.pump();
+			assert_eq!(state.snapshot.get_untracked().appearance, choice);
+			assert_eq!(
+				sent.lock().unwrap().pop(),
+				Some(Command::Appearance { choice })
+			);
+		}
+		// The narrow sidebar has one button that steps through the three.
+		tester.resize(640.0, 900.0).unwrap();
+		for choice in [Appearance::Light, Appearance::Dark, Appearance::System] {
+			tester.tap(&Finder::test_id("appearance-next")).unwrap();
+			tester.pump();
+			assert_eq!(state.snapshot.get_untracked().appearance, choice);
+		}
 	}
 
 	#[test]

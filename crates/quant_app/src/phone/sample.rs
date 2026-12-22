@@ -49,6 +49,7 @@ use super::ask;
 use super::ask::AskUiState;
 use super::vault;
 use super::vault::VaultUiState;
+use crate::palette::tint;
 use crate::slot;
 use crate::theme;
 
@@ -157,10 +158,10 @@ pub(crate) fn header(sample_state: &State, on_exit: impl Fn() + Send + Sync + 's
 		)
 		.child(
 			View()
-				.class(
+				.class(tint!(
 					"flex-row items-center justify-between gap-3 px-3.5 py-2.5 rounded-2xl border \
-					 border-[#3A3380] bg-[#17143A]",
-				)
+					 border-edge-strong bg-card"
+				))
 				.test_id("sample-banner")
 				.child(
 					View()
@@ -194,7 +195,9 @@ fn segment_bar(sample_state: &State) -> Element {
 		Clone::clone,
 		move |active| {
 			View()
-				.class("flex-row gap-1 p-1 rounded-2xl border border-[#2A2560] bg-[#17143A]")
+				.class(tint!(
+					"flex-row gap-1 p-1 rounded-2xl border border-edge bg-card"
+				))
 				.test_id("sample-segment-bar")
 				.children(SEGMENTS.into_iter().map(|tab| {
 					let pick = state.clone();
@@ -206,13 +209,7 @@ fn segment_bar(sample_state: &State) -> Element {
 						}
 					};
 					Button(label)
-						.class(if is_active {
-							"flex-1 py-2.5 rounded-xl bg-[#6B5BF5] text-white text-sm \
-							 font-semibold active:bg-[#5A4AE6]"
-						} else {
-							"flex-1 py-2.5 rounded-xl text-[#A9A3D6] text-sm font-medium \
-							 active:bg-[#221E4F]"
-						})
+						.class(super::segment_button(is_active))
 						.accessibility_label(a11y)
 						.test_id(id)
 						.on_press(move || pick.select_segment(tab))
@@ -269,6 +266,7 @@ fn handle_action(vault_ui: RwSignal<VaultUiState>, action: Action) {
 		Action::Command(_)
 		| Action::Allow(_)
 		| Action::ResetStorage
+		| Action::KeepAppearance(_)
 		| Action::PushPairLinkToWatch
 		| Action::ScanBleSensors
 		| Action::ToggleLiveWorkout

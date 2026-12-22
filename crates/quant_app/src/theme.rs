@@ -1,20 +1,19 @@
-//! The phone's one palette, and the mark it draws.
+//! The phone's shared classes, the mark and the icons.
 //!
-//! whelmo uses a night palette. Each color is picked against `#0E0C24`, so
-//! the system controls (such as the collecting switch) draw dark too. The
-//! phone and the desktop window share the mark and the icons; the window's
-//! own classes are in [`crate::ui`].
+//! Colours are named in [`crate::palette`], each with a light and a dark
+//! value. The phone and the desktop window share the mark, the icons and the
+//! hue each icon wears; the window's own classes are in [`crate::ui`].
 
 use std::sync::OnceLock;
 
-use leptoskit::native::Color;
 use leptoskit::native::Paint;
 use leptoskit::native::PathData;
-#[cfg(companion_ui)]
 use leptoskit::native::Role;
 use leptoskit::native::Stroke;
 use leptoskit::native::VectorPath;
 use leptoskit::native::ViewBox;
+#[cfg(companion_ui)]
+use leptoskit::native::reactive::Show;
 use leptoskit::prelude::Element;
 #[cfg(companion_ui)]
 use leptoskit::prelude::Pressable;
@@ -22,12 +21,20 @@ use leptoskit::prelude::Pressable;
 use leptoskit::prelude::Text;
 use leptoskit::prelude::Vector;
 use leptoskit::prelude::View;
+#[cfg(any(companion_ui, not(feature = "phone")))]
+use quant_model::Appearance;
+
+use crate::palette::Hue;
+use crate::palette::tint;
 
 #[path = "../../../assets/brand/geometry.rs"]
 mod geometry;
 
-/// The full-screen container: night fills the window.
-pub const SCREEN: &str = "flex-1 min-h-screen bg-[#0E0C24]";
+/// The full-screen container.
+pub const SCREEN: &str = tint!("flex-1 min-h-screen bg-window");
+/// The launch screen's background, in both appearances: the system draws the
+/// same colour before the app does.
+pub const NIGHT: &str = "bg-[#0E0C24]";
 /// The phone's one column: it fills a phone and stops at a readable width on
 /// a tablet or an unfolded screen. The header and the content share it, so
 /// their edges line up.
@@ -41,91 +48,95 @@ pub const CONTENT: &str = "pt-5 pb-safe-offset-8";
 /// space where it would have been. Anything that comes and goes carries its
 /// own margin instead: `mb-4` for a card, `mt-*` for a line inside one.
 pub const STACK: &str = "gap-4";
-/// A bordered card on the night background.
-pub const CARD: &str = "gap-4 p-5 rounded-3xl border border-[#2A2560] bg-[#17143A]";
+/// A bordered card on the screen.
+pub const CARD: &str = tint!("gap-4 p-5 rounded-3xl border border-edge bg-card");
 /// The raised card that holds the current headline.
-pub const HERO: &str = "gap-4 p-5 rounded-3xl border border-[#3A3380] bg-[#1E1A4A]";
+pub const HERO: &str = tint!("gap-4 p-5 rounded-3xl border border-edge-strong bg-control");
 // Every text names its line height. One left to the font is measured a little
 // shorter than iPhone draws it, which cuts off the tails of its letters.
 
 /// A stage or card title.
-pub const TITLE: &str = "text-2xl font-bold leading-snug text-[#F4F1FF]";
+pub const TITLE: &str = tint!("text-2xl font-bold leading-snug text-ink");
 /// A card's heading.
-pub const HEADING: &str = "text-lg leading-6 font-semibold text-[#F4F1FF]";
+pub const HEADING: &str = tint!("text-lg leading-6 font-semibold text-ink");
 /// The name of a row.
-pub const LABEL: &str = "text-base leading-[22px] font-semibold text-[#F4F1FF]";
+pub const LABEL: &str = tint!("text-base leading-[22px] font-semibold text-ink");
 /// The small kicker above a title.
-pub const EYEBROW: &str = "text-xs leading-4 font-semibold text-[#9D90FF]";
+pub const EYEBROW: &str = tint!("text-xs leading-4 font-semibold text-accent-ink");
 /// A paragraph of explanation.
-pub const BODY: &str = "text-base leading-relaxed text-[#E4E0FA]";
+pub const BODY: &str = tint!("text-base leading-relaxed text-body");
 /// Secondary explanation, one step quieter than [`BODY`].
-pub const MUTED: &str = "text-sm leading-relaxed text-[#A9A3D6]";
+pub const MUTED: &str = tint!("text-sm leading-relaxed text-muted");
 /// The smallest label: a hint or a count.
-pub const CAPTION: &str = "text-xs leading-normal text-[#8A83C4]";
+pub const CAPTION: &str = tint!("text-xs leading-normal text-meta");
 /// Why something failed.
-pub const PROBLEM: &str = "text-sm leading-relaxed text-[#FF8FA3]";
+pub const PROBLEM: &str = tint!("text-sm leading-relaxed text-bad");
 /// A large count, such as what is waiting to be delivered.
-pub const STAT: &str = "text-4xl leading-[44px] font-bold text-[#FF7A59]";
+pub const STAT: &str = tint!("text-4xl leading-[44px] font-bold text-coral");
 /// The one main action on a screen.
-pub const PRIMARY: &str =
-	"px-5 py-4 rounded-2xl bg-[#6B5BF5] text-white text-base font-semibold active:bg-[#5A4AE6]";
+pub const PRIMARY: &str = tint!(
+	"px-5 py-4 rounded-2xl bg-accent text-white text-base font-semibold active:bg-accent-press"
+);
 /// A second action beside a main one.
 pub const SECONDARY: &str =
-	"px-5 py-4 rounded-2xl bg-[#221E4F] text-[#E4E0FA] text-base font-medium active:bg-[#2C2763]";
+	tint!("px-5 py-4 rounded-2xl bg-quiet text-body text-base font-medium active:bg-control-press");
 /// A third action: a text-weight button that leaves the layout alone.
 pub const QUIET: &str =
-	"px-4 py-3 rounded-xl text-[#A9A3D6] text-sm font-medium active:bg-[#221E4F]";
+	tint!("px-4 py-3 rounded-xl text-muted text-sm font-medium active:bg-control-hover");
 /// A text-weight step back at the top of a page, flush with the column.
 pub const QUIET_START: &str =
-	"self-start min-h-[44px] px-0 py-3 text-[#C0B9EF] text-sm font-medium active:text-[#F4F1FF]";
+	tint!("self-start min-h-[44px] px-0 py-3 text-link text-sm font-medium active:text-ink");
 /// The same weight as the last thing in a card: a full touch target whose
 /// text still sits on the card's own padding.
-pub const QUIET_END: &str = "self-start min-h-[44px] -mt-2 -mb-3 px-0 py-3 text-[#C0B9EF] text-sm \
-                             font-medium active:text-[#F4F1FF]";
+pub const QUIET_END: &str = tint!(
+	"self-start min-h-[44px] -mt-2 -mb-3 px-0 py-3 text-link text-sm font-medium active:text-ink"
+);
 /// Compact secondary action for inline toolbars, segment headers, and cards.
 pub const COMPACT: &str =
-	"px-3.5 py-2 rounded-xl bg-[#221E4F] text-[#E4E0FA] text-sm font-medium active:bg-[#2C2763]";
+	tint!("px-3.5 py-2 rounded-xl bg-quiet text-body text-sm font-medium active:bg-control-press");
 /// Compact primary action for inline toggles and active chips.
-pub const COMPACT_ACTIVE: &str =
-	"px-3.5 py-2 rounded-xl bg-[#6B5BF5] text-white text-sm font-semibold active:bg-[#5A4AE6]";
+pub const COMPACT_ACTIVE: &str = tint!(
+	"px-3.5 py-2 rounded-xl bg-accent text-white text-sm font-semibold active:bg-accent-press"
+);
 /// A row beneath the first in a card.
-pub const ROW: &str = "gap-2 pt-4 border-t border-[#2A2560]";
+pub const ROW: &str = tint!("gap-2 pt-4 border-t border-edge");
 /// The tile behind a row's icon.
-pub const TILE: &str = "w-10 h-10 rounded-xl items-center justify-center bg-[#251F5C]";
+pub const TILE: &str = "w-10 h-10 rounded-xl items-center justify-center";
 /// The tile behind a granted row's icon.
-pub const TILE_OK: &str = "w-10 h-10 rounded-xl items-center justify-center bg-[#123A30]";
+pub const TILE_OK: &str = tint!("w-10 h-10 rounded-xl items-center justify-center bg-good-soft");
 /// The tile behind a row that needs attention.
-pub const TILE_WARN: &str = "w-10 h-10 rounded-xl items-center justify-center bg-[#3D2E14]";
+pub const TILE_WARN: &str = tint!("w-10 h-10 rounded-xl items-center justify-center bg-warn-soft");
 /// The tile behind a row that has stopped.
-pub const TILE_BAD: &str = "w-10 h-10 rounded-xl items-center justify-center bg-[#3D1626]";
+pub const TILE_BAD: &str = tint!("w-10 h-10 rounded-xl items-center justify-center bg-bad-soft");
 /// A row's icon.
-pub const ICON: &str = "w-5 h-5 text-[#9D90FF]";
+pub const ICON: &str = tint!("w-5 h-5 text-accent-ink");
 /// A granted row's icon.
-pub const ICON_OK: &str = "w-5 h-5 text-[#5BE0B3]";
+pub const ICON_OK: &str = tint!("w-5 h-5 text-good");
 /// An icon that needs attention.
-pub const ICON_WARN: &str = "w-5 h-5 text-[#FFC46B]";
+pub const ICON_WARN: &str = tint!("w-5 h-5 text-warn");
 /// An icon that has stopped.
-pub const ICON_BAD: &str = "w-5 h-5 text-[#FF8FA3]";
+pub const ICON_BAD: &str = tint!("w-5 h-5 text-bad");
 
-/// The mark's violet.
-pub const VIOLET: Color = Color::rgba(0x9D, 0x90, 0xFF, 0xFF);
-/// The sun above the wave.
-pub const CORAL: Color = Color::rgba(0xFF, 0x7A, 0x59, 0xFF);
-
-/// These layers share the same frame as the static mark and system splash.
-#[cfg(any(not(target_arch = "wasm32"), feature = "phone"))]
-pub fn mark_wave() -> Element {
+/// One part of the mark, in the colour of `ink`.
+fn mark_part(path: VectorPath, ink: &'static str) -> Element {
 	Vector(geometry::mark_box())
 		.class("absolute inset-0")
-		.path(geometry::wave().fill(VIOLET))
+		.class(ink)
+		.path(path.fill(Paint::CurrentColor))
+}
+
+/// The launch wave. The launch screen is night in both appearances, as the
+/// system draws it before the app runs, so its parts keep one colour. They
+/// share the same frame as the static mark and the system splash.
+#[cfg(any(not(target_arch = "wasm32"), feature = "phone"))]
+pub fn mark_wave() -> Element {
+	mark_part(geometry::wave(), "text-[#9D90FF]")
 }
 
 /// The sun moves independently of the wave on launch.
 #[cfg(any(not(target_arch = "wasm32"), feature = "phone"))]
 pub fn mark_sun() -> Element {
-	Vector(geometry::mark_box())
-		.class("absolute inset-0")
-		.path(geometry::sun().fill(CORAL))
+	mark_part(geometry::sun(), "text-[#FF7A59]")
 }
 
 /// What a [`pill`] says about the thing beside it.
@@ -145,9 +156,9 @@ pub enum Pill {
 #[cfg(companion_ui)]
 pub fn pill(kind: Pill, text: impl Into<String>) -> Element {
 	let (frame, ink) = match kind {
-		Pill::Ok => ("bg-[#123A30]", "text-[#5BE0B3]"),
-		Pill::Warn => ("bg-[#3D2E14]", "text-[#FFC46B]"),
-		Pill::Muted => ("bg-[#221E4F]", "text-[#A9A3D6]"),
+		Pill::Ok => (tint!("bg-good-soft"), tint!("text-good")),
+		Pill::Warn => (tint!("bg-warn-soft"), tint!("text-warn")),
+		Pill::Muted => (tint!("bg-quiet"), tint!("text-muted")),
 	};
 	View().class("px-2.5 py-1 rounded-full").class(frame).child(
 		Text(text.into())
@@ -160,20 +171,38 @@ pub fn pill(kind: Pill, text: impl Into<String>) -> Element {
 #[cfg(companion_ui)]
 pub fn code(text: impl Into<String>, test: &str) -> Element {
 	View()
-		.class("p-4 rounded-2xl border border-[#2A2560] bg-[#0B0A1D]")
+		.class(tint!("p-4 rounded-2xl border border-edge bg-well"))
 		.child(
 			Text(text.into())
-				.class("text-sm leading-relaxed text-[#CFC8FF]")
+				.class(tint!("text-sm leading-relaxed text-body"))
 				.test_id(test),
 		)
 }
 
-/// The box around a text field.
+/// The box around a text field, with a `hint` while it is `empty`. The hint is
+/// drawn here, behind the input: a phone colours its own placeholder for the
+/// system's appearance, which may not be the one chosen in whelmo.
 #[cfg(companion_ui)]
-pub fn field(input: Element) -> Element {
+pub fn field(
+	input: Element,
+	hint: &'static str,
+	empty: impl Fn() -> bool + Send + Sync + 'static,
+) -> Element {
 	View()
-		.class("px-4 rounded-2xl border border-[#3A3380] bg-[#0B0A1D]")
-		.child(input.class("min-h-[54px] bg-transparent border-0 text-base text-[#F4F1FF]"))
+		.class(tint!(
+			"relative px-4 rounded-2xl border border-outline bg-field"
+		))
+		.child(
+			View()
+				.class("absolute inset-0 px-4 justify-center")
+				.aria_hidden(true)
+				.child(Show(empty, move || {
+					Text(hint).class(tint!("text-base leading-6 text-meta"))
+				})),
+		)
+		.child(input.class(tint!(
+			"min-h-[54px] bg-transparent border-0 text-base text-ink"
+		)))
 }
 
 /// The collecting switch and its like, drawn the same on every phone. A
@@ -196,25 +225,27 @@ pub fn switch(
 			View()
 				.class("flex-row items-center w-[52px] h-8 px-[3px] rounded-[16px] border")
 				.class(if on {
-					"justify-end border-[#9D90FF] bg-[#6B5BF5]"
+					tint!("justify-end border-outline-hover bg-accent")
 				} else {
-					"justify-start border-[#756BC2] bg-[#221E4F]"
+					tint!("justify-start border-outline bg-quiet")
 				})
 				.child(View().class("w-6 h-6 rounded-[12px]").class(if on {
 					"bg-white"
 				} else {
-					"bg-[#B4AEE0]"
+					tint!("bg-knob")
 				})),
 		)
 }
 
 /// The complete whelmo mark in a square frame.
 pub fn logo(size: &'static str) -> Element {
-	Vector(geometry::mark_box())
+	View()
+		.class("relative")
 		.class(size)
-		.path(geometry::wave().fill(VIOLET))
-		.path(geometry::sun().fill(CORAL))
+		.role(Role::Img)
 		.accessibility_label("whelmo")
+		.child(mark_part(geometry::wave(), tint!("text-brand")).aria_hidden(true))
+		.child(mark_part(geometry::sun(), tint!("text-live")).aria_hidden(true))
 }
 
 /// The six outlined letters, centred within the caller's frame.
@@ -222,11 +253,26 @@ pub fn wordmark(size: &'static str) -> Element {
 	geometry::wordmark().class(size).class("text-[#F4F1FF]")
 }
 
+#[cfg(any(companion_ui, not(feature = "phone")))]
+/// Draw the app light, dark, or as the computer or phone is set.
+pub(crate) fn wear(choice: Appearance) {
+	use leptoskit::appearance;
+
+	let choice = match choice {
+		Appearance::System => appearance::Appearance::System,
+		Appearance::Light => appearance::Appearance::Light,
+		Appearance::Dark => appearance::Appearance::Dark,
+	};
+	if appearance::get_untracked() != choice {
+		appearance::set(choice);
+	}
+}
+
 /// The five outlined letters that follow the mark, where the mark is the W.
 pub fn wordmark_after_mark(size: &'static str) -> Element {
 	geometry::wordmark_after_mark()
 		.class(size)
-		.class("text-[#F4F1FF]")
+		.class(tint!("text-ink"))
 }
 
 /// A line icon, drawn in a 24 x 24 box.
@@ -299,10 +345,16 @@ pub enum Icon {
 	Warn,
 	/// Three dots: more actions.
 	More,
+	/// A sun: the light appearance.
+	Sun,
+	/// A crescent: the dark appearance.
+	Moon,
+	/// A half-filled disc: the device's own appearance.
+	Auto,
 }
 
 /// Number of [`Icon`] variants, used to size the path cache.
-const ICON_COUNT: usize = 33;
+const ICON_COUNT: usize = 36;
 
 /// Parsed icon paths, populated lazily on first draw of each variant.
 static ICON_PATHS: [OnceLock<VectorPath>; ICON_COUNT] = [const { OnceLock::new() }; ICON_COUNT];
@@ -388,10 +440,45 @@ impl Icon {
 				"M6 12a1 1 0 1 1-2 0a1 1 0 0 1 2 0zM13 12a1 1 0 1 1-2 0a1 1 0 0 1 2 0zM20 12a1 1 0 \
 				 1 1-2 0a1 1 0 0 1 2 0z"
 			}
+			Icon::Sun => {
+				"M12 16a4 4 0 1 0 0-8a4 4 0 0 0 0 8zM12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6L7 7M17 \
+				 17l1.4 1.4M5.6 18.4L7 17M17 7l1.4-1.4"
+			}
+			Icon::Moon => "M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z",
+			Icon::Auto => {
+				"M12 21a9 9 0 1 0 0-18a9 9 0 0 0 0 18zM12 3v18M12 7.5l6.5-1.5M12 12h9M12 16.5l6.5 \
+				 1.5"
+			}
 			Icon::Note => {
 				"M6 3h9l4 4v13a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM8.5 12h7M8.5 \
 				 16h7M8.5 8h3"
 			}
+		}
+	}
+
+	/// The colour the icon wears: the same thing has the same colour on every
+	/// page, on the desktop and on the phone.
+	pub const fn hue(self) -> Hue {
+		match self {
+			Icon::Mic | Icon::Pulse | Icon::Sun => Hue::Coral,
+			Icon::Call | Icon::Shield | Icon::Check | Icon::Battery => Hue::Green,
+			Icon::Clip | Icon::Heart => Hue::Pink,
+			Icon::Clock | Icon::Screen | Icon::Search | Icon::Bluetooth => Hue::Blue,
+			Icon::Pin | Icon::Bell | Icon::Warn => Hue::Amber,
+			Icon::Phone | Icon::Watch | Icon::Sync | Icon::Keys | Icon::Link => Hue::Cyan,
+			Icon::Note | Icon::Chat | Icon::Motion => Hue::Lime,
+			Icon::Apps
+			| Icon::Key
+			| Icon::Lock
+			| Icon::Back
+			| Icon::Forward
+			| Icon::Play
+			| Icon::Close
+			| Icon::Trash
+			| Icon::Pencil
+			| Icon::More
+			| Icon::Moon
+			| Icon::Auto => Hue::Violet,
 		}
 	}
 
@@ -419,9 +506,17 @@ pub fn icon(icon: Icon, class: &'static str) -> Element {
 		.aria_hidden(true)
 }
 
-/// A row's icon in its tile.
+/// A row's icon in a tile of the icon's own colour.
 pub fn tile(icon: Icon) -> Element {
-	View().class(TILE).child(self::icon(icon, ICON))
+	hued_tile(icon, icon.hue())
+}
+
+/// An icon in a tile of `hue`.
+pub fn hued_tile(icon: Icon, hue: Hue) -> Element {
+	View()
+		.class(TILE)
+		.class(hue.soft())
+		.child(self::icon(icon, "w-5 h-5").class(hue.ink()))
 }
 
 /// A granted row's icon in its green tile.
@@ -479,6 +574,9 @@ mod tests {
 			Icon::Pencil,
 			Icon::Warn,
 			Icon::More,
+			Icon::Sun,
+			Icon::Moon,
+			Icon::Auto,
 		];
 		assert_eq!(all.len(), ICON_COUNT);
 		for icon in all {
@@ -488,14 +586,14 @@ mod tests {
 
 		let mark = logo("w-8 h-8");
 		assert_eq!(mark.props.accessibility_label.as_deref(), Some("whelmo"));
-		let drawing = mark.props.drawing.as_ref().expect("the static whelmo mark");
-		let wave = mark_wave();
-		let wave = wave.props.drawing.as_ref().expect("launch wave");
-		let sun = mark_sun();
-		let sun = sun.props.drawing.as_ref().expect("launch sun");
-		assert_eq!(drawing.view_box(), wave.view_box());
-		assert_eq!(drawing.view_box(), sun.view_box());
-		assert_eq!(drawing.paths(), [wave.paths(), sun.paths()].concat());
+		let drawing = |part: &Element| part.props.drawing.clone().expect("a part of the mark");
+		let launch = [mark_wave(), mark_sun()];
+		assert_eq!(mark.children.len(), launch.len());
+		for (part, launch) in mark.children.iter().zip(&launch) {
+			let (part, launch) = (drawing(part), drawing(launch));
+			assert_eq!(part.view_box(), launch.view_box());
+			assert_eq!(part.paths(), launch.paths(), "one shape in both places");
+		}
 		let name = wordmark("w-[68px] h-[24px]");
 		assert_eq!(name.props.accessibility_label.as_deref(), Some("whelmo"));
 		assert_eq!(

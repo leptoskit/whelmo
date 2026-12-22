@@ -21,6 +21,7 @@ use quant_model::phone::StatsAccess;
 use quant_model::phone::StatsState;
 
 use super::State;
+use crate::palette::tint;
 use crate::slot;
 use crate::theme;
 use crate::theme::Icon;
@@ -359,7 +360,7 @@ fn pending_card(
 				.child(Text("CODE").class(theme::CAPTION))
 				.child(
 					Text(code.to_owned())
-						.class("text-3xl leading-9 font-bold text-[#F4F1FF]")
+						.class(tint!("text-3xl leading-9 font-bold text-ink"))
 						.test_id("companion-code"),
 				),
 		)

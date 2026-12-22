@@ -22,6 +22,19 @@ pub struct Notice {
 	pub error: bool,
 }
 
+/// How the app looks, whatever the computer or phone is set to.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Appearance {
+	/// As the computer or phone is set, following it as it changes.
+	#[default]
+	System,
+	/// Always light.
+	Light,
+	/// Always dark.
+	Dark,
+}
+
 #[cfg(feature = "desktop")]
 pub use desktop::*;
 
@@ -30,6 +43,7 @@ mod desktop {
 	use serde::Deserialize;
 	use serde::Serialize;
 
+	use super::Appearance;
 	use super::Notice;
 
 	/// The service's capability name.
@@ -77,6 +91,9 @@ mod desktop {
 		pub opens_at_login: Option<bool>,
 		/// Touch ID on this Mac.
 		pub touch_id: TouchId,
+		/// Whether the window is light, dark, or as the computer is set.
+		#[serde(default)]
+		pub appearance: Appearance,
 	}
 
 	/// Touch ID on this Mac: a hardware key in the Secure Enclave that signs
@@ -421,6 +438,12 @@ mod desktop {
 		OpenAtLogin {
 			/// Whether to.
 			enabled: bool,
+		},
+		/// Show the window light, dark, or as the computer is set, now and
+		/// the next time it opens.
+		Appearance {
+			/// Which.
+			choice: Appearance,
 		},
 		/// Fetch a challenge for this Mac's Touch ID key to sign. Answers a
 		/// [`Reply`] whose data carries the challenge and the message.

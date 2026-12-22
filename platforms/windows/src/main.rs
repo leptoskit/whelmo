@@ -31,12 +31,14 @@ mod application {
 	use std::time::Duration;
 	use std::time::Instant;
 
+	use leptoskit::native::Appearance;
 	use leptoskit::native::RiveEnvironment;
 	use leptoskit::wasm::WasmHost;
 	use leptoskit::windows::WindowsBackend;
 	use leptoskit::windows::WindowsWindow;
 	use leptoskit::yoga::NodeId;
 	use leptoskit_bridge_ffi::app::PluginHost;
+	use quant_service::appearance::Opening;
 	use windows::Win32::Foundation::HWND;
 	use windows::Win32::Foundation::LPARAM;
 	use windows::Win32::Foundation::WPARAM;
@@ -76,6 +78,8 @@ mod application {
 		let cache = cache_dir()?;
 		let mut plugins = PluginHost::new(wake_from_plugin);
 		plugins.install_async(&mut app, quant_service::window::plugin(&cache)?)?;
+		let opening = Opening::new(WindowsWindow::is_dark_mode());
+		app.set_dark_mode(opening.dark());
 		let (width, height) = window.client_size()?;
 		app.start(width, height)?;
 
@@ -93,7 +97,15 @@ mod application {
 		install_viewport(&host, &window, &mounted, &failure);
 		let guests = leptoskit::codepush::dev::follow_environment(&wasm);
 		window.show();
-		let result = run_frames(&host, &plugins, &window, &mounted, &cache, guests.as_ref());
+		let result = run_frames(
+			&host,
+			&plugins,
+			&window,
+			&mounted,
+			&cache,
+			guests.as_ref(),
+			opening,
+		);
 		WINDOW.store(0, Ordering::Release);
 		result?;
 
@@ -170,11 +182,15 @@ mod application {
 		mounted: &Mounted,
 		cache: &Path,
 		guests: Option<&std::sync::mpsc::Receiver<Vec<u8>>>,
+		opening: Opening,
 	) -> runtime::AppResult<()> {
 		let interval = Duration::from_nanos(1_000_000_000 / 60);
 		let mut deadline = Instant::now();
 		let mut previous = None;
 		let mut pending = false;
+		// The first frames borrow the system's place for the kept choice of
+		// light or dark, until the guest shows that choice itself.
+		let mut opened = opening.follows_system();
 
 		while window.is_open() {
 			window.pump_messages();
@@ -194,6 +210,11 @@ mod application {
 				close_failed(window);
 
 				return Err(error.into());
+			}
+
+			if !opened && host.borrow().surface().appearance() != Appearance::System {
+				host.borrow_mut().set_dark_mode(opening.system());
+				opened = true;
 			}
 
 			if let Err(error) = remount(window, &host.borrow(), mounted) {

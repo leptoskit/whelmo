@@ -34,6 +34,7 @@ use quant_model::ReplyData;
 use quant_model::Span;
 
 use super::State;
+use super::Tab;
 use super::kit;
 use super::kit::CARD;
 use super::kit::DANGER;
@@ -49,6 +50,8 @@ use super::kit::RowAction;
 use super::kit::SECONDARY;
 use super::kit::SEGMENTS_FULL;
 use super::locked;
+use crate::palette::Hue;
+use crate::palette::tint;
 use crate::theme;
 use crate::theme::Icon;
 
@@ -132,6 +135,7 @@ pub fn tab(state: &State) -> Element {
 				}
 				return locked(
 					&state,
+					Tab::History,
 					"History",
 					"Your history is private, even from this window. Unlock to see what whelmo \
 					 captured and delete any of it.",
@@ -152,13 +156,14 @@ fn unlocked_view(state: &State) -> Element {
 	View()
 		.class("gap-5 max-md:gap-3")
 		.child(kit::page(
+			Tab::History,
 			"History",
 			"Everything whelmo captured, kept only on this computer. Find any moment, or delete \
 			 it for good.",
 			None,
 		))
 		.child(search(state))
-		.child(View().class(format!("{CARD} max-md:p-4")).child(For(
+		.child(kit::hero(Hue::Blue).class("max-md:p-4").child(For(
 			move || vec![panel.with(Top::of)],
 			Clone::clone,
 			move |part| controls(&top, &part),
@@ -181,7 +186,9 @@ fn search(state: &State) -> Element {
 	let state = state.clone();
 	let typed = state.history.with(|panel| panel.query.search.clone());
 	let input = TextInput()
-		.class("flex-1 h-11 bg-transparent border-0 text-sm text-[#F4F1FF]")
+		.class(tint!(
+			"flex-1 h-11 bg-transparent border-0 text-sm text-ink"
+		))
 		.value(typed)
 		.placeholder("Search what was said, typed or on screen")
 		.accessibility_label("Search your history")
@@ -201,13 +208,12 @@ fn search(state: &State) -> Element {
 			);
 		});
 	View()
-		.class(
-			"flex-row items-center gap-2 pl-3.5 pr-3 rounded-xl border border-[#756BC2] \
-			 bg-[#0B0A1F]",
-		)
+		.class(tint!(
+			"flex-row items-center gap-2 pl-3.5 pr-3 rounded-xl border border-outline bg-field"
+		))
 		.child(theme::icon(
 			Icon::Search,
-			"w-[18px] h-[18px] text-[#9A93D0]",
+			tint!("w-[18px] h-[18px] text-meta"),
 		))
 		.child(input)
 }
@@ -252,14 +258,19 @@ fn day_name(day: u32) -> String {
 fn day_step(icon: Icon, label: &str, enabled: bool, test: &str) -> Element {
 	Pressable(label.to_owned())
 		.class(if enabled {
-			"w-8 h-8 items-center justify-center rounded-lg border border-[#756BC2] bg-[#1E1A4A] \
-			 hover:bg-[#2A2466] active:bg-[#2A2466]"
+			tint!(
+				"w-8 h-8 items-center justify-center rounded-lg border border-outline bg-control \
+				 hover:bg-control-hover active:bg-control-hover"
+			)
 		} else {
-			"w-8 h-8 items-center justify-center rounded-lg border border-[#3A3380] opacity-40"
+			tint!(
+				"w-8 h-8 items-center justify-center rounded-lg border border-edge-strong \
+				 opacity-40"
+			)
 		})
 		.enabled(enabled)
 		.test_id(test.to_owned())
-		.child(theme::icon(icon, "w-4 h-4 text-[#F4F1FF]"))
+		.child(theme::icon(icon, tint!("w-4 h-4 text-ink")))
 }
 
 /// The day, the hour strip and the filters.
@@ -292,7 +303,9 @@ fn controls(state: &State, top: &Top) -> Element {
 				)
 				.child(
 					Text(&top.label)
-						.class("min-w-[72px] text-center text-[15px] font-semibold text-[#F4F1FF]")
+						.class(tint!(
+							"min-w-[72px] text-center text-[15px] font-semibold text-ink"
+						))
 						.test_id("history-day"),
 				)
 				.child(
@@ -380,7 +393,7 @@ fn hours(state: &State, query: &HistoryQuery, counts: &[u32]) -> Element {
 						.aria_label("Captures by hour")
 						.children(bars),
 				)
-				.child(View().class("h-px bg-[#6E6AA8]")),
+				.child(View().class(tint!("h-px bg-outline"))),
 		)
 		.child(labels)
 }
@@ -401,7 +414,7 @@ fn hour_bar(
 	Pressable(format!("{hour:02}:00, {}", items(u64::from(count))))
 		.aria_pressed(selected)
 		.class(if selected {
-			"flex-1 items-center justify-end rounded-[3px] border border-[#FF7A59] bg-[#221E4F]"
+			tint!("flex-1 items-center justify-end rounded-[3px] border border-live bg-quiet")
 		} else {
 			"flex-1 items-center justify-end rounded-[3px]"
 		})
@@ -418,17 +431,26 @@ fn hour_bar(
 		})
 		.child(
 			View()
-				.class(if selected {
-					"w-full rounded-sm bg-[#FF7A59]"
-				} else if count == 0 {
+				.class(if count == 0 {
 					"w-full"
 				} else {
-					"w-full rounded-sm bg-[#8B7CFF]"
+					time_of_day(hour)
 				})
 				.with_style(move |style| {
 					style.height = Dimension::Points(bar_height(count, busiest));
 				}),
 		)
+}
+
+/// An hour's colour: night, morning, afternoon and evening read apart along
+/// the day.
+const fn time_of_day(hour: u8) -> &'static str {
+	match hour {
+		0..6 => tint!("w-full rounded-sm bg-violet-fill"),
+		6..12 => tint!("w-full rounded-sm bg-amber-fill"),
+		12..18 => tint!("w-full rounded-sm bg-coral-fill"),
+		_ => tint!("w-full rounded-sm bg-blue-fill"),
+	}
 }
 
 /// A bar's height: a square-root scale keeps a quiet hour visible next to a
@@ -459,11 +481,11 @@ fn forget_recent(state: &State, confirm: Option<&Pending>) -> Element {
 		return confirm_span(state, *span, "history-recent");
 	}
 	View()
-		.class(
-			"flex-row flex-wrap items-center gap-2 px-5 py-3 rounded-2xl border border-[#2A2560]",
-		)
-		.child(theme::icon(Icon::Trash, "w-4 h-4 text-[#FF8FA3]"))
-		.child(Text("Delete the last").class("pr-1 text-[13px] font-medium text-[#FF8FA3]"))
+		.class(tint!(
+			"flex-row flex-wrap items-center gap-2 px-5 py-3 rounded-2xl border border-edge"
+		))
+		.child(theme::icon(Icon::Trash, tint!("w-4 h-4 text-bad")))
+		.child(Text("Delete the last").class(tint!("pr-1 text-[13px] font-medium text-bad")))
 		.children(
 			[(15, "15 min"), (60, "1 hour"), (24 * 60, "24 hours")]
 				.into_iter()
@@ -496,14 +518,14 @@ fn hour_banner(
 	let (all_day, delete) = (state.clone(), state.clone());
 	let query = query.clone();
 	View()
-		.class(
+		.class(tint!(
 			"flex-row flex-wrap items-center justify-between gap-2 px-5 py-3 rounded-2xl border \
-			 border-[#3A3380] bg-[#1E1A4A]",
-		)
+			 border-edge-strong bg-control"
+		))
 		.child(
 			View()
 				.class("flex-row items-center gap-2")
-				.child(theme::icon(Icon::Clock, "w-4 h-4 text-[#B7AEFF]"))
+				.child(theme::icon(Icon::Clock, tint!("w-4 h-4 text-link")))
 				.child(Text(hour_range(hour)).class(ROW_TITLE)),
 		)
 		.child(
@@ -559,7 +581,9 @@ fn confirm_span(state: &State, span: Span, id: &str) -> Element {
 	};
 	let (yes, no) = (state.clone(), state.clone());
 	View()
-		.class("gap-3 p-5 rounded-2xl border border-[#7A2E45] bg-[#2A1220]")
+		.class(tint!(
+			"gap-3 p-5 rounded-2xl border border-bad-edge bg-bad-soft"
+		))
 		.test_id(format!("{id}-question"))
 		.child(Text(question).class(ROW_TITLE).role(Role::Alert))
 		.child(
@@ -692,14 +716,14 @@ fn row_card(state: &State, row: &HistoryRow, asked: bool, first: bool) -> Elemen
 			more.push(RowAction::new(Icon::Play, "Play", play.clone()));
 			actions = actions.child(
 				Pressable(format!("Play {}", row.title))
-					.class(
+					.class(tint!(
 						"flex-row items-center gap-1.5 min-h-[32px] px-3 rounded-lg border \
-						 border-[#756BC2] bg-[#1E1A4A] hover:bg-[#2A2466] active:bg-[#2A2466]",
-					)
+						 border-outline bg-control hover:bg-control-hover active:bg-control-hover"
+					))
 					.test_id(format!("history-play-{id_first}"))
 					.on_press(play)
-					.child(theme::icon(Icon::Play, "w-3.5 h-3.5 text-[#F4F1FF]"))
-					.child(Text("Play").class("text-[13px] font-medium text-[#F4F1FF]")),
+					.child(theme::icon(Icon::Play, tint!("w-3.5 h-3.5 text-ink")))
+					.child(Text("Play").class(tint!("text-[13px] font-medium text-ink"))),
 			);
 		}
 		let (delete, id) = (state.clone(), id_first.clone());
@@ -734,7 +758,7 @@ fn row_card(state: &State, row: &HistoryRow, asked: bool, first: bool) -> Elemen
 				.class("gap-2 pt-2")
 				.child(
 					Text(what)
-						.class("text-[13px] font-semibold text-[#FF8FA3]")
+						.class(tint!("text-[13px] font-semibold text-bad"))
 						.role(Role::Alert),
 				)
 				.child(
@@ -758,9 +782,9 @@ fn row_card(state: &State, row: &HistoryRow, asked: bool, first: bool) -> Elemen
 		);
 	}
 	let frame = match (asked, first) {
-		(true, true) => "flex-row items-start gap-3 px-5 py-4 bg-[#2A1220]",
+		(true, true) => tint!("flex-row items-start gap-3 px-5 py-4 bg-bad-soft"),
 		(true, false) => {
-			"flex-row items-start gap-3 px-5 py-4 border-t border-[#2A2560] bg-[#2A1220]"
+			tint!("flex-row items-start gap-3 px-5 py-4 border-t border-edge bg-bad-soft")
 		}
 		(false, true) => LIST_FIRST,
 		(false, false) => LIST_ROW,

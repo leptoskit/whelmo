@@ -16,6 +16,12 @@ The menu-bar menu:
 
 The window has nine sections: **Now** (the daemon's version, each capture source, and the "Open whelmo at login" switch), **Capture** (what this Mac records, and what it never does), **History** (everything captured, a day at a time, and deleting any of it), **Calls** (notes and transcripts), **Clips** (play and rename saved moments), **Agents** (approve a pending pairing with the scopes and lookback you choose, deny it, or revoke a grant), **Questions** (what agents asked and answered), **Devices** (set up Touch ID and manage the owner devices that can unlock), and **Audit** (the last 50 entries and whether the hash chain verifies).
 
+### Light and dark
+
+The three buttons at the foot of the sidebar set how whelmo looks: **Match this computer**, **Light** or **Dark**. A narrow window has one button that steps through them. The choice is whelmo's own. It never changes the computer's setting, so whelmo can be light on a dark desktop, or dark on a light one. It is kept in `desktop.appearance.json` beside the app's identity file, and a new install matches the computer.
+
+Every colour has a light and a dark value in `crates/quant_app/src/palette.rs`. Name one in a class through `tint!`, as in `tint!("bg-card text-muted")`, rather than writing a hex colour. Tests in that file and in `ui.rs` and `phone.rs` check that every word can be read in both.
+
 ### Capture
 
 The Capture tab says what this Mac records, in plain words, with a switch for each part. It needs an owner session, like every change to capture, and each switch saves straight to the daemon; the tab redraws from what the daemon stored, so it never shows a setting whelmo is not using.

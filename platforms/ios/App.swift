@@ -170,7 +170,8 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         do {
             let controller = try applicationController()
             // The host keeps the screen above the home indicator; what shows
-            // below it is this view, in the app's own night.
+            // below it is this view. It is night, as the launch screen is,
+            // until leptoskit colours it to match the first screen.
             controller.view.backgroundColor = UIColor(
                 red: 14 / 255, green: 12 / 255, blue: 36 / 255, alpha: 1)
             window.rootViewController = controller

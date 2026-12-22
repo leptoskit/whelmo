@@ -20,6 +20,12 @@ final class MacApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var controller: LeptosKitMacViewController?
     private var terminating = false
     private static let windowSize = NSSize(width: 860, height: 780)
+    /// `window` in crates/quant_app/src/palette.rs.
+    private static let windowColor = NSColor(name: nil) { appearance in
+        appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+            ? NSColor(srgbRed: 0x12 / 255, green: 0x0B / 255, blue: 0x33 / 255, alpha: 1)
+            : NSColor(srgbRed: 0xF7 / 255, green: 0xF4 / 255, blue: 0xFF / 255, alpha: 1)
+    }
     private static let minimumWindowSize = NSSize(width: 420, height: 360)
 
     static func main() {
@@ -75,11 +81,11 @@ final class MacApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
             backing: .buffered, defer: true
         )
         window.title = Self.windowTitle
-        // whelmo is dark whatever the Mac is set to, so its title bar is too,
-        // and it blends into the page instead of drawing a grey band above it.
-        window.appearance = NSAppearance(named: .darkAqua)
+        // The title bar blends into the page instead of drawing a grey band
+        // above it. The window follows the app's appearance, which quant_service
+        // sets when the person picks light or dark in whelmo.
         window.titlebarAppearsTransparent = true
-        window.backgroundColor = NSColor(srgbRed: 14 / 255, green: 12 / 255, blue: 36 / 255, alpha: 1)
+        window.backgroundColor = Self.windowColor
         window.contentMinSize = Self.minimumWindowSize
         window.isReleasedWhenClosed = false
         window.delegate = self

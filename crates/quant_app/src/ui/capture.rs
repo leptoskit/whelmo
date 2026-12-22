@@ -27,6 +27,7 @@ use quant_model::ReplyData;
 use quant_model::ScreenHours;
 
 use super::State;
+use super::Tab;
 use super::kit;
 use super::kit::CARD;
 use super::kit::LABEL;
@@ -38,6 +39,7 @@ use super::kit::SEGMENTS;
 use super::kit::Tone;
 use super::locked;
 use super::now::pause_row;
+use crate::palette::tint;
 use crate::theme;
 use crate::theme::Icon;
 
@@ -116,6 +118,7 @@ pub fn tab(state: &State) -> Element {
 				}
 				return locked(
 					&state,
+					Tab::Capture,
 					"Capture",
 					"Unlock to choose what whelmo captures: the listener, calls, screenshots, and \
 					 the apps it never records.",
@@ -188,6 +191,7 @@ fn top(state: &State, paused: bool, busy: bool, problem: Option<&str>) -> Elemen
 	View()
 		.class("gap-5")
 		.child(kit::page(
+			Tab::Capture,
 			"Capture",
 			"What whelmo records on this computer. whelmo encrypts your local vault.",
 			busy.then(|| kit::badge(Tone::Plain, "Saving…")),
@@ -237,7 +241,7 @@ fn tick(state: &State, label: &str, on: bool, test: String, next: CaptureChange)
 
 /// A thin rule between settings in one card.
 fn rule() -> Element {
-	View().class("h-px bg-[#2A2560]")
+	View().class(tint!("h-px bg-edge"))
 }
 
 fn listening(state: &State, settings: &CaptureSettings) -> Element {
@@ -265,7 +269,7 @@ fn listening(state: &State, settings: &CaptureSettings) -> Element {
 	if settings.rewind {
 		card = card.child(
 			View()
-				.class("ml-1 pl-4 border-l-2 border-[#2A2560]")
+				.class(tint!("ml-1 pl-4 border-l-2 border-edge"))
 				.child(Text("Records from").class(LABEL))
 				.child(tick(
 					state,
@@ -419,11 +423,10 @@ fn hours_picker(state: &State, hours: ScreenHours) -> Element {
 	let step = |glyph: &'static str, name: &'static str, test: &'static str, next: ScreenHours| {
 		let state = state.clone();
 		Button(glyph)
-			.class(
-				"w-9 h-9 items-center justify-center rounded-lg border border-[#756BC2] \
-				 bg-[#1E1A4A] text-base font-semibold text-[#F4F1FF] hover:bg-[#2A2466] \
-				 active:bg-[#2A2466]",
-			)
+			.class(tint!(
+				"w-9 h-9 items-center justify-center rounded-lg border border-outline bg-control \
+				 text-base font-semibold text-ink hover:bg-control-hover active:bg-control-hover"
+			))
 			.accessibility_label(name)
 			.test_id(test)
 			.on_press(move || {
@@ -431,8 +434,9 @@ fn hours_picker(state: &State, hours: ScreenHours) -> Element {
 			})
 	};
 	let clock = |hour: u8| {
-		Text(format!("{hour:02}:00"))
-			.class("w-14 text-center text-base font-semibold font-mono text-[#F4F1FF]")
+		Text(format!("{hour:02}:00")).class(tint!(
+			"w-14 text-center text-base font-semibold font-mono text-ink"
+		))
 	};
 	let earlier = |hour: u8| (hour + 23) % 24;
 	let later = |hour: u8| (hour + 1) % 24;
@@ -440,13 +444,13 @@ fn hours_picker(state: &State, hours: ScreenHours) -> Element {
 	let stepper = |name: &'static str, minus: Element, hour: u8, plus: Element| {
 		View()
 			.class("flex-row items-center gap-2")
-			.child(Text(name).class("w-12 text-[13px] text-[#B4AEE0]"))
+			.child(Text(name).class(tint!("w-12 text-[13px] text-muted")))
 			.child(minus)
 			.child(clock(hour))
 			.child(plus)
 	};
 	View()
-		.class("gap-3 p-4 rounded-xl bg-[#120F2E]")
+		.class(tint!("gap-3 p-4 rounded-xl bg-sunken"))
 		.child(stepper(
 			"From",
 			step(
@@ -538,7 +542,7 @@ fn never(state: &State, settings: &CaptureSettings) -> Element {
 				),
 		);
 	if !settings.excluded.is_empty() {
-		let mut list = View().class("rounded-xl border border-[#2A2560] bg-[#120F2E]");
+		let mut list = View().class(tint!("rounded-xl border border-edge bg-sunken"));
 		for (index, app) in settings.excluded.iter().enumerate() {
 			list = list.child(excluded_row(state, app, index == 0));
 		}
@@ -575,9 +579,9 @@ fn excluded_row(state: &State, app: &AppChoice, first: bool) -> Element {
 		.class(if first {
 			"flex-row items-center gap-3 pl-4 pr-2 py-1.5"
 		} else {
-			"flex-row items-center gap-3 pl-4 pr-2 py-1.5 border-t border-[#2A2560]"
+			tint!("flex-row items-center gap-3 pl-4 pr-2 py-1.5 border-t border-edge")
 		})
-		.child(theme::icon(Icon::Shield, "w-4 h-4 text-[#5BE0B3]"))
+		.child(theme::icon(Icon::Shield, tint!("w-4 h-4 text-good")))
 		.child(text)
 		.child(kit::icon_action(
 			Icon::Close,
@@ -589,11 +593,12 @@ fn excluded_row(state: &State, app: &AppChoice, first: bool) -> Element {
 
 /// The field and its button are one 42 pt row, so they line up exactly.
 const ADD_FIELD: &str =
-	"flex-1 flex-row items-center px-3 h-[42px] rounded-lg border border-[#756BC2] bg-[#0E0C24]";
+	tint!("flex-1 flex-row items-center px-3 h-[42px] rounded-lg border border-outline bg-field");
 /// The action beside the field, at the same height and edge weight.
-const ADD_BUTTON: &str = "h-[42px] px-4 rounded-lg border border-[#756BC2] bg-[#1E1A4A] \
-                          text-[#F4F1FF] text-[13px] font-medium hover:bg-[#2A2466] \
-                          active:bg-[#2A2466]";
+const ADD_BUTTON: &str = tint!(
+	"h-[42px] px-4 rounded-lg border border-outline bg-control text-ink text-[13px] font-medium \
+	 hover:bg-control-hover active:bg-control-hover"
+);
 
 /// Exclude an app by its id. The field keeps its native view across the
 /// redraws above, so typing keeps its focus while replies arrive.
