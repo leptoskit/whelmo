@@ -27,11 +27,13 @@ pub const ACCENT: Paint = Paint::new(0x5F_45E0, 0x6D_50F5);
 /// The words on it.
 pub const ON_ACCENT: Paint = Paint::solid(0xFF_FFFF);
 /// Any other button.
-pub const QUIET: Paint = Paint::new(0xED_E6FF, 0x2B_2077);
+pub const CONTROL: Paint = Paint::new(0xFF_FFFF, 0x2A_1F73);
+/// The line around it, which is what tells it from the surface.
+pub const OUTLINE: Paint = Paint::new(0x85_72D6, 0x8A_7AE6);
 
 /// Each colour and what the palette calls it, for the test that compares
 /// them.
-pub const NAMED: [(&str, Paint); 10] = [
+pub const NAMED: [(&str, Paint); 11] = [
 	("card", CARD),
 	("ink", INK),
 	("muted", MUTED),
@@ -41,5 +43,6 @@ pub const NAMED: [(&str, Paint); 10] = [
 	("warn", WARN),
 	("bad", BAD),
 	("accent", ACCENT),
-	("quiet", QUIET),
+	("control", CONTROL),
+	("outline", OUTLINE),
 ];

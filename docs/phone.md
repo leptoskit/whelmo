@@ -366,7 +366,7 @@ whelmo has a widget for the home screen of an Android phone or an iPhone, small 
 
 Touch and hold an empty part of the home screen and choose **Widgets** ([Android](https://support.google.com/android/answer/9450271)), or **Edit** and then **Add Widget** ([iPhone](https://support.apple.com/en-us/118610)).
 
-The phone draws the widget from the last picture whelmo gave it. When whelmo has not run for two to three hours the widget says "Not up to date", which on an iPhone usually means it was swiped away.
+The phone draws the widget from the last picture whelmo gave it. When whelmo has not run for two to three hours the widget says "Not updated", which on an iPhone usually means it was swiped away.
 
 An iPhone app shares what its widget shows through the App Group `group.dev.leptoskit.quant`, so building for a real iPhone needs that group in your Apple developer account. The simulator needs nothing. Store builds leave the widget out for now; see [the deployment plan](deployment-plan.md#widgets-on-an-iphone).
 

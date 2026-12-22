@@ -34,28 +34,37 @@ pub fn picture(snapshot: &Snapshot) -> Widget {
 }
 
 fn layouts(snapshot: &Snapshot) -> Layouts {
-	let tone = tone(snapshot);
-	let status = Status {
-		tone,
-		line: &snapshot.headline,
-	};
-	if tone == Tone::Quiet {
-		// The rest of the line may be a pairing code.
-		return plain(&status, "Open whelmo to connect this phone.");
+	if let Some((tone, title, detail)) = stopped(snapshot) {
+		return plain(&Status::new(tone, title), detail);
 	}
+	let problem = problem(snapshot);
+	let tone = if snapshot.collecting && problem.is_none() {
+		Tone::Good
+	} else {
+		Tone::Warn
+	};
+	let status = Status::of(tone, &snapshot.headline);
+	let shown = rows(snapshot);
+	// A problem takes the place of when the last delivery was.
+	let shown = if problem.is_some() {
+		&shown[..1]
+	} else {
+		&shown[..]
+	};
 	let small = Column()
 		.gap(4)
 		.child(status.row())
+		.children(problem.map(|(short, _)| quiet(short).paint(paint::WARN).lines(2)))
 		.child(Spacer())
-		.children(rows(snapshot).map(|(name, value)| {
+		.children(shown.iter().map(|(name, value)| {
 			Column()
-				.child(quiet(name))
+				.child(quiet(*name))
 				.child(Text(value).style(TextStyle::Label).paint(paint::INK))
 		}));
 	let medium = Column()
 		.gap(6)
 		.child(status.row())
-		.children(problem(snapshot).map(|problem| quiet(problem).lines(2)))
+		.children(problem.map(|(_, long)| quiet(long).lines(2)))
 		.child(Spacer())
 		.children(rows(snapshot).map(|(name, value)| line(name, value)));
 	Layouts::new()
@@ -63,16 +72,39 @@ fn layouts(snapshot: &Snapshot) -> Layouts {
 		.size(Size::Medium, medium)
 }
 
-/// [`Tone::Quiet`] while the phone has no vault to deliver to.
-fn tone(snapshot: &Snapshot) -> Tone {
-	match (&snapshot.link, &snapshot.storage) {
-		(_, Storage::Failed { .. }) => Tone::Warn,
-		(Link::Unpaired | Link::Connecting | Link::Pending { .. } | Link::Revoked, _) => {
-			Tone::Quiet
-		}
-		(Link::Ready, _) if snapshot.collecting && snapshot.upload_problem.is_none() => Tone::Good,
-		_ => Tone::Warn,
+/// What keeps the phone from collecting at all, and what to do about it. The
+/// app's own line is too long for a widget, and may hold a pairing code.
+fn stopped(snapshot: &Snapshot) -> Option<(Tone, &'static str, &'static str)> {
+	if matches!(snapshot.storage, Storage::Failed { .. }) {
+		return Some((
+			Tone::Warn,
+			"Not collecting",
+			"This phone's storage can't be opened. Open whelmo to see why.",
+		));
 	}
+	let (title, detail) = match &snapshot.link {
+		Link::Unpaired => {
+			(
+				"Not connected",
+				"Open whelmo to connect this phone to your vault.",
+			)
+		}
+		Link::Connecting => ("Connecting…", "whelmo is reaching for your vault."),
+		Link::Pending { .. } => {
+			(
+				"Not approved",
+				"Your vault has yet to let this phone in. Open whelmo to see how.",
+			)
+		}
+		Link::Revoked => {
+			(
+				"Not connected",
+				"Your vault no longer accepts this phone. Open whelmo to connect it again.",
+			)
+		}
+		Link::Ready | Link::Unreachable { .. } => return None,
+	};
+	Some((Tone::Quiet, title, detail))
 }
 
 fn rows(snapshot: &Snapshot) -> [(&'static str, String); 2] {
@@ -89,13 +121,19 @@ fn rows(snapshot: &Snapshot) -> [(&'static str, String); 2] {
 	[("Waiting", waiting), ("Last sent", sent.to_owned())]
 }
 
-/// Why readings are not getting through, in few words. The app has the
-/// details.
-fn problem(snapshot: &Snapshot) -> Option<&'static str> {
+/// Why readings are not getting through, for the small widget and for the
+/// medium one. The app has the details.
+fn problem(snapshot: &Snapshot) -> Option<(&'static str, &'static str)> {
 	if matches!(snapshot.link, Link::Unreachable { .. }) {
-		Some("Your vault is out of reach. Readings wait on this phone.")
+		Some((
+			"Vault out of reach",
+			"Your vault is out of reach. Readings wait on this phone.",
+		))
 	} else if snapshot.upload_problem.is_some() {
-		Some("The last delivery stopped. Open whelmo to see why.")
+		Some((
+			"Delivery stopped",
+			"The last delivery stopped. Open whelmo to see why.",
+		))
 	} else {
 		None
 	}
@@ -165,7 +203,11 @@ mod tests {
 		let medium = drawn(Size::Medium, &unreachable);
 		assert!(medium.contains("Your vault is out of reach"));
 		assert!(!medium.contains("10.0.0.4"));
-		assert_eq!(tone(&unreachable), Tone::Warn);
+		assert!(medium.contains("text \"Last sent\""));
+		let small = drawn(Size::Small, &unreachable);
+		assert!(small.contains("text \"Vault out of reach\""));
+		assert!(small.contains("text \"3 readings\""));
+		assert!(!small.contains("Last sent"));
 	}
 
 	#[test]
@@ -180,7 +222,7 @@ mod tests {
 		};
 		for size in [Size::Small, Size::Medium] {
 			let pending = drawn(size, &pending);
-			assert!(pending.contains("Waiting for approval"));
+			assert!(pending.contains("text \"Not approved\""));
 			assert!(!pending.contains("K7QD"));
 		}
 		let ready = Snapshot {

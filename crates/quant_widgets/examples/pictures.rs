@@ -57,6 +57,17 @@ fn now() -> Vec<(&'static str, Widget)> {
 		listening: Some(Listening::Off),
 		..recording.clone()
 	};
+	let pending = Snapshot {
+		link: Link::Pending {
+			code: "K7QD-M2XA".into(),
+		},
+		..Snapshot::default()
+	};
+	// Long past, so what is drawn now is what an old widget turns into.
+	let old = Snapshot {
+		fresh_until: Some(1),
+		..recording.clone()
+	};
 	let told = |text: &str, error| {
 		Notice {
 			text: text.into(),
@@ -72,6 +83,8 @@ fn now() -> Vec<(&'static str, Widget)> {
 		("now-paused", desktop::picture(&paused, None)),
 		("now-listening-off", desktop::picture(&off, None)),
 		("now-closed", desktop::closed()),
+		("now-unapproved", desktop::picture(&pending, None)),
+		("now-old", desktop::picture(&old, None)),
 	]
 }
 
@@ -93,8 +106,13 @@ fn phones() -> Vec<(&'static str, Widget)> {
 		..collecting.clone()
 	};
 	let unpaired = phone::Snapshot {
-		headline: "Not connected to a vault".into(),
+		headline: "Not connected to your vault".into(),
 		link: phone::Link::Unpaired,
+		collecting: false,
+		..collecting.clone()
+	};
+	let off = phone::Snapshot {
+		headline: "Not collecting · 3 readings waiting".into(),
 		collecting: false,
 		..collecting.clone()
 	};
@@ -102,5 +120,6 @@ fn phones() -> Vec<(&'static str, Widget)> {
 		("collector-collecting", collector::picture(&collecting)),
 		("collector-out-of-reach", collector::picture(&unreachable)),
 		("collector-unpaired", collector::picture(&unpaired)),
+		("collector-off", collector::picture(&off)),
 	]
 }

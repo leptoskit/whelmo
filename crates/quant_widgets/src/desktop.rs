@@ -43,7 +43,7 @@ const FEW_SAVES: [u32; 4] = [5, 15, 60, 100];
 const PAUSES: [(&str, &str, &str); 3] = [
 	("pause.30", "30 min", "Pause for 30 minutes"),
 	("pause.60", "1 hour", "Pause for 1 hour"),
-	("pause.forever", "Until I resume", "Pause until I resume"),
+	("pause.forever", "Until resumed", "Pause until resumed"),
 ];
 /// The sources the large widget has room for.
 const MAX_SOURCES: usize = 4;
@@ -57,10 +57,7 @@ pub fn picture(snapshot: &Snapshot, notice: Option<&Notice>) -> Widget {
 /// What the widget shows once whelmo has quit. The daemon may well be
 /// recording still, so it doesn't say otherwise.
 pub fn closed() -> Widget {
-	let status = Status {
-		tone: Tone::Quiet,
-		line: "whelmo is closed",
-	};
+	let status = Status::new(Tone::Quiet, "whelmo is closed");
 	let detail = "Click to open it and see what is recording.";
 	widget(KIND, plain(&status, detail), None)
 }
@@ -69,14 +66,21 @@ fn layouts(snapshot: &Snapshot, notice: Option<&Notice>) -> Layouts {
 	if snapshot.link != Link::Ready {
 		return unready(snapshot);
 	}
-	let status = Status {
-		tone: tone(snapshot),
-		line: &snapshot.headline,
-	};
+	let status = status(snapshot);
 	Layouts::new()
 		.size(Size::Small, small(snapshot, &status, notice))
 		.size(Size::Medium, medium(snapshot, &status, notice))
 		.size(Size::Large, large(snapshot, &status, notice))
+}
+
+fn status(snapshot: &Snapshot) -> Status {
+	let mut status = Status::of(tone(snapshot), &snapshot.headline);
+	// "Paused until 15:30" is too long for one line of the small widget.
+	if let Some(time) = snapshot.headline.strip_prefix("Paused until ") {
+		"Paused".clone_into(&mut status.title);
+		status.detail = Some(format!("Until {time}"));
+	}
+	status
 }
 
 fn tone(snapshot: &Snapshot) -> Tone {
@@ -90,30 +94,28 @@ fn tone(snapshot: &Snapshot) -> Tone {
 /// Nothing can be saved or paused until whelmo reaches the vault and is let
 /// in, which the window explains.
 fn unready(snapshot: &Snapshot) -> Layouts {
-	let line = if snapshot.headline.is_empty() {
-		"Connecting to whelmo…"
-	} else {
-		&snapshot.headline
-	};
-	// Only its first part is shown: the rest may be a pairing code, which has
-	// no place on a desktop.
-	let status = Status {
-		tone: Tone::Quiet,
-		line,
+	// The app's own line may hold a pairing code, which has no place on a
+	// desktop.
+	let (title, detail) = match &snapshot.link {
+		Link::Starting | Link::Ready => ("Connecting…", "whelmo is starting."),
+		Link::Unreachable { .. } => ("Not running", "whelmo can't reach its recorder."),
+		Link::Pending { .. } => ("Not approved yet", "whelmo is waiting to be let in."),
+		Link::Revoked => ("Access revoked", "whelmo has to be let in again."),
 	};
 	let content = Column()
 		.gap(4)
-		.child(status.row())
+		.child(Status::new(Tone::Quiet, title).row())
+		.child(quiet(detail).lines(3))
 		.child(Spacer())
 		.child(main("open", Icon::Forward, "Open whelmo"));
 	Layouts::new().size(Size::Small, content)
 }
 
-fn small(snapshot: &Snapshot, status: &Status<'_>, notice: Option<&Notice>) -> Stack {
+fn small(snapshot: &Snapshot, status: &Status, notice: Option<&Notice>) -> Stack {
 	let content = Column()
 		.gap(4)
 		.child(status.row())
-		.children(line(status, notice))
+		.children(line(snapshot, status, notice))
 		.child(Spacer());
 	if snapshot.paused {
 		content.child(main("resume", Icon::Play, "Resume"))
@@ -124,7 +126,7 @@ fn small(snapshot: &Snapshot, status: &Status<'_>, notice: Option<&Notice>) -> S
 	}
 }
 
-fn medium(snapshot: &Snapshot, status: &Status<'_>, notice: Option<&Notice>) -> Stack {
+fn medium(snapshot: &Snapshot, status: &Status, notice: Option<&Notice>) -> Stack {
 	let content = Column().gap(6).child(top(status));
 	let content = saves(content, snapshot, notice, &[&FEW_SAVES]).child(Spacer());
 	if snapshot.paused {
@@ -138,7 +140,7 @@ fn medium(snapshot: &Snapshot, status: &Status<'_>, notice: Option<&Notice>) -> 
 	content.child(Row().gap(6).children(pauses))
 }
 
-fn large(snapshot: &Snapshot, status: &Status<'_>, notice: Option<&Notice>) -> Stack {
+fn large(snapshot: &Snapshot, status: &Status, notice: Option<&Notice>) -> Stack {
 	let (first, second) = QUICK_SAVES.split_at(QUICK_SAVES.len() / 2);
 	let content = Column().gap(8).child(top(status));
 	let content = saves(content, snapshot, notice, &[first, second]);
@@ -161,18 +163,25 @@ fn large(snapshot: &Snapshot, status: &Status<'_>, notice: Option<&Notice>) -> S
 }
 
 /// The status, with its detail at the far end.
-fn top(status: &Status<'_>) -> Stack {
+fn top(status: &Status) -> Stack {
 	status
 		.row()
-		.children(status.detail().map(|detail| quiet(fit(detail))))
+		.children(status.detail.as_deref().map(|detail| quiet(fit(detail))))
 }
 
-/// Under the status in the small widget: what came of the last press, or
-/// the status's own detail.
-fn line(status: &Status<'_>, notice: Option<&Notice>) -> Option<TextNode> {
-	notice
-		.map(|notice| told(notice).lines(3))
-		.or_else(|| status.detail().map(|detail| quiet(fit(detail)).lines(2)))
+/// Under the status in the small widget: what came of the last press, why
+/// there is nothing to save, or the status's own detail.
+fn line(snapshot: &Snapshot, status: &Status, notice: Option<&Notice>) -> Option<TextNode> {
+	if let Some(notice) = notice {
+		return Some(told(notice).lines(3));
+	}
+	if !snapshot.paused && !listens(snapshot) {
+		return Some(quiet("Listening is off").lines(2));
+	}
+	status
+		.detail
+		.as_deref()
+		.map(|detail| quiet(fit(detail)).lines(2))
 }
 
 /// Whether there is sound to save. Assumed until the daemon says.
@@ -232,7 +241,10 @@ fn main(id: &str, icon: Icon, label: &str) -> ButtonNode {
 }
 
 fn other(id: &str, label: impl Into<String>) -> ButtonNode {
-	Button(id, label).paint(paint::INK, paint::QUIET).fill()
+	Button(id, label)
+		.paint(paint::INK, paint::CONTROL)
+		.edge(paint::OUTLINE)
+		.fill()
 }
 
 fn save(minutes: u32) -> ButtonNode {
@@ -356,7 +368,7 @@ mod tests {
 			);
 		}
 		assert!(large.contains("button save.180 \"3 hours\""));
-		assert!(large.contains("button pause.forever \"Until I resume\""));
+		assert!(large.contains("button pause.forever \"Until resumed\""));
 		assert!(large.contains("text \"Screen\"\n    text \"Needs permission\""));
 		assert!(large.ends_with("text \"and 2 more\"\n"), "{large}");
 	}
@@ -370,7 +382,8 @@ mod tests {
 		};
 		for size in [Size::Small, Size::Medium, Size::Large] {
 			let drawn = drawn(size, &paused);
-			assert!(drawn.contains("text \"Paused until 15:30\""));
+			assert!(drawn.contains("text \"Paused\""));
+			assert!(drawn.contains("text \"Until 15:30\""));
 			assert!(drawn.contains("button resume \"Resume\""));
 			assert!(!drawn.contains("button pause."));
 			assert_eq!(drawn.contains("button save."), size != Size::Small);
@@ -385,6 +398,7 @@ mod tests {
 		};
 		for size in [Size::Small, Size::Medium, Size::Large] {
 			let drawn = drawn(size, &off);
+			assert!(drawn.contains("Listening is off"));
 			assert!(!drawn.contains("button save."));
 			assert!(drawn.contains("button open \"Open whelmo\""));
 			assert_eq!(drawn.contains("button pause."), size != Size::Small);
@@ -432,7 +446,7 @@ mod tests {
 		};
 		assert_eq!(*at, UNTIL);
 		let old = old.get(Size::Large).unwrap().to_string();
-		assert!(old.contains("text \"Not up to date\""));
+		assert!(old.contains("text \"Not updated\""));
 		assert!(!old.contains("button"));
 		assert!(closed().changes().is_empty());
 	}

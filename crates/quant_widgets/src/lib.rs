@@ -14,6 +14,7 @@ use leptoskit_plugin_home_widgets::layout::Layouts;
 use leptoskit_plugin_home_widgets::layout::MAX_TEXT_BYTES;
 use leptoskit_plugin_home_widgets::layout::Row;
 use leptoskit_plugin_home_widgets::layout::Size;
+use leptoskit_plugin_home_widgets::layout::Spacer;
 use leptoskit_plugin_home_widgets::layout::Stack;
 use leptoskit_plugin_home_widgets::layout::Symbol;
 use leptoskit_plugin_home_widgets::layout::Text;
@@ -42,22 +43,38 @@ enum Tone {
 	Quiet,
 }
 
-/// The app's status line, such as "Recording · 6 sources". Every size starts
-/// with its first part.
-struct Status<'a> {
+/// How things are. Every size starts with the title, which has to fit on one
+/// line of the smallest: about 16 letters.
+struct Status {
 	tone: Tone,
-	line: &'a str,
+	title: String,
+	/// More about it, for a widget with room.
+	#[cfg_attr(
+		not(any(test, feature = "desktop")),
+		expect(dead_code, reason = "the phone's widget has rows for the rest")
+	)]
+	detail: Option<String>,
 }
 
-impl<'a> Status<'a> {
-	fn title(&self) -> &'a str {
-		self.line.split(" · ").next().unwrap_or_default()
+impl Status {
+	fn new(tone: Tone, title: impl Into<String>) -> Self {
+		Self {
+			tone,
+			title: title.into(),
+			detail: None,
+		}
 	}
 
-	/// What follows the title.
-	#[cfg(feature = "desktop")]
-	fn detail(&self) -> Option<&'a str> {
-		self.line.split_once(" · ").map(|(_, detail)| detail)
+	/// The app's status line, such as "Recording · 6 sources", split at its
+	/// first dot.
+	fn of(tone: Tone, line: &str) -> Self {
+		let (title, detail) = line
+			.split_once(" · ")
+			.map_or((line, None), |(title, detail)| (title, Some(detail)));
+		Self {
+			detail: detail.map(ToOwned::to_owned),
+			..Self::new(tone, title)
+		}
 	}
 
 	/// The dot and the title.
@@ -75,7 +92,7 @@ impl<'a> Status<'a> {
 			.align(Align::Center)
 			.child(Symbol(Icon::Dot).style(TextStyle::Caption).paint(ink))
 			.child(
-				Text(fit(self.title()))
+				Text(fit(&self.title))
 					.style(TextStyle::Headline)
 					.paint(paint::INK)
 					.lines(2)
@@ -101,14 +118,18 @@ fn fit(words: &str) -> String {
 	format!("{}{ELLIPSIS}", words[..end].trim_end())
 }
 
-/// A picture that only says something, the same at every size.
-fn plain(status: &Status<'_>, detail: &str) -> Layouts {
-	Layouts::new().size(
-		Size::Small,
+/// A picture that only says something: from the top of the small widget, and
+/// in the middle of the larger ones, which it would leave mostly empty.
+fn plain(status: &Status, detail: &str) -> Layouts {
+	let words = || {
 		Column()
 			.gap(4)
 			.child(status.row())
-			.child(quiet(detail).lines(4)),
+			.child(quiet(detail).lines(4))
+	};
+	Layouts::new().size(Size::Small, words()).size(
+		Size::Medium,
+		Column().child(Spacer()).child(words()).child(Spacer()),
 	)
 }
 
@@ -117,11 +138,9 @@ fn widget(kind: &str, now: Layouts, until: Option<u64>) -> Widget {
 	let kind = Kind::new(kind).expect("a kind of letters");
 	let widget = Widget::new(kind, now).background(paint::CARD);
 	let Some(until) = until else { return widget };
-	let old = Status {
-		tone: Tone::Quiet,
-		line: "Not up to date",
-	};
-	widget.change(until, plain(&old, "Open whelmo to see what it is doing."))
+	let old = Status::new(Tone::Quiet, "Not updated");
+	let detail = "Open whelmo to see what it is doing now.";
+	widget.change(until, plain(&old, detail))
 }
 
 #[cfg(test)]
@@ -129,21 +148,13 @@ mod tests {
 	use super::*;
 
 	#[test]
-	#[cfg(feature = "desktop")]
 	fn a_status_line_splits_at_its_first_dot() {
-		let status = |line| {
-			Status {
-				tone: Tone::Quiet,
-				line,
-			}
-		};
-		assert_eq!(status("Recording · 5 of 6 · 2").title(), "Recording");
-		assert_eq!(
-			status("Recording · 5 of 6 · 2").detail(),
-			Some("5 of 6 · 2")
-		);
-		assert_eq!(status("Paused").title(), "Paused");
-		assert_eq!(status("Paused").detail(), None);
+		let recording = Status::of(Tone::Quiet, "Recording · 5 of 6 · 2");
+		assert_eq!(recording.title, "Recording");
+		assert_eq!(recording.detail.as_deref(), Some("5 of 6 · 2"));
+		let paused = Status::of(Tone::Quiet, "Paused");
+		assert_eq!(paused.title, "Paused");
+		assert_eq!(paused.detail, None);
 	}
 
 	#[test]
