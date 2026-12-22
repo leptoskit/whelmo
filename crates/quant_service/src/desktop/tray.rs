@@ -118,6 +118,10 @@ impl Clicks {
 }
 
 /// The icon's place on the screen in whole pixels.
+#[allow(
+	clippy::cast_possible_truncation,
+	reason = "a cast from a float saturates, and no screen is that wide"
+)]
 fn anchor(bounds: Rect) -> Option<Anchor> {
 	Some(Anchor {
 		x: bounds.position.x.round() as i32,
