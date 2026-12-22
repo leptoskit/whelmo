@@ -15,7 +15,6 @@ use leptoskit::prelude::Text;
 use leptoskit::prelude::TextInput;
 use leptoskit::prelude::View;
 use leptoskit::prelude::With;
-use leptoskit::prelude::WithUntracked;
 use quant_model::phone::CompanionAgentRow;
 use quant_model::phone::CompanionCapability;
 use quant_model::phone::CompanionMessageRow;
@@ -372,17 +371,16 @@ fn composer_card(state: &State) -> Element {
 			View()
 				.child(slot::dyn_keyed(move || {
 					// Key exclusively on `draft_clear_epoch` (bumped only when
-					// cleared after sending or reset) and
-					// read `draft_question` untracked so
-					// live typing never tears down or refocuses the TextInput.
+					// cleared after sending or reset), so live typing never
+					// tears down or refocuses the TextInput. The value is
+					// bound instead: a phone puts it back after every letter.
 					let epoch = ask_ui.with(|ui| ui.draft_clear_epoch);
-					let initial = ask_ui.with_untracked(|ui| ui.draft_question.clone());
 					let typing = typing.clone();
 					Some((
 						epoch,
 						theme::field(
 							TextInput()
-								.value(initial)
+								.bind_value(move || ask_ui.with(|ui| ui.draft_question.clone()))
 								.accessibility_label("Question for selected agent")
 								.test_id("ask-question")
 								.on_change(move |text: &str| typing.set_ask_draft(text)),

@@ -2701,7 +2701,9 @@ fn pair_view(state: &State) -> Element {
 					View()
 						.child(theme::field(
 							TextInput()
-								.value(link.get_untracked())
+								// Bound, as a phone puts the field's own value back
+								// after every letter.
+								.bind_value(move || link.get())
 								.accessibility_label("Pairing link")
 								.test_id("link")
 								.on_change(move |text: &str| link.set(text.to_owned())),
@@ -3118,6 +3120,35 @@ mod tests {
 
 	use super::*;
 
+	/// Types as a phone's keyboard does. The phone puts the field's own value
+	/// back after every letter, so each letter lands on what the field shows.
+	fn type_letters(tester: &mut WidgetTester, state: &State, field: &str, text: &str) {
+		// Built once, as on a phone. The tester builds the screen again after
+		// each event, which would hide a value that does not follow the words.
+		let screen = Screen(state.clone());
+		let input = find(&screen, field).expect("the field is on the screen");
+		let shown = || {
+			let bound = input.bindings().value.as_ref();
+			bound.map_or_else(
+				|| input.props.value.clone().unwrap_or_default(),
+				leptoskit::native::reactive::Binding::read,
+			)
+		};
+		for letter in text.chars() {
+			let next = format!("{}{letter}", shown());
+			tester.enter_text(&Finder::test_id(field), next).unwrap();
+		}
+		assert_eq!(shown(), text, "the field keeps every letter");
+	}
+
+	/// The element with this test id, in a screen that was built once.
+	fn find<'a>(element: &'a Element, test: &str) -> Option<&'a Element> {
+		if element.props.test_id() == Some(test) {
+			return Some(element);
+		}
+		element.children.iter().find_map(|child| find(child, test))
+	}
+
 	fn harness(snapshot: Snapshot) -> (WidgetTester, State, Arc<Mutex<Vec<Action>>>) {
 		let done = Arc::new(Mutex::new(Vec::new()));
 		let log = Arc::clone(&done);
@@ -3245,7 +3276,7 @@ mod tests {
 
 	#[test]
 	fn an_unpaired_phone_asks_for_the_link_and_sends_it() {
-		let (mut tester, _, done) = harness(Snapshot {
+		let (mut tester, state, done) = harness(Snapshot {
 			headline: "Not connected to your vault".into(),
 			collecting: true,
 			sources: rows(0),
@@ -3265,7 +3296,7 @@ mod tests {
 		assert!(done.lock().unwrap().is_empty());
 
 		let link = "quant://link?addr=192.168.1.4:7717&fp=ab";
-		tester.enter_text(&Finder::test_id("link"), link).unwrap();
+		type_letters(&mut tester, &state, "link", link);
 		tester.tap(&Finder::test_id("connect")).unwrap();
 		assert_eq!(
 			*done.lock().unwrap(),
@@ -4086,9 +4117,12 @@ mod tests {
 		tester.get_by_text("To: Health Coach").unwrap();
 
 		// Type a question, switch to Phone and back: recipient + draft survive!
-		tester
-			.enter_text(&Finder::test_id("ask-question"), "How was my heart rate?")
-			.unwrap();
+		type_letters(
+			&mut tester,
+			&state,
+			"ask-question",
+			"How was my heart rate?",
+		);
 		tester.tap(&Finder::test_id("tab-phone")).unwrap();
 		tester.tap(&Finder::test_id("tab-ask")).unwrap();
 		assert_eq!(
