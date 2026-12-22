@@ -31,7 +31,7 @@ if [[ $stage_real == "$root" || $stage_real == "$root"/* ]]; then
 fi
 
 value=""
-for name in $(compgen -e | grep -E '^(LEPTOSKIT_(ANDROID|SOLANA)_|OP_SERVICE_ACCOUNT_TOKEN$)' || true); do
+for name in $(compgen -e | grep -E '^(LEPTOSKIT_(ANDROID|SOLANA|PUBLISH)_|OP_SERVICE_ACCOUNT_TOKEN$)' || true); do
 	eval "value=\${$name:-}"
 	[[ -z $value ]] ||
 		android_store_die "refusing to package while secret environment variable $name is present"

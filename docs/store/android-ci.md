@@ -1,20 +1,22 @@
 # Android store CI
 
-This workflow is the signing and verification layer for the whelmo phone
-artifacts. It does not modify the app's Gradle build or `leptoskit.toml`, and
-it never calls a Google Play or Solana store API. It has two destinations:
+By default the workflow signs and verifies whelmo phone artifacts. It leaves
+the app's Gradle build and `leptoskit.toml` unchanged. In this mode it
+never calls a Google Play or Solana store API.
+[Protected phone review](#protected-phone-review) is a separate,
+disabled opt-in per store.
 
 - **Google Play:** build the signed phone AAB and verify package, version, SDK
   levels, ABI, archive contents and upload certificate with the pinned
   LeptosKit CLI, `scripts/VerifyAndroidBundle.java` and bundletool. The verified
   AAB, checksum and secret-free metadata are uploaded as a GitHub Actions
-  artifact for an operator to submit manually. The workflow does not create a Play draft,
+  artifact for manual submission. The default path does not create a Play draft,
   submit for review, touch the store listing or icon, create a production
   release or perform any public rollout.
 - **Solana dApp Store:** build the phone APK signed with a dedicated Solana
   dApp Store keystore (distinct from the Google Play upload key), verify it,
   and upload the APK, checksum and secret-free metadata as a GitHub Actions
-  artifact. This workflow does **not** submit to the Solana Publisher Portal.
+  artifact. The default path does **not** submit to the Solana Publisher Portal.
   The eligibility, policy and signing-chain questions in
   [`solana-dapp-store.md`](solana-dapp-store.md) remain open, including the
   fact that the base revision has no Solana functionality; do not cross-list
@@ -116,13 +118,13 @@ The toolchain is pinned:
 
 ## MonoSecret scopes and protected environments
 
-The only checked-in secret manifest is the isolated
+The signing jobs use the isolated
 [`scripts/store/android/monosecret.toml`](../../scripts/store/android/monosecret.toml).
 It uses the 1Password provider `onepassword+token://quant` and reads the
 signing values from the item **`android-store`** in the **`quant`** vault.
 Profiles use `inherit = false` with `required = true` defaults, so no profile
 inherits another profile's values or declarations. There are exactly two
-isolated signing scopes; no Play API service-account profile exists:
+isolated signing scopes. Neither can resolve publishing fields.
 
 | Profile | Job/step | Fields resolved from `quant/android-store` |
 | --- | --- | --- |
@@ -254,21 +256,148 @@ credentials, environments or secrets are needed or exposed; it validates both
 targets' contract and uploads no artifacts. `dry_run: false` and non-main refs
 are rejected.
 
-To release, merge and verify the candidate on `main`, create/publish a stable
-GitHub release tag `v<app.version>` (not a draft or prerelease) from a commit
-whose `build.json` carries the next unused version code and whose certificate
-fingerprints are configured, and approve the protected environments. Never
+To release, review the MonoChange PR with the next unused code and verify
+the configured certificates. Merge to `main` and let the trusted release
+workflow publish `v<app.version>`. Approve the protected environments. Never
 retag an existing release to replace a published build. See the
 [release runbook](../release.md) for changeset preparation, tags, manual
 replacement increments, separate Wear OS codes and Play code history. The
 trusted inline guard verifies the published tag resolves to the validated main
-commit before repository code runs. After the
-run, download the verified GitHub Actions artifact and submit it through the
+commit before repository code runs. For signing-only runs, download
+the verified GitHub Actions artifact and submit it through the
 appropriate store console manually only after the release gates and console
 declarations are complete. If a build or verification fails, fix the inputs or
 signing setup and use a fresh higher version code where applicable; do not
 reuse a consumed code or roll back by tagging an older commit. Keep the failed
 run's public evidence and rotate any exposed credential.
+
+## Protected phone review
+
+**Inactive.** Keep both opt-ins and private runner selectors unset. The
+checked-in CLI 0.5.1 is blocked. Before activation, review and pin a released
+CLI and matching SDK in the installer, verify the planner and both artifact
+commands against fixtures, and test the runner trust and recovery policy.
+The two stores can run together or independently. The manual dry run cannot
+enter either path. Neither path handles Wear OS.
+
+### Provision before enabling
+
+1. Restrict ephemeral Linux x64 runner groups to this repository's protected
+   Android workflow on main. Use unique signing labels
+   `whelmo-android-play-sign` and `whelmo-android-solana-sign`, with separate
+   submission groups `whelmo-android-play-submit` and
+   `whelmo-android-solana-submit`. Deny PRs, untrusted jobs and general runners
+   access to those groups and mounts. Authenticate each runner to its own
+   store's encrypted persistent storage outside Actions. An ordinary local
+   directory is insufficient. Mount `/mnt/whelmo-android-<store>` as a private
+   mode 0700 volume owned by the runner UID. Require atomic exclusive creation,
+   durable writes, immutable artifacts, receipts and attempt/completion
+   markers, no rollback, and private mutable CLI state under `attempted/state`.
+   Enforce this at the storage service. Give signing runners no write access
+   to submission state and submission runners read-only access to captured
+   bytes. Never export the mount or credentials as CI artifacts or caches.
+2. Supply root-owned immutable `/etc/whelmo/play.json` or
+   `/etc/whelmo/solana.json` on both runners for the store. The JSON lock
+   contains `lk_version` (stable X.Y.Z) and `lk_sha256` of the installed
+   executable. Pin JDK 17 with jar and jarsigner, Android build-tools 36.0.0
+   with aapt, aapt2 and apksigner on PATH, and bundletool 1.18.3 with
+   `BUNDLETOOL_JAR` pointing to the root-owned jar matching the workflow hash.
+   For Play, pin `play_config_sha256` of root-owned `/etc/whelmo/play.toml`.
+   The fragment must contain exactly the following two lines with LF endings
+   and a final newline. Other tracks, rollout settings and extra keys fail
+   before signing.
+
+   ```toml
+   [publish.play]
+   track = "production"
+   ```
+
+   Play preflight, submission and resume each use a fresh private directory.
+   They read `leptoskit.toml` and `build.json` from the verified Git commit,
+   check the build counter and append the fragment only to the isolated
+   manifest. The CLI resolves the nearest manifest from this directory.
+   `LEPTOSKIT_APP_TARGET=android` selects the phone target even though the
+   project defaults to desktop. A temporary `bundletool` executable first
+   on PATH invokes the same checksum-verified jar used by the Java verifier.
+   Its version must be 1.18.3. Default publishing remains unconfigured.
+3. For Solana require a reviewed, hardened `pina-rs/solana_kit` pin. Build
+   with `mbx build --locked` from the audited full revision on a trusted host.
+   Pin the absolute root-owned executable path in `publisher_bin`, its digest
+   in `publisher_sha256`, stable version in `publisher_version` and full
+   40-character commit in `publisher_revision`. Verify provenance outside CI.
+   Never follow a moving branch or use a floating binary.
+4. Keep signing tokens isolated. Add protected main-only environments
+   `android-play-submit` and `android-solana-submit` with required reviewers
+   and distinct read-only `OP_SERVICE_ACCOUNT_TOKEN` scopes. Each submission
+   invokes MonoSecret once using [review.toml](../../scripts/store/android/review.toml).
+   The Play item `quant/android-play-review` provides only
+   `LEPTOSKIT_PUBLISH_PLAY_SERVICE_ACCOUNT` (service account JSON contents).
+   The Solana item `quant/android-solana-review` provides only
+   `LEPTOSKIT_PUBLISH_SOLANA_API_KEY` and `LEPTOSKIT_PUBLISH_SOLANA_KEYPAIR`
+   (JSON array of 64 bytes). Never supply paths or pass values on the command
+   line. Preflight runs without the provider token or publishing credentials.
+
+### Exact owner approval before merge
+
+Review the listing, declarations, unused phone code, prior release and
+[deployment gates](../deployment-plan.md) for each destination. For Play,
+verify a production release already exists and keep managed publishing **on**
+throughout review. For Solana, confirm eligibility first, including the absence
+of Solana functionality, first listing, KYB, the funded wallet, app NFT, mint,
+publisher, spend and release text. **Approval makes Solana public.** Leave
+the store disabled whenever any confirmation is unavailable.
+
+For each approved store set the matching repository runner selector
+`ANDROID_PLAY_PRIVATE_RUNNER` or `ANDROID_SOLANA_PRIVATE_RUNNER` to `true`.
+It only selects infrastructure. Set the following variables identically in
+that store's signing and submission environments. Repository or organization
+review opt-ins and approvals are rejected.
+
+- Set `WHELMO_RELEASE_PLAN=true` and either `ANDROID_PLAY_REVIEW=true` or
+  `ANDROID_SOLANA_REVIEW=true`. Before signing and again at delivery each
+  store requires a matching bootstrap plan for `dev.leptoskit.quant`, target
+  and platform `android`, and its own distribution. Play requires
+  `google-play` and Solana requires `solana-dapp-store`. The CLI pin must
+  support the selected distribution. Cross-store plans fail closed.
+- For Solana set `ANDROID_PLAY_APP_CERT_SHA256`,
+  `ANDROID_SOLANA_APP_MINT`, `ANDROID_SOLANA_PUBLISHER` and
+  `ANDROID_SOLANA_WHATS_NEW`. The APK signer must differ from both Play
+  certificates.
+- The owner sets `ANDROID_PLAY_APPROVAL` or `ANDROID_SOLANA_APPROVAL` to
+  the corresponding exact line below. Replace placeholders with the stable
+  version, decimal build, reviewed release PR tree from
+  `git rev-parse 'HEAD^{tree}'`, SHA-256 of the store's JSON lock, normalized
+  certificate fingerprints and exact Solana values. Hash the release text
+  as UTF-8 with no added newline. Use lowercase hex throughout for digests.
+  Revoke stale approvals and clear both the opt-in and selector to disable
+  a store after reconciliation. Never generate consent automatically.
+
+```text
+confirmed:play:dev.leptoskit.quant:v<VERSION>:<BUILD>:tree:<TREE>:lock:<LOCK>:<UPLOAD>:production-exists:declarations:managed-publishing-on:review-only
+confirmed:solana:dev.leptoskit.quant:v<VERSION>:<BUILD>:tree:<TREE>:lock:<LOCK>:<APK>:<UPLOAD>:<PLAY_APP>:<MINT>:<PUBLISHER>:<NOTES_SHA256>:eligible:first-listing:kyb:wallet-funded:spend-approved:app-nft:release-approved:public-on-approval
+```
+
+### Retry and recovery
+
+The signed job captures the verified artifact and receipt in
+`<store>-<build>` before staging cleanup. The receipt binds approval, final
+commit, original run ID and digest. Keep the release record and store-side
+status separately. On failure rerun the original workflow for that SHA.
+The release guard rechecks the immutable tag and originating publication.
+Successful signing is skipped. Credential-free preflight rechecks the receipt,
+artifact signature, package, version, code, digest and plan. A completed slot
+skips delivery. An existing attempt requires the original nonempty private
+state and `--resume`. A missing or conflicting receipt, missing prior attempt
+or ambiguous state stops delivery. Preserve all evidence and reconcile with
+the store and owner. Never delete a claim, re-sign, re-upload, or spend again
+to clear an uncertain outcome.
+
+The pinned Play CLI must return success only for `IN_REVIEW`,
+`APPROVED_NOT_PUBLISHED` or an already `PUBLISHED` release. The workflow
+never requests public Play rollout. The owner checks the console before
+publishing. Solana review has no equivalent manual release gate. Offline
+tests exercise these contracts with mocks, including interrupted attempts.
+They provide no evidence of live eligibility, account state or deployment.
 
 ## Offline tests
 

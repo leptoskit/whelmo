@@ -834,10 +834,14 @@ Verified MonoChange releases from `main` run the
 `.github/workflows/android-store.yml`, which signs and verifies the phone Play
 AAB and the separately signed Solana APK in protected environments after their
 signing credentials and expected certificates are provisioned. The manual
-`main` dry run is credential-free and verifies inputs only. The workflow does
-not build Wear OS, submit to any store, or replace the existing gates above.
-On a verification or configuration mismatch, discard the artifacts and
-correct the source or settings before retrying.
+`main` dry run is credential-free and verifies inputs only. Wear OS stays separate.
+[Protected Android review](store/android-ci.md#protected-phone-review) remains
+disabled until the CLI and private runners are pinned, the gates above pass,
+and the owner approves each store for the reviewed release tree. Play requires
+an existing production release and managed publishing kept on. Solana requires
+eligibility, spend approval and acceptance of publication upon approval.
+After any submission attempt, preserve the private receipt, original bytes
+and CLI state. Reconcile the remote status before resuming the original run.
 
 Keep the verifier output with the whelmo SHA, SDK release, tool versions, track,
 prior version code, and previous artifact reference. Before Play testing,

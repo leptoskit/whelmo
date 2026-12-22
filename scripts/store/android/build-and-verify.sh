@@ -8,6 +8,10 @@ if [[ -n ${OP_SERVICE_ACCOUNT_TOKEN+x} ]]; then
 	printf 'build-and-verify.sh: refusing to run with OP_SERVICE_ACCOUNT_TOKEN present in the build environment\n' >&2
 	exit 1
 fi
+if compgen -e | grep '^LEPTOSKIT_PUBLISH_' >/dev/null; then
+	echo 'build-and-verify.sh: unexpected publishing credentials' >&2
+	exit 1
+fi
 umask 077
 
 script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
