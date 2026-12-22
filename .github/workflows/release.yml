@@ -160,3 +160,13 @@ jobs:
     uses: ./.github/workflows/macos-store.yml
     with:
       tag: ${{ needs.release.outputs.tag }}
+
+  mac-app-store:
+    needs: release
+    if: needs.release.outputs.tag != '' && vars.MAS_PRIVATE_RUNNER == 'true'
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/mac-app-store.yml
+    with:
+      tag: ${{ needs.release.outputs.tag }}

@@ -85,6 +85,22 @@ if ! printf '%s\n' "$identifier" | grep -Eq '^[A-Za-z][A-Za-z0-9]*(\.[A-Za-z][A-
     exit 1
 fi
 
+# Only the dedicated store build opts in. Never change the sealed bundle.
+store_metadata=''
+if [ "${WHELMO_MAC_APP_STORE:-}" = true ]; then
+    [ "$target" = desktop ] && [ "$identifier" = dev.leptoskit.quant ] &&
+        [ "$build" = "$MAS_BUILD" ] || exit 1
+    case "$MAS_CATEGORY" in
+        public.app-category.[a-z]*) ;;
+        *) exit 1 ;;
+    esac
+    case "$MAS_CATEGORY" in *[!a-z0-9.-]*) exit 1 ;; esac
+    case "$MAS_ENCRYPTION" in true|false) ;; *) exit 1 ;; esac
+    store_metadata="<key>CFBundleSupportedPlatforms</key><array><string>MacOSX</string></array>
+<key>LSApplicationCategoryType</key><string>$MAS_CATEGORY</string>
+<key>ITSAppUsesNonExemptEncryption</key><$MAS_ENCRYPTION/>"
+fi
+
 directory="$root/.leptoskit/macos"
 mkdir -p "$directory"
 temporary=$(mktemp "$directory/.Info.plist.XXXXXX")
@@ -103,7 +119,7 @@ cat > "$temporary" <<EOF
 <key>NSPrincipalClass</key><string>NSApplication</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>NSHighResolutionCapable</key><true/>
-$role
+$role$store_metadata
 </dict></plist>
 EOF
 mv -f "$temporary" "$directory/Info.plist"

@@ -148,7 +148,7 @@ uploaded Apple iOS/macOS 1.0 build 1 is recorded as version `1.0.0` with
 [release.yml](../.github/workflows/release.yml) prepares the MonoChange PR
 and dispatches CI on the PR branch with its exact head SHA. Confirm the
 dispatched checks passed on that head before merging. Only the verified
-merge on main publishes and calls the three protected signing workflows.
+merge on main publishes and calls the protected signing workflows.
 Each platform queues signing by SHA separately from manual runs.
 Record the PR, CI run, release and per-job results,
 and follow [release recovery](release.md#verification-and-recovery) for retries.
@@ -157,7 +157,11 @@ Signing ends at verification by default. The optional [protected iOS review
 handoff](store/ios-ci.md#protected-app-review) requires a compatible pinned CLI,
 a store plan, owner declarations bound to the reviewed release PR tree before
 merge and private write-once custody. Keep the tree, final SHA, IPA digest,
-original run ID and review evidence together. Resume only from the same bytes. Mac App Store distribution, CodePush and customer
+original run ID and review evidence together. Resume only from the same bytes.
+The separate [Mac App Store review path](store/mac-app-store.md) is off until
+the CLI, owner sandbox audit, listing, protected runners and custody are ready.
+Record the macOS tree, profile and entitlements hashes, PKG digest and review
+receipt independently of the Developer ID download. CodePush and customer
 rollout remain separate gates.
 
 ### Update before freezing
