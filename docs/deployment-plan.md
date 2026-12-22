@@ -542,6 +542,11 @@ machine. The current app plist declares macOS 14 minimum support; either prove
 that version or adjust the declaration before distribution. Advertise only
 architectures whose final packages were tested.
 
+- Before setting up a vault, leave the daemon stopped. Choose **Open whelmo…**
+  from the menu bar, then **Now → Explore sample vault**. Check that **Calls**
+  filters the fictional history and **All activity** restores it. Choose
+  **Exit sample** and confirm you return to the offline screen without a
+  permission prompt or recording.
 - First launch, existing-vault discovery, interactive unlock and restricted
   pairing work. Touch ID works with the distribution signature, and declined
   authentication leaves a usable passphrase path.
