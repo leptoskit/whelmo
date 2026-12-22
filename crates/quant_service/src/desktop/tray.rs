@@ -254,7 +254,9 @@ impl Tray {
 		let tooltip = "whelmo".to_owned();
 		let options = Options {
 			tooltip: Some(tooltip.clone()),
-			title: None,
+			// Linux names the item by it, to screen readers too. In the Mac's
+			// menu bar it would be drawn beside the icon, and Windows has none.
+			title: cfg!(target_os = "linux").then(|| "whelmo".to_owned()),
 			template: cfg!(target_os = "macos"),
 		};
 		let attached = cfg!(target_os = "linux").then(|| Rc::clone(&menu));
