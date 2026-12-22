@@ -499,6 +499,7 @@ fn transcript(parts: Arc<Vec<String>>, selected: Option<usize>, review: Review) 
 		.child(
 			View()
 				.class(kit::FIELD)
+				.class("gap-2")
 				.child(theme::icon(Icon::Search, tint!("w-4 h-4 text-muted")))
 				.child(kit::hinted(
 					TextInput()
