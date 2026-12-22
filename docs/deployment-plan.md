@@ -545,6 +545,11 @@ machine. The current app plist declares macOS 14 minimum support; either prove
 that version or adjust the declaration before distribution. Advertise only
 architectures whose final packages were tested.
 
+- Before setting up a vault, leave the daemon stopped. Click whelmo in the menu
+  bar, choose **Open whelmo** in the panel, then **Now → Explore sample vault**. Check that **Calls**
+  filters the fictional history and **All activity** restores it. Choose
+  **Exit sample** and confirm you return to the offline screen without a
+  permission prompt or recording.
 - First launch, existing-vault discovery, interactive unlock and restricted
   pairing work. Touch ID works with the distribution signature, and declined
   authentication leaves a usable passphrase path.
@@ -552,6 +557,13 @@ architectures whose final packages were tested.
   does not alter the daemon. Closing the window hides it and keeps its guest
   loaded while the menu-bar service remains available. Quitting UI and stopping
   capture have clearly tested behavior.
+- Verify the [panel](desktop.md#what-it-does) on each display, including one
+  with a notch and over a full-screen app. It drops down under the item, stays
+  inside the screen, and leaves the app in use in front. Save five minutes from
+  it with the vault locked, pause by way of the passphrase, and check that a
+  second click, a click elsewhere and Escape each put it away. A right click
+  still opens the menu. On Windows and Linux, do the same from the tray, and
+  check that closing the window leaves whelmo there and **Quit whelmo** ends it.
 - Use a clean macOS user session with a disposable vault and synthetic inputs.
   Exercise the installed daemon at its stable path through its LaunchAgent.
   Record which executable macOS attributes Microphone, Screen Recording and
@@ -563,12 +575,19 @@ architectures whose final packages were tested.
   transcription never show a Speech Recognition prompt. Repeat after a signed
   upgrade and check pause/resume, screen lock, sleep/wake and offline recovery.
 - Verify [call notes](desktop.md#call-notes) with the matching app and daemon.
-  With Listener off and Rewind restricted to calls, check that inputs stay
+  With listening set to **Only during calls**, check that inputs stay
   closed while idle, open on a synthetic call and close after hangup or pause.
   Verify a decision opens its transcript passage, lock removes the view and
   forgetting the call removes the clip. Before rolling back to a daemon that
   ignores `rewind.calls_only`, disable Rewind and verify it stays off after
   rollback. Otherwise the older daemon can resume continuous buffering.
+- Verify the [listening modes](desktop.md#listening-modes) with synthetic
+  speech through the installed daemon. In **Words only**, a spoken minute
+  appears in History within a few minutes and its sound is gone after about two
+  hours. In **Everything**, the row plays back, and deleting it deletes the
+  sound. Revoke Speech Recognition and check that Capture says why nothing is
+  written down. A daemon from before the modes ignores `rewind.keep`: after a
+  rollback it buffers like **Rewind**, and sound already kept stays kept.
 - Screen OCR runs on demand in an internal mode of the signed `quant`
   executable. A fresh Vision worker has up to 15 seconds for Fast or 120
   seconds for Accurate to allow for model compilation. Once warmed up,

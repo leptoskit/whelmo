@@ -22,11 +22,13 @@ use quant_model::AppChoice;
 use quant_model::CaptureChange;
 use quant_model::CaptureSettings;
 use quant_model::Command;
+use quant_model::Listening;
 use quant_model::Reply;
 use quant_model::ReplyData;
 use quant_model::ScreenHours;
 
 use super::State;
+use super::Tab;
 use super::kit;
 use super::kit::CARD;
 use super::kit::LABEL;
@@ -36,8 +38,10 @@ use super::kit::PROBLEM;
 use super::kit::ROW_TITLE;
 use super::kit::SEGMENTS;
 use super::kit::Tone;
+use super::listening;
 use super::locked;
 use super::now::pause_row;
+use crate::palette::tint;
 use crate::theme;
 use crate::theme::Icon;
 
@@ -74,7 +78,7 @@ pub fn load(state: &State) {
 }
 
 /// Change one setting.
-fn change(state: &State, change: CaptureChange) {
+pub(super) fn change(state: &State, change: CaptureChange) {
 	let mut panel = state.capture.get_untracked();
 	panel.busy = true;
 	panel.problem = None;
@@ -116,9 +120,10 @@ pub fn tab(state: &State) -> Element {
 				}
 				return locked(
 					&state,
+					Tab::Capture,
 					"Capture",
-					"Unlock to choose what whelmo captures: the listener, calls, screenshots, and \
-					 the apps it never records.",
+					"Unlock to choose what whelmo captures: how much it listens, calls, \
+					 screenshots, and the apps it never records.",
 				);
 			}
 			let panel = state.capture.get_untracked();
@@ -134,6 +139,8 @@ pub fn tab(state: &State) -> Element {
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 struct Part {
 	settings: Option<CaptureSettings>,
+	/// Why nothing is being written down.
+	words: Option<String>,
 	problem: Option<String>,
 }
 
@@ -155,9 +162,11 @@ fn unlocked_view(state: &State) -> Element {
 		))
 		.child(For(
 			move || {
+				let words = snapshot.with(|s| listening::problem(&s.sources));
 				vec![panel.with(|p| {
 					Part {
 						settings: p.settings.clone(),
+						words: words.clone(),
 						problem: p.problem.clone(),
 					}
 				})]
@@ -165,7 +174,7 @@ fn unlocked_view(state: &State) -> Element {
 			Clone::clone,
 			move |part| {
 				match &part.settings {
-					Some(settings) => sections(&cards, settings),
+					Some(settings) => sections(&cards, settings, part.words.as_deref()),
 					None => {
 						View()
 							.class(CARD)
@@ -188,21 +197,22 @@ fn top(state: &State, paused: bool, busy: bool, problem: Option<&str>) -> Elemen
 	View()
 		.class("gap-5")
 		.child(kit::page(
+			Tab::Capture,
 			"Capture",
-			"What whelmo records on this computer. whelmo encrypts your local vault.",
+			"What whelmo records on this computer. Your vault here is encrypted.",
 			busy.then(|| kit::badge(Tone::Plain, "Saving…")),
 		))
 		.children(paused.then(|| View().class(CARD).child(pause_row(state, true, "capture-"))))
 		.children(problem.map(|problem| Text(problem).class(PROBLEM)))
 }
 
-fn sections(state: &State, settings: &CaptureSettings) -> Element {
+fn sections(state: &State, settings: &CaptureSettings, words: Option<&str>) -> Element {
 	View()
 		.class("gap-5")
-		.child(group("LISTENING", listening(state, settings)))
-		.child(group("CALLS", calls(state, settings)))
-		.child(group("SCREENSHOTS", screenshots(state, settings)))
-		.child(group("NEVER CAPTURED", never(state, settings)))
+		.child(group("Listening", listening::card(state, settings, words)))
+		.child(group("Calls", calls(state, settings)))
+		.child(group("Screenshots", screenshots(state, settings)))
+		.child(group("Never captured", never(state, settings)))
 }
 
 /// A setting with a switch that sends one change.
@@ -220,93 +230,36 @@ fn setting(
 
 /// A card of settings under its heading.
 fn group(title: &str, card: Element) -> Element {
-	View()
-		.class("gap-2")
-		.child(kit::section(None, title, None))
-		.child(card)
+	kit::group(title, None).child(card)
 }
 
 /// A choice that sends one change when picked.
-fn option(state: &State, label: &str, on: bool, test: String, next: CaptureChange) -> Element {
+pub(super) fn option(
+	state: &State,
+	label: &str,
+	on: bool,
+	test: String,
+	next: CaptureChange,
+) -> Element {
 	let state = state.clone();
 	kit::option(label, on, test, move || change(&state, next.clone()))
 }
 
 /// A box that sends one change when ticked or cleared.
-fn tick(state: &State, label: &str, on: bool, test: String, next: CaptureChange) -> Element {
+pub(super) fn tick(
+	state: &State,
+	label: &str,
+	on: bool,
+	test: String,
+	next: CaptureChange,
+) -> Element {
 	let state = state.clone();
 	kit::check(label, on, test, move |_| change(&state, next.clone()))
 }
 
 /// A thin rule between settings in one card.
-fn rule() -> Element {
-	View().class("h-px bg-[#2A2560]")
-}
-
-fn listening(state: &State, settings: &CaptureSettings) -> Element {
-	let mut card = View().class(CARD).child(setting(
-		state,
-		"Rewind",
-		&format!(
-			"Buffers selected audio for {} hours. Saved clips and call recordings stay until you \
-			 delete them.",
-			settings.rewind_hours
-		),
-		settings.rewind,
-		"capture-rewind",
-		|on| CaptureChange::Rewind { on },
-	));
-	card = card.child(setting(
-		state,
-		"Rewind only during calls",
-		"Start buffering when a calling app uses the microphone. Requires Notice calls and Keep \
-		 call audio. Turning this off allows continuous buffering.",
-		settings.calls_only,
-		"capture-calls-only",
-		|on| CaptureChange::CallsOnly { on },
-	));
-	if settings.rewind {
-		card = card.child(
-			View()
-				.class("ml-1 pl-4 border-l-2 border-[#2A2560]")
-				.child(Text("Records from").class(LABEL))
-				.child(tick(
-					state,
-					"Your microphone",
-					settings.rewind_mic,
-					"capture-rewind-mic".to_owned(),
-					CaptureChange::RewindMic {
-						on: !settings.rewind_mic,
-					},
-				))
-				.child(tick(
-					state,
-					"What this computer plays",
-					settings.rewind_system,
-					"capture-rewind-system".to_owned(),
-					CaptureChange::RewindSystem {
-						on: !settings.rewind_system,
-					},
-				)),
-		);
-	}
-	card.child(rule())
-		.child(setting(
-			state,
-			"Listener",
-			"Transcribes nearby speech on this computer, even outside calls. This runs \
-			 independently of Rewind.",
-			settings.listener,
-			"capture-listener",
-			|on| CaptureChange::Listener { on },
-		))
-		.children((settings.rewind || settings.listener).then(|| {
-			kit::note(
-				"Other people are recorded too",
-				"whelmo hears everyone near your computer. Let people know they're being \
-				 recorded, and check the rules where you are: some places need everyone's consent.",
-			)
-		}))
+pub(super) fn rule() -> Element {
+	View().class(tint!("h-px bg-edge"))
 }
 
 fn calls(state: &State, settings: &CaptureSettings) -> Element {
@@ -325,11 +278,11 @@ fn calls(state: &State, settings: &CaptureSettings) -> Element {
 			.child(setting(
 				state,
 				"Keep call audio and a transcript",
-				if settings.rewind {
-					"Saves the selected Rewind inputs and transcribes locally. Open Calls to \
-					 review notes and the transcript."
+				if settings.listening == Listening::Off {
+					"Pick any choice but Off above first: a call's sound comes from there."
 				} else {
-					"Turn on Rewind above first: call audio comes from it."
+					"Saves the sound of each call and transcribes it on this computer. Open Calls \
+					 to review notes and the transcript."
 				},
 				settings.keep_calls,
 				"capture-keep-calls",
@@ -350,7 +303,7 @@ fn calls(state: &State, settings: &CaptureSettings) -> Element {
 		"Before you record a call",
 		"Recording laws differ from place to place. In many, such as California, Illinois and \
 		 Germany, everyone on the call must agree first. Say you're recording at the start of \
-		 each call. whelmo keeps call audio only on this computer.",
+		 each call. Call audio stays on this computer unless you back up a clip.",
 	))
 }
 
@@ -422,11 +375,10 @@ fn hours_picker(state: &State, hours: ScreenHours) -> Element {
 	let step = |glyph: &'static str, name: &'static str, test: &'static str, next: ScreenHours| {
 		let state = state.clone();
 		Button(glyph)
-			.class(
-				"w-9 h-9 items-center justify-center rounded-lg border border-[#756BC2] \
-				 bg-[#1E1A4A] text-base font-semibold text-[#F4F1FF] hover:bg-[#2A2466] \
-				 active:bg-[#2A2466]",
-			)
+			.class(tint!(
+				"w-9 h-9 items-center justify-center rounded-lg border border-outline bg-control \
+				 text-base font-semibold text-ink hover:bg-control-hover active:bg-control-hover"
+			))
 			.accessibility_label(name)
 			.test_id(test)
 			.on_press(move || {
@@ -434,8 +386,9 @@ fn hours_picker(state: &State, hours: ScreenHours) -> Element {
 			})
 	};
 	let clock = |hour: u8| {
-		Text(format!("{hour:02}:00"))
-			.class("w-14 text-center text-base font-semibold font-mono text-[#F4F1FF]")
+		Text(format!("{hour:02}:00")).class(tint!(
+			"w-14 text-center text-base font-semibold font-mono text-ink"
+		))
 	};
 	let earlier = |hour: u8| (hour + 23) % 24;
 	let later = |hour: u8| (hour + 1) % 24;
@@ -443,13 +396,13 @@ fn hours_picker(state: &State, hours: ScreenHours) -> Element {
 	let stepper = |name: &'static str, minus: Element, hour: u8, plus: Element| {
 		View()
 			.class("flex-row items-center gap-2")
-			.child(Text(name).class("w-12 text-[13px] text-[#B4AEE0]"))
+			.child(Text(name).class(tint!("w-12 text-[13px] text-muted")))
 			.child(minus)
 			.child(clock(hour))
 			.child(plus)
 	};
 	View()
-		.class("gap-3 p-4 rounded-xl bg-[#120F2E]")
+		.class(tint!("gap-3 p-4 rounded-xl bg-sunken"))
 		.child(stepper(
 			"From",
 			step(
@@ -541,7 +494,7 @@ fn never(state: &State, settings: &CaptureSettings) -> Element {
 				),
 		);
 	if !settings.excluded.is_empty() {
-		let mut list = View().class("rounded-xl border border-[#2A2560] bg-[#120F2E]");
+		let mut list = View().class(tint!("rounded-xl border border-edge bg-sunken"));
 		for (index, app) in settings.excluded.iter().enumerate() {
 			list = list.child(excluded_row(state, app, index == 0));
 		}
@@ -578,14 +531,13 @@ fn excluded_row(state: &State, app: &AppChoice, first: bool) -> Element {
 		.class(if first {
 			"flex-row items-center gap-3 pl-4 pr-2 py-1.5"
 		} else {
-			"flex-row items-center gap-3 pl-4 pr-2 py-1.5 border-t border-[#2A2560]"
+			tint!("flex-row items-center gap-3 pl-4 pr-2 py-1.5 border-t border-edge")
 		})
-		.child(theme::icon(Icon::Shield, "w-4 h-4 text-[#5BE0B3]"))
+		.child(theme::icon(Icon::Shield, tint!("w-4 h-4 text-good")))
 		.child(text)
 		.child(kit::icon_action(
 			Icon::Close,
 			format!("Capture {} again", app.name),
-			false,
 			format!("capture-include-{}", app.id),
 			move || change(&state, CaptureChange::Include { app: id.clone() }),
 		))
@@ -593,11 +545,12 @@ fn excluded_row(state: &State, app: &AppChoice, first: bool) -> Element {
 
 /// The field and its button are one 42 pt row, so they line up exactly.
 const ADD_FIELD: &str =
-	"flex-1 flex-row items-center px-3 h-[42px] rounded-lg border border-[#756BC2] bg-[#0E0C24]";
+	tint!("flex-1 flex-row items-center px-3 h-[42px] rounded-lg border border-outline bg-field");
 /// The action beside the field, at the same height and edge weight.
-const ADD_BUTTON: &str = "h-[42px] px-4 rounded-lg border border-[#756BC2] bg-[#1E1A4A] \
-                          text-[#F4F1FF] text-[13px] font-medium hover:bg-[#2A2466] \
-                          active:bg-[#2A2466]";
+const ADD_BUTTON: &str = tint!(
+	"h-[42px] px-4 rounded-lg border border-outline bg-control text-ink text-[13px] font-medium \
+	 hover:bg-control-hover active:bg-control-hover"
+);
 
 /// Exclude an app by its id. The field keeps its native view across the
 /// redraws above, so typing keeps its focus while replies arrive.
@@ -606,6 +559,7 @@ fn add_app(state: &State) -> Element {
 	// The native field shows the committed value, so the field binds the
 	// draft: a reply that redraws the cards keeps what was typed, and
 	// clearing the draft empties the field on screen.
+	let panel = state.capture;
 	let typed = state.capture.with(|panel| panel.typed.clone());
 	View()
 		.class(CARD)
@@ -613,7 +567,7 @@ fn add_app(state: &State) -> Element {
 			View()
 				.class("gap-1")
 				.child(Text("Exclude another app").class(ROW_TITLE))
-				.child(Text("Not listed above? Type it here.").class(MUTED)),
+				.child(Text(ADD_APP).class(MUTED)),
 		)
 		.child(
 			View()
@@ -622,10 +576,8 @@ fn add_app(state: &State) -> Element {
 					View()
 						.class(ADD_FIELD)
 						.test_id("capture-add-app-field")
-						.child(
+						.child(kit::hinted(
 							TextInput()
-								.class(kit::INPUT)
-								.placeholder(APP_HINT)
 								.accessibility_label("App to exclude")
 								.test_id("capture-add-app")
 								.value(typed)
@@ -640,7 +592,10 @@ fn add_app(state: &State) -> Element {
 									}
 									EventOutcome::Handled
 								}),
-						),
+							42,
+							APP_HINT,
+							move || panel.with(|panel| panel.typed.is_empty()),
+						)),
 				)
 				.child(
 					Button("Exclude")
@@ -668,13 +623,20 @@ fn exclude(state: &State, typed: &str) {
 	change(state, CaptureChange::Exclude { app });
 }
 
-/// An example app id, in this platform's own form.
+/// What names an app on this platform, and an example that fits the field in
+/// the narrowest window.
 #[cfg(feature = "linux")]
-const APP_HINT: &str = "App id, like org.gnome.TextEditor";
+const ADD_APP: &str = "Not listed above? Type its app id.";
+#[cfg(feature = "linux")]
+const APP_HINT: &str = "Like org.gnome.Maps";
 #[cfg(feature = "windows")]
-const APP_HINT: &str = "App name, like notepad.exe";
+const ADD_APP: &str = "Not listed above? Type its file name.";
+#[cfg(feature = "windows")]
+const APP_HINT: &str = "Like notepad.exe";
 #[cfg(not(any(feature = "linux", feature = "windows")))]
-const APP_HINT: &str = "Bundle id, like com.apple.Notes";
+const ADD_APP: &str = "Not listed above? Type its bundle id.";
+#[cfg(not(any(feature = "linux", feature = "windows")))]
+const APP_HINT: &str = "Like com.apple.Notes";
 
 #[cfg(test)]
 mod tests {

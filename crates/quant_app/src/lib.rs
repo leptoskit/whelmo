@@ -16,6 +16,8 @@
 	all(feature = "desktop", not(feature = "phone"))
 ))]
 pub mod bridge;
+#[cfg(any(not(target_arch = "wasm32"), feature = "native"))]
+pub mod palette;
 #[cfg(any(not(target_arch = "wasm32"), feature = "phone"))]
 pub mod phone;
 #[cfg(any(not(target_arch = "wasm32"), feature = "native"))]
@@ -58,6 +60,7 @@ pub async fn follow(state: State) {
 		match bridge::watch(seen).await {
 			Ok(snapshot) => {
 				seen = snapshot.version;
+				theme::wear(snapshot.appearance);
 				state.apply_snapshot(snapshot);
 			}
 			Err(error) => {
@@ -74,6 +77,12 @@ pub async fn follow(state: State) {
 mod entry {
 	#[cfg(any(feature = "phone", not(feature = "ui-preview")))]
 	use std::sync::Arc;
+	#[cfg(companion_ui)]
+	use std::sync::OnceLock;
+
+	/// The phone's state, for the entry points that act on it.
+	#[cfg(companion_ui)]
+	static PHONE: OnceLock<super::phone::State> = OnceLock::new();
 
 	/// Mounts the screen and starts following the service.
 	#[unsafe(no_mangle)]
@@ -115,9 +124,8 @@ mod entry {
 		leptoskit::guest::mount(move || super::watch::WatchScreen(state.clone()));
 		#[cfg(not(feature = "watch"))]
 		{
-			// The phone is always night, so system controls such as the
-			// collecting switch draw dark.
-			leptoskit::appearance::set(leptoskit::appearance::Appearance::Dark);
+			#[cfg(companion_ui)]
+			let _ = PHONE.set(state.clone());
 			state.splash.set(true);
 			let splash = state.splash;
 			leptoskit::guest::spawn(async move {
@@ -145,6 +153,8 @@ mod entry {
 		use super::ui;
 
 		let problem: RwSignal<Option<String>> = RwSignal::new(None);
+		let quick = ui::Quick::new();
+		let checking: RwSignal<bool> = RwSignal::new(false);
 		let phone: RwSignal<ui::PhonePanel> = RwSignal::new(ui::PhonePanel::Closed);
 		let phone_generation = Arc::new(AtomicU64::new(0));
 		let phone_gen = Arc::clone(&phone_generation);
@@ -204,6 +214,13 @@ mod entry {
 				if !reply.ok {
 					problem.set(reply.error);
 				}
+				match command {
+					Command::Save { minutes } => ui::finish_save(quick, minutes),
+					Command::Unlock { .. } => {
+						leptoskit::prelude::Set::set(&checking, false);
+					}
+					_ => {}
+				}
 			});
 		});
 		let mut state = State::new(send);
@@ -212,26 +229,40 @@ mod entry {
 		state.calls = calls;
 		state.history = history;
 		state.capture = capture;
+		state.quick = quick;
+		state.checking = checking;
 		state.set_phone_generation(phone_generation);
 		leptoskit::guest::spawn(follow(state.clone()));
 		#[cfg(feature = "macos")]
 		leptoskit::guest::spawn(ui::touch_id::check(state.clone()));
-		// The window is always night, so system controls draw dark too.
-		leptoskit::appearance::set(leptoskit::appearance::Appearance::Dark);
-		leptoskit::guest::mount(move || ui::Screen(state.clone()));
+		leptoskit::guest::mount(move || ui::Root(state.clone()));
 	}
 
 	#[cfg(all(not(feature = "phone"), feature = "ui-preview"))]
 	fn desktop() {
 		let state = super::preview::state();
-		leptoskit::appearance::set(leptoskit::appearance::Appearance::Dark);
-		leptoskit::guest::mount(move || super::ui::Screen(state.clone()));
+		leptoskit::guest::mount(move || super::preview::view(&state));
 	}
 
 	/// Forwards platform-neutral events to the tree's handlers.
 	#[unsafe(no_mangle)]
 	pub extern "C" fn leptoskit_event(node: i64, kind: i32, ptr: i32, len: i32) -> i32 {
 		leptoskit::guest::dispatch(node, kind, ptr, len)
+	}
+
+	/// The size the host gives the guest, which tells the sample window from
+	/// the sample panel.
+	#[cfg(all(not(feature = "phone"), feature = "ui-preview"))]
+	#[unsafe(no_mangle)]
+	pub extern "C" fn leptoskit_viewport(width: f32, height: f32) {
+		leptoskit::guest::set_viewport(width, height);
+	}
+
+	/// Answers Android's Back: 1 when the screen went back, 0 to leave.
+	#[cfg(companion_ui)]
+	#[unsafe(no_mangle)]
+	pub extern "C" fn leptoskit_system_back() -> i32 {
+		PHONE.get().is_some_and(super::phone::State::go_back).into()
 	}
 
 	/// Settles the values application state bound, after a turn.

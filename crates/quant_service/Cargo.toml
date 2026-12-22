@@ -1,6 +1,6 @@
 [package]
 name = "quant_service"
-description = "The whelmo desktop app's native side: the signed daemon client, the owner session, and the menu-bar item."
+description = "The whelmo desktop app's native side: the signed daemon client, the owner session, and the menu-bar or tray item."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -26,6 +26,8 @@ leptoskit_bridge = { workspace = true }
 leptoskit_bridge_ffi = { workspace = true, features = ["app"] }
 leptoskit_native = { workspace = true }
 leptoskit_plugin_autostart = { workspace = true }
+leptoskit_plugin_menu = { workspace = true }
+leptoskit_plugin_tray = { workspace = true }
 leptoskit_wasm = { workspace = true }
 quant_access = { workspace = true }
 quant_api = { workspace = true }
@@ -49,10 +51,8 @@ leptoskit_bridge = { workspace = true, features = ["async-host"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 dispatch2 = { workspace = true }
-leptoskit_plugin_menu = { workspace = true }
-leptoskit_plugin_tray = { workspace = true }
 objc2 = { workspace = true }
-objc2-app-kit = { workspace = true, features = ["std", "NSApplication", "NSResponder", "NSWindow"] }
+objc2-app-kit = { workspace = true, features = ["std", "NSAppearance", "NSApplication", "NSResponder", "NSWindow"] }
 
 [build-dependencies]
 png = { workspace = true }

@@ -22,6 +22,19 @@ pub struct Notice {
 	pub error: bool,
 }
 
+/// How the app looks, whatever the computer or phone is set to.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Appearance {
+	/// As the computer or phone is set, following it as it changes.
+	#[default]
+	System,
+	/// Always light.
+	Light,
+	/// Always dark.
+	Dark,
+}
+
 #[cfg(feature = "desktop")]
 pub use desktop::*;
 
@@ -30,6 +43,7 @@ mod desktop {
 	use serde::Deserialize;
 	use serde::Serialize;
 
+	use super::Appearance;
 	use super::Notice;
 
 	/// The service's capability name.
@@ -64,6 +78,11 @@ mod desktop {
 		pub paused: bool,
 		/// Capture sources.
 		pub sources: Vec<SourceRow>,
+		/// How much of what it hears this computer keeps, once the daemon
+		/// said. Known while locked; change it with
+		/// [`CaptureChange::Listen`].
+		#[serde(default)]
+		pub listening: Option<Listening>,
 		/// Saved moments, newest first.
 		pub moments: Vec<Moment>,
 		/// The owner session, when unlocked.
@@ -77,6 +96,30 @@ mod desktop {
 		pub opens_at_login: Option<bool>,
 		/// Touch ID on this Mac.
 		pub touch_id: TouchId,
+		/// Whether the window is light, dark, or as the computer is set.
+		#[serde(default)]
+		pub appearance: Appearance,
+		/// Which view this answer is for. The service fills it in for each
+		/// guest it answers, so one guest binary can draw either.
+		#[serde(default)]
+		pub surface: Surface,
+		/// Whether the panel is dropped down from the menu bar.
+		#[serde(default)]
+		pub panel_open: bool,
+	}
+
+	/// The spans the menu bar offers to save, in minutes.
+	pub const QUICK_SAVES: [u32; 6] = [5, 15, 30, 60, 100, 180];
+
+	/// Which of the app's views a guest draws.
+	#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+	#[serde(rename_all = "snake_case")]
+	pub enum Surface {
+		/// The "Open whelmo" window.
+		#[default]
+		Window,
+		/// The panel that drops down from the menu bar or the tray.
+		Panel,
 	}
 
 	/// Touch ID on this Mac: a hardware key in the Secure Enclave that signs
@@ -400,9 +443,10 @@ mod desktop {
 			/// The grant id.
 			grant: String,
 		},
-		/// Play a saved moment.
+		/// Play a saved moment, or the sound kept with something that was
+		/// said.
 		Play {
-			/// Its record id.
+			/// [`HistoryRow::play`], or a saved moment's record id.
 			id: String,
 		},
 		/// Rename a saved moment.
@@ -422,6 +466,18 @@ mod desktop {
 			/// Whether to.
 			enabled: bool,
 		},
+		/// Show the window light, dark, or as the computer is set, now and
+		/// the next time it opens.
+		Appearance {
+			/// Which.
+			choice: Appearance,
+		},
+		/// Show the "Open whelmo" window. The panel sends this.
+		OpenWindow,
+		/// Put the panel away.
+		ClosePanel,
+		/// Quit whelmo. The daemon keeps recording.
+		Quit,
 		/// Fetch a challenge for this Mac's Touch ID key to sign. Answers a
 		/// [`Reply`] whose data carries the challenge and the message.
 		TouchIdChallenge,
@@ -480,6 +536,56 @@ mod desktop {
 		ChangeCapture(CaptureChange),
 	}
 
+	/// What this computer does with the sound around it and the sound it
+	/// plays, from least kept to most.
+	#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+	#[serde(rename_all = "snake_case")]
+	pub enum Listening {
+		/// Never listens.
+		Off,
+		/// Listens only while a calling app uses the microphone.
+		Calls,
+		/// Always listens, and keeps nothing unless a moment is saved.
+		#[default]
+		Rewind,
+		/// Always listens and writes down what is said. The sound goes.
+		Words,
+		/// Always listens, and keeps both the sound and the words.
+		Everything,
+	}
+
+	impl Listening {
+		/// Every mode, in display order.
+		pub const ALL: [Self; 5] = [
+			Self::Off,
+			Self::Calls,
+			Self::Rewind,
+			Self::Words,
+			Self::Everything,
+		];
+
+		/// Its name.
+		pub fn label(self) -> &'static str {
+			match self {
+				Self::Off => "Off",
+				Self::Calls => "Only during calls",
+				Self::Rewind => "Rewind",
+				Self::Words => "Words only",
+				Self::Everything => "Everything",
+			}
+		}
+
+		/// Whether it listens outside calls.
+		pub fn always_on(self) -> bool {
+			matches!(self, Self::Rewind | Self::Words | Self::Everything)
+		}
+
+		/// Whether what is said is written down as it happens.
+		pub fn writes(self) -> bool {
+			matches!(self, Self::Words | Self::Everything)
+		}
+	}
+
 	/// What this Mac captures, as the Capture tab shows it.
 	#[derive(Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 	#[allow(
@@ -487,19 +593,21 @@ mod desktop {
 		reason = "each flag is one switch in the Capture tab"
 	)]
 	pub struct CaptureSettings {
-		/// The Rewind buffer: the last hours of audio, kept to save after the
-		/// fact.
-		pub rewind: bool,
-		/// Open Rewind inputs only during detected calls.
+		/// How much of what it hears it keeps.
 		#[serde(default)]
-		pub calls_only: bool,
-		/// How many hours it keeps.
+		pub listening: Listening,
+		/// How many hours of audio Rewind reaches back.
 		pub rewind_hours: u32,
 		/// Whether it hears the microphone.
 		pub rewind_mic: bool,
 		/// Whether it hears what the Mac plays.
 		pub rewind_system: bool,
-		/// The listener: speech transcribed as it happens.
+		/// Days [`Listening::Everything`] keeps sound for, or `None` until it
+		/// is deleted.
+		#[serde(default)]
+		pub keep_days: Option<u32>,
+		/// The older speech source, which ran beside Rewind. Choosing a mode
+		/// turns it off; it can't be turned on here any more.
 		pub listener: bool,
 		/// Noticing calls.
 		pub calls: bool,
@@ -555,15 +663,16 @@ mod desktop {
 	#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 	#[serde(rename_all = "snake_case")]
 	pub enum CaptureChange {
-		/// Turn the Rewind buffer on or off.
-		Rewind {
-			/// On.
-			on: bool,
+		/// Choose how much of what it hears it keeps.
+		Listen {
+			/// The mode.
+			mode: Listening,
 		},
-		/// Restrict Rewind to detected calls.
-		CallsOnly {
-			/// On.
-			on: bool,
+		/// How long [`Listening::Everything`] keeps sound. Applies to what is
+		/// heard from now on.
+		KeepSound {
+			/// Days, or `None` until it is deleted.
+			days: Option<u32>,
 		},
 		/// Let the Rewind buffer hear the microphone.
 		RewindMic {
@@ -575,11 +684,8 @@ mod desktop {
 			/// On.
 			on: bool,
 		},
-		/// Transcribe speech as it happens.
-		Listener {
-			/// On.
-			on: bool,
-		},
+		/// Turn off the older speech source.
+		StopListener,
 		/// Notice calls.
 		Calls {
 			/// On.
@@ -632,6 +738,10 @@ mod desktop {
 	pub struct HistoryQuery {
 		/// Days back from today: 0 is today, 1 yesterday.
 		pub day: u32,
+		/// A date the owner typed, such as `2019-05-20`. The window has no
+		/// calendar, so the service finds the day and answers with it.
+		#[serde(default, skip_serializing_if = "Option::is_none")]
+		pub date: Option<String>,
 		/// One hour of that day, in local time, or the whole day.
 		pub hour: Option<u8>,
 		/// Which kinds.
@@ -739,7 +849,7 @@ mod desktop {
 	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 	#[serde(rename_all = "snake_case")]
 	pub enum HistoryKind {
-		/// Speech the listener heard, with its transcript.
+		/// Speech this computer or a phone heard, with its transcript.
 		Speech,
 		/// A call, recorded or only detected.
 		Call,
@@ -773,12 +883,15 @@ mod desktop {
 		pub duration: Option<String>,
 		/// The transcript, screen text, or place, cut short.
 		pub text: Option<String>,
+		/// All of a transcript, when `text` had to be cut short.
+		#[serde(default, skip_serializing_if = "Option::is_none")]
+		pub full: Option<String>,
 		/// The device, when it was not this Mac: "Phone".
 		pub source: Option<String>,
 		/// The local hour it started in, for grouping.
 		pub hour: u8,
-		/// A saved clip to play with [`Command::Play`]: a call's kept audio or
-		/// a saved moment.
+		/// What to send with [`Command::Play`]: a saved clip's id (a call's
+		/// kept audio or a saved moment), or a stretch of kept sound.
 		#[serde(default, skip_serializing_if = "Option::is_none")]
 		pub play: Option<String>,
 		/// A short note on the row, such as "Recorded" or "Not recorded".

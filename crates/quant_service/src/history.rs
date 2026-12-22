@@ -1,7 +1,8 @@
 //! The history the window shows: which local day or hour a query covers,
 //! and how the daemon's records read as rows. Consecutive screenshots of
-//! one app fold into one row, so a busy afternoon stays readable, and
-//! deleting that row deletes every screenshot in it.
+//! one app fold into one row, and so do the minutes of one conversation, so
+//! a busy afternoon stays readable. Deleting that row deletes everything in
+//! it.
 
 use jiff::SignedDuration;
 use jiff::Timestamp;
@@ -27,6 +28,15 @@ pub const LIMIT: usize = 600;
 const TEXT: usize = 220;
 /// Screenshots further apart than this start a new row.
 const FOLD_GAP: SignedDuration = SignedDuration::from_mins(10);
+/// A silence longer than this starts a new row of speech.
+const SPEECH_GAP: SignedDuration = SignedDuration::from_mins(3);
+/// The longest one row of speech runs, so a day of talking is not one row.
+const SPEECH_RUN: SignedDuration = SignedDuration::from_mins(10);
+/// Most text a page carries besides the short lines: the window takes its
+/// answer as one message.
+const FULL_TEXT: usize = 1024 * 1024;
+/// How a stretch of kept sound is named to [`kept_sound`].
+const SOUND: &str = "sound:";
 
 /// The local day `days` back from `now`, as a range.
 pub fn day_range(days: u32, now: Timestamp, tz: &TimeZone) -> Option<(Timestamp, Timestamp, Date)> {
@@ -67,7 +77,35 @@ pub fn range(span: Span, now: Timestamp, tz: &TimeZone) -> Option<(Timestamp, Ti
 	}
 }
 
-/// "Today", "Yesterday", or "Monday 30 November".
+/// The day a typed date names, as days back from today: `2019-05-20`,
+/// `20 May 2019`, `May 2019` (its first day) or `2019`.
+pub fn find_day(typed: &str, now: Timestamp, tz: &TimeZone) -> Result<u32, String> {
+	let typed = typed.replace(',', " ");
+	let words: Vec<&str> = typed.split_whitespace().collect();
+	let year = |word: &str| word.len() == 4 && word.bytes().all(|b| b.is_ascii_digit());
+	// A month or a year alone starts on its first day.
+	let day = match words.as_slice() {
+		[only] if year(only) => format!("{only}-01-01"),
+		[month, of] if year(of) => format!("1 {month} {of}"),
+		_ => words.join(" "),
+	};
+	let date = ["%Y-%m-%d", "%d %B %Y", "%d %b %Y", "%B %d %Y", "%b %d %Y"]
+		.into_iter()
+		.find_map(|form| Date::strptime(form, &day).ok())
+		// Nobody means the year 19.
+		.filter(|date| date.year() >= 1900);
+	let date = date.ok_or("Type a date such as 2019-05-20 or 20 May 2019")?;
+	let back = now
+		.to_zoned(tz.clone())
+		.date()
+		.duration_since(date)
+		.as_hours()
+		/ 24;
+	u32::try_from(back).map_err(|_| "That day hasn't come yet".to_owned())
+}
+
+/// "Today", "Yesterday", "Monday 30 November", or "Monday 20 May 2019" in
+/// another year.
 pub fn day_label(days: u32, now: Timestamp, tz: &TimeZone) -> String {
 	match days {
 		0 => "Today".to_owned(),
@@ -75,7 +113,15 @@ pub fn day_label(days: u32, now: Timestamp, tz: &TimeZone) -> String {
 		_ => {
 			day_range(days, now, tz).map_or_else(
 				|| format!("{days} days ago"),
-				|(_, _, date)| date.strftime("%A %-d %B").to_string(),
+				|(_, _, date)| {
+					let this_year = date.year() == now.to_zoned(tz.clone()).year();
+					let form = if this_year {
+						"%A %-d %B"
+					} else {
+						"%A %-d %B %Y"
+					};
+					date.strftime(form).to_string()
+				},
 			)
 		}
 	}
@@ -100,6 +146,11 @@ pub fn view(query: HistoryQuery, history: &History, now: Timestamp, tz: &TimeZon
 		.collect();
 	// Records arrive newest first; a fold grows backwards in time.
 	let mut fold: Option<Fold> = None;
+	// Speech runs on under whatever the screen did meanwhile, so its row
+	// waits at the place its newest words had. A search answers with the
+	// minutes that matched, not with the talk around them.
+	let mut speech: Option<(usize, Speech)> = None;
+	let folds_speech = query.search.trim().is_empty();
 	for record in &history.records {
 		let kind = kind(record.stream.as_str());
 		if kind == HistoryKind::Moment
@@ -108,6 +159,23 @@ pub fn view(query: HistoryQuery, history: &History, now: Timestamp, tz: &TimeZon
 			continue;
 		}
 		if query.filter == HistoryFilter::Calls && kind != HistoryKind::Call {
+			continue;
+		}
+		if folds_speech && from_the_buffer(record) {
+			if let Some((_, open)) = &mut speech
+				&& open.takes(record, tz)
+			{
+				open.add(record);
+				continue;
+			}
+			if let Some(done) = fold.take() {
+				rows.push(done.row(&history.devices, tz));
+			}
+			if let Some((at, done)) = speech.take() {
+				rows[at] = done.row(tz);
+			}
+			speech = Some((rows.len(), Speech::new(record)));
+			rows.push(row(record, kind, &history.devices, tz));
 			continue;
 		}
 		if kind == HistoryKind::Screen {
@@ -137,6 +205,16 @@ pub fn view(query: HistoryQuery, history: &History, now: Timestamp, tz: &TimeZon
 	}
 	if let Some(done) = fold.take() {
 		rows.push(done.row(&history.devices, tz));
+	}
+	if let Some((at, done)) = speech.take() {
+		rows[at] = done.row(tz);
+	}
+	let mut carried = 0;
+	for row in &mut rows {
+		carried += row.full.as_ref().map_or(0, String::len);
+		if carried > FULL_TEXT {
+			row.full = None;
+		}
 	}
 	let hours = history
 		.buckets
@@ -191,6 +269,9 @@ fn source(record: &ServedRecord, devices: &[HistoryDevice]) -> Option<String> {
 			match source.as_str() {
 				"screenpipe" => "Screenpipe".to_owned(),
 				"activitywatch" => "ActivityWatch".to_owned(),
+				"google-maps" => "Google Maps".to_owned(),
+				"microphone" => "Microphone".to_owned(),
+				"computer audio" => "Computer audio".to_owned(),
 				_ => source,
 			}
 		})
@@ -227,6 +308,7 @@ fn title(record: &ServedRecord, kind: HistoryKind) -> String {
 		HistoryKind::Moment => string(record, "title").unwrap_or_else(|| "Saved moment".to_owned()),
 		HistoryKind::Screen => app.unwrap_or_else(|| "Screen".to_owned()),
 		HistoryKind::App => app.unwrap_or_else(|| "An app".to_owned()),
+		HistoryKind::Place if record.stream.as_str() == "location.trip" => trip(record),
 		HistoryKind::Place => {
 			string(record, "name")
 				.or_else(|| string(record, "place"))
@@ -242,6 +324,35 @@ fn title(record: &ServedRecord, kind: HistoryKind) -> String {
 			}
 		}
 		HistoryKind::Reading => reading_title(record.stream.as_str()),
+	}
+}
+
+/// "Walked 2.2 km", "Travelled by train 41 km".
+fn trip(record: &ServedRecord) -> String {
+	let mode = string(record, "mode").unwrap_or_default();
+	let how = match mode.as_str() {
+		"" | "unknown" => "Travelled".to_owned(),
+		"walking" => "Walked".to_owned(),
+		"running" => "Ran".to_owned(),
+		"cycling" => "Cycled".to_owned(),
+		"plane" => "Flew".to_owned(),
+		// Skiing, sailing, swimming.
+		doing if doing.ends_with("ing") => {
+			let mut letters = doing.chars();
+			letters.next().map_or_else(String::new, |first| {
+				first.to_uppercase().chain(letters).collect()
+			})
+		}
+		vehicle => format!("Travelled by {vehicle}"),
+	};
+	match record
+		.data
+		.get("distance_m")
+		.and_then(serde_json::Value::as_f64)
+		.filter(|metres| *metres >= 1.0)
+	{
+		Some(metres) => format!("{how} {}", words::distance(metres)),
+		None => how,
 	}
 }
 
@@ -265,6 +376,12 @@ fn text(record: &ServedRecord, kind: HistoryKind) -> Option<String> {
 			.or_else(|| string(record, "url"));
 	}
 	if kind == HistoryKind::Place {
+		if let Some(line) = string(record, "line") {
+			return Some(format!("Line {line}"));
+		}
+		if let Some(address) = string(record, "address") {
+			return words::snippet(&address, TEXT);
+		}
 		let lat = record.data.get("lat").and_then(serde_json::Value::as_f64);
 		let lon = record.data.get("lon").and_then(serde_json::Value::as_f64);
 		if let (Some(lat), Some(lon)) = (lat, lon) {
@@ -363,9 +480,159 @@ fn row(
 		text: text(record, kind),
 		source: source(record, devices),
 		hour: hour(record.start, tz),
-		play: (kind == HistoryKind::Moment && record.media.is_some())
-			.then(|| record.id.to_string()),
+		full: (kind == HistoryKind::Speech)
+			.then(|| full(record.text.as_deref().unwrap_or_default()))
+			.flatten(),
+		play: if kind == HistoryKind::Speech {
+			sound(record).map(|(from, to)| play_sound(from, to))
+		} else {
+			(kind == HistoryKind::Moment && record.media.is_some()).then(|| record.id.to_string())
+		},
 		badge: None,
+	}
+}
+
+/// All of `text`, when a row's short line leaves some of it out.
+fn full(text: &str) -> Option<String> {
+	let text = text.trim();
+	(text.chars().count() > TEXT).then(|| text.to_owned())
+}
+
+/// Whether a transcript is a minute of the rolling buffer written down,
+/// rather than something said at one moment.
+fn from_the_buffer(record: &ServedRecord) -> bool {
+	record.stream.as_str() == "audio.transcript"
+		&& string(record, "source_stream").as_deref() == Some("audio.buffer")
+}
+
+/// The span of a transcript whose sound was kept.
+fn sound(record: &ServedRecord) -> Option<(Timestamp, Timestamp)> {
+	let kept = string(record, "sound").as_deref() == Some("kept");
+	let end = record.end.filter(|end| *end > record.start)?;
+	kept.then_some((record.start, end))
+}
+
+/// What the window sends back to play a stretch of kept sound.
+fn play_sound(from: Timestamp, to: Timestamp) -> String {
+	format!("{SOUND}{from}/{to}")
+}
+
+/// The stretch of kept sound a row asked to play, if that is what it named.
+pub fn kept_sound(play: &str) -> Option<(Timestamp, Timestamp)> {
+	let (from, to) = play.strip_prefix(SOUND)?.split_once('/')?;
+	let (from, to) = (from.parse().ok()?, to.parse().ok()?);
+	(from < to).then_some((from, to))
+}
+
+/// A run of speech: minutes of the rolling buffer written down one after
+/// another.
+struct Speech {
+	device: DeviceId,
+	ids: Vec<String>,
+	earliest: Timestamp,
+	latest: Timestamp,
+	/// When, from which input, and what, newest first.
+	turns: Vec<(Timestamp, Option<String>, String)>,
+	sound: Option<(Timestamp, Timestamp)>,
+}
+
+impl Speech {
+	fn new(record: &ServedRecord) -> Self {
+		let mut run = Self {
+			device: record.device,
+			ids: Vec::new(),
+			earliest: record.start,
+			latest: record.end.unwrap_or(record.start),
+			turns: Vec::new(),
+			sound: None,
+		};
+		run.add(record);
+		run
+	}
+
+	/// Whether an older record carries on this run. A run stays inside the
+	/// hour it is listed under.
+	fn takes(&self, record: &ServedRecord, tz: &TimeZone) -> bool {
+		let end = record.end.unwrap_or(record.start);
+		self.device == record.device
+			&& self.earliest.duration_since(end) <= SPEECH_GAP
+			&& self.latest.duration_since(record.start) <= SPEECH_RUN
+			&& hour(record.start, tz) == hour(self.earliest, tz)
+	}
+
+	fn add(&mut self, record: &ServedRecord) {
+		self.ids.push(record.id.to_string());
+		self.earliest = self.earliest.min(record.start);
+		self.latest = self.latest.max(record.end.unwrap_or(record.start));
+		if let Some(text) = record.text.as_deref().map(str::trim)
+			&& !text.is_empty()
+		{
+			self.turns
+				.push((record.start, source(record, &[]), text.to_owned()));
+		}
+		if let Some((from, to)) = sound(record) {
+			self.sound = Some(self.sound.map_or((from, to), |(earliest, latest)| {
+				(earliest.min(from), latest.max(to))
+			}));
+		}
+	}
+
+	fn row(mut self, tz: &TimeZone) -> HistoryRow {
+		self.turns.sort_by_key(|(at, ..)| *at);
+		let mut sources: Vec<&str> = Vec::new();
+		for source in self
+			.turns
+			.iter()
+			.filter_map(|(_, source, _)| source.as_deref())
+		{
+			if !sources.contains(&source) {
+				sources.push(source);
+			}
+		}
+		// One paragraph for as long as one input kept talking, named only
+		// when there were two.
+		let mut said = String::new();
+		let mut last = None;
+		for (_, source, text) in &self.turns {
+			if last == Some(source) {
+				said.push(' ');
+			} else {
+				if last.is_some() {
+					said.push_str("\n\n");
+				}
+				if let Some(source) = source.as_ref().filter(|_| sources.len() > 1) {
+					said.push_str(source);
+					said.push_str(": ");
+				}
+			}
+			said.push_str(text);
+			last = Some(source);
+		}
+		let (from, to) = (
+			words::clock(self.earliest, tz),
+			words::clock(self.latest, tz),
+		);
+		HistoryRow {
+			kind: HistoryKind::Speech,
+			title: "Speech".to_owned(),
+			time: if from == to {
+				from
+			} else {
+				format!("{from} – {to}")
+			},
+			duration: duration(self.earliest, Some(self.latest)),
+			text: words::snippet(&said, TEXT),
+			full: full(&said),
+			source: match sources.as_slice() {
+				[] => None,
+				[only] => Some((*only).to_owned()),
+				_ => Some("Microphone and computer audio".to_owned()),
+			},
+			hour: hour(self.earliest, tz),
+			play: self.sound.map(|(from, to)| play_sound(from, to)),
+			badge: None,
+			ids: self.ids,
+		}
 	}
 }
 
@@ -429,6 +696,7 @@ impl Fold {
 			},
 			duration: None,
 			text: self.text,
+			full: None,
 			source: source(&self.first, devices),
 			hour: hour(self.earliest, tz),
 			play: None,
@@ -576,6 +844,104 @@ mod tests {
 		assert_eq!(view.day_label, "Today");
 	}
 
+	/// A minute of the rolling buffer, written down.
+	fn said(start: &str, source: &str, text: &str) -> ServedRecord {
+		let mut record = record("audio.transcript", start, None, Some(text));
+		record.end = Some(record.start + SignedDuration::from_secs(50));
+		record.data.insert("source".into(), source.into());
+		record
+			.data
+			.insert("source_stream".into(), "audio.buffer".into());
+		record
+	}
+
+	#[test]
+	fn a_conversation_is_one_row_whatever_the_screen_did() {
+		let now = at("2026-12-02T18:00");
+		let shot = |start| record("screen.frame", start, Some("Safari"), None);
+		let records = vec![
+			said("2026-12-02T14:12", "microphone", "Friday then."),
+			shot("2026-12-02T14:11"),
+			said(
+				"2026-12-02T14:10",
+				"computer audio",
+				"Can we ship on Friday?",
+			),
+			shot("2026-12-02T14:09"),
+			said("2026-12-02T14:09", "microphone", "And the tests?"),
+			said("2026-12-02T14:08", "microphone", "The build is green."),
+			// Ten minutes after the run's end, and in the hour before.
+			said("2026-12-02T14:01", "microphone", "Morning."),
+			said("2026-12-02T13:59", "microphone", "Is this on?"),
+		];
+		let ids: Vec<_> = records.iter().map(|r| r.id.to_string()).collect();
+		let page = history(records);
+		let view = view(HistoryQuery::default(), &page, now, &tz());
+		let titles: Vec<_> = view
+			.rows
+			.iter()
+			.map(|r| (r.title.as_str(), r.time.as_str(), r.hour))
+			.collect();
+		assert_eq!(
+			titles,
+			[
+				("Speech", "14:08 – 14:12", 14),
+				("Safari · 2 screenshots", "14:09 – 14:11", 14),
+				("Speech", "14:01", 14),
+				("Speech", "13:59", 13),
+			]
+		);
+		let talk = &view.rows[0];
+		assert_eq!(
+			talk.ids,
+			[&ids[0], &ids[2], &ids[4], &ids[5]].map(Clone::clone)
+		);
+		assert_eq!(
+			talk.text.as_deref(),
+			Some(
+				"Microphone: The build is green. And the tests? Computer audio: Can we ship on \
+				 Friday? Microphone: Friday then."
+			)
+		);
+		assert_eq!(talk.full, None);
+		assert_eq!(
+			talk.source.as_deref(),
+			Some("Microphone and computer audio")
+		);
+		assert_eq!(talk.play, None);
+
+		// A search shows the minutes that matched.
+		let query = HistoryQuery {
+			search: "friday".into(),
+			..HistoryQuery::default()
+		};
+		assert_eq!(super::view(query, &page, now, &tz()).rows.len(), 8);
+	}
+
+	#[test]
+	fn long_speech_reads_in_full_and_plays_what_was_kept() {
+		let now = at("2026-12-02T18:00");
+		let long = "word ".repeat(100);
+		let mut kept = said("2026-12-02T14:02", "microphone", &long);
+		kept.data.insert("sound".into(), "kept".into());
+		let page = history(vec![
+			said("2026-12-02T14:04", "microphone", "no sound here"),
+			kept.clone(),
+		]);
+		let view = view(HistoryQuery::default(), &page, now, &tz());
+		assert_eq!(view.rows.len(), 1);
+		let row = &view.rows[0];
+		assert!(row.text.as_deref().unwrap().ends_with('…'));
+		assert!(row.full.as_deref().unwrap().ends_with("no sound here"));
+		assert_eq!(row.source.as_deref(), Some("Microphone"));
+		assert_eq!(
+			kept_sound(row.play.as_deref().unwrap()),
+			Some((kept.start, kept.end.unwrap()))
+		);
+		assert_eq!(kept_sound(&kept.id.to_string()), None);
+		assert_eq!(kept_sound("sound:yesterday/today"), None);
+	}
+
 	#[test]
 	fn rows_name_calls_places_and_other_devices() {
 		let now = at("2026-12-02T18:00");
@@ -604,6 +970,113 @@ mod tests {
 		assert_eq!(view.rows[1].title, "Location");
 		assert_eq!(view.rows[1].text.as_deref(), Some("51.5000, -0.1200"));
 		assert_eq!(view.rows[1].source.as_deref(), Some("Phone"));
+	}
+
+	#[test]
+	fn imported_visits_and_trips_read_as_places() {
+		let now = at("2026-12-02T18:00");
+		let imported = |stream: &str, fields: &[(&str, serde_json::Value)]| {
+			let mut record = record(stream, "2019-05-20T09:00", None, None);
+			record.end = Some(at("2019-05-20T10:30"));
+			record.data.insert("source".into(), "google-maps".into());
+			for (key, value) in fields {
+				record.data.insert((*key).to_owned(), value.clone());
+			}
+			record
+		};
+		let page = history(vec![
+			imported(
+				"location.visit",
+				&[
+					("place", "National Gallery".into()),
+					("address", "Trafalgar Square, London".into()),
+					("lat", 51.5.into()),
+					("lon", (-0.12).into()),
+				],
+			),
+			imported(
+				"location.visit",
+				&[
+					("place", "Unnamed place 3f9a1c".into()),
+					("lat", 51.5.into()),
+					("lon", (-0.12).into()),
+				],
+			),
+			imported(
+				"location.trip",
+				&[("mode", "walking".into()), ("distance_m", 2160.0.into())],
+			),
+			imported(
+				"location.trip",
+				&[
+					("mode", "bus".into()),
+					("distance_m", 12_400.0.into()),
+					("line", "176".into()),
+				],
+			),
+			imported("location.trip", &[("mode", "sailing".into())]),
+			imported("location.trip", &[("mode", "unknown".into())]),
+		]);
+		let day = find_day("20 May 2019", now, &tz()).unwrap();
+		let query = HistoryQuery {
+			day,
+			..HistoryQuery::default()
+		};
+		let view = view(query, &page, now, &tz());
+		assert_eq!(view.day_label, "Monday 20 May 2019");
+		let rows: Vec<_> = view
+			.rows
+			.iter()
+			.map(|row| (row.title.as_str(), row.text.as_deref()))
+			.collect();
+		assert_eq!(
+			rows,
+			[
+				("National Gallery", Some("Trafalgar Square, London")),
+				("Unnamed place 3f9a1c", Some("51.5000, -0.1200")),
+				("Walked 2.2 km", None),
+				("Travelled by bus 12 km", Some("Line 176")),
+				("Sailing", None),
+				("Travelled", None),
+			]
+		);
+		for row in &view.rows {
+			assert_eq!(row.kind, HistoryKind::Place);
+			assert_eq!(row.source.as_deref(), Some("Google Maps"));
+			assert_eq!(row.duration.as_deref(), Some("1 h 30 min"));
+		}
+	}
+
+	#[test]
+	fn a_typed_date_finds_its_day() {
+		let now = at("2026-12-02T18:00");
+		let find = |typed: &str| find_day(typed, now, &tz());
+		assert_eq!(find("2026-12-02"), Ok(0));
+		assert_eq!(find("1 December 2026"), Ok(1));
+		for typed in [
+			"2019-05-20",
+			"20 May 2019",
+			" 20  may 2019 ",
+			"May 20, 2019",
+		] {
+			let day = find(typed).unwrap();
+			assert_eq!(day_label(day, now, &tz()), "Monday 20 May 2019", "{typed}");
+		}
+		assert_eq!(find("May 2019"), find("2019-05-01"));
+		assert_eq!(find("Sep 2019"), find("2019-09-01"));
+		assert_eq!(find("2019"), find("2019-01-01"));
+		assert_eq!(find("2026-12-03").unwrap_err(), "That day hasn't come yet");
+		for typed in [
+			"",
+			"soon",
+			"20 May",
+			"20 May 19",
+			"20/05/2019",
+			"2019-13-01",
+			"32 May 2019",
+		] {
+			assert!(find(typed).unwrap_err().contains("2019-05-20"), "{typed}");
+		}
 	}
 
 	#[test]

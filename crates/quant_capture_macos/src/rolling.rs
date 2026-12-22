@@ -6,8 +6,9 @@
 //! output in WASAPI loopback), measures each with the same voice detector
 //! the Mac uses, and cuts a one-minute `audio.buffer` AAC chunk per track,
 //! encoded by `ffmpeg` on a low-priority thread. Nothing is transcribed
-//! while it runs. A recorder that stops, such as when the sound server
-//! restarts or a headset is unplugged, is started again.
+//! here; the daemon may write a chunk down once it is stored. A recorder that
+//! stops, such as when the sound server restarts or a headset is unplugged, is
+//! started again.
 
 use std::collections::HashMap;
 use std::sync::mpsc;
@@ -26,7 +27,6 @@ use crate::rewind::Chunking;
 use crate::rewind::Command;
 use crate::rewind::Finished;
 use crate::rewind::Track;
-use crate::rewind::peak_dbfs;
 use crate::rewind::release_control;
 use crate::rewind::take_control;
 use crate::stream;
@@ -36,7 +36,6 @@ use crate::sys::input::Recorder;
 use crate::threads::Context;
 use crate::vad::Vad;
 use crate::vad::VadSettings;
-use crate::wav::duration_ms;
 
 /// How long one wait for sound lasts before the loop re-checks rotation,
 /// the daemon's requests and stop.
@@ -158,13 +157,7 @@ fn listen(cx: &Context, config: &RewindConfig, status: &mut Status) -> Result<()
 			break;
 		}
 		let now = Timestamp::now();
-		let due: Vec<Track> = state
-			.chunking
-			.iter()
-			.filter(|(_, chunking)| chunking.due(now))
-			.map(|(track, _)| *track)
-			.collect();
-		for track in due {
+		for track in state.due(now) {
 			state.rotate(track, now);
 		}
 	}
@@ -378,16 +371,10 @@ impl State<'_> {
 		if samples.is_empty() {
 			return;
 		}
-		let rate = self.config.sample_rate;
-		let mut speech_ms = 0;
-		if let Some(vad) = self.vad.get_mut(&track) {
-			for segment in vad.push(samples) {
-				speech_ms += duration_ms(segment.len(), rate);
-			}
-		}
-		let peak = peak_dbfs(samples);
-		if let Some(chunking) = self.chunking.get_mut(&track) {
-			chunking.note(samples.len(), speech_ms, peak);
+		if let (Some(chunking), Some(vad)) =
+			(self.chunking.get_mut(&track), self.vad.get_mut(&track))
+		{
+			chunking.hear(samples, vad);
 		}
 		let pcm: Vec<f32> = samples
 			.iter()
@@ -399,13 +386,26 @@ impl State<'_> {
 		});
 	}
 
+	/// The tracks whose chunk should close at `now`.
+	fn due(&self, now: Timestamp) -> Vec<Track> {
+		self.chunking
+			.iter()
+			.filter(|(track, chunking)| {
+				let speaking = self.vad.get(track).is_some_and(|vad| vad.speaking_ms() > 0);
+				chunking.due(now, speaking)
+			})
+			.map(|(track, _)| *track)
+			.collect()
+	}
+
 	/// Close `track`'s chunk, opening the next at `now`. Returns whether the
 	/// encoder has a chunk to finish.
 	fn rotate(&mut self, track: Track, now: Timestamp) -> bool {
 		let Some(chunking) = self.chunking.get_mut(&track) else {
 			return false;
 		};
-		let finished = chunking.rotate(now);
+		let speaking_ms = self.vad.get(&track).map_or(0, Vad::speaking_ms);
+		let finished = chunking.rotate(now, speaking_ms);
 		if finished.ended <= finished.started {
 			return false;
 		}
@@ -424,17 +424,15 @@ impl State<'_> {
 			.get(&track)
 			.cloned()
 			.unwrap_or_else(|| "unknown".to_owned());
-		#[allow(clippy::cast_possible_truncation)]
-		let peak = (finished.peak_dbfs * 10.0).round() / 10.0;
-		let mut record = Record::new(stream("audio.buffer"), self.cx.device)
-			.starting(finished.started)
-			.ending(finished.ended)
-			.with("source", track.as_str())
-			.with("device", device)
-			.with("speech_ms", finished.speech_ms)
-			.with("duration_ms", file.duration_ms())
-			.with("bytes", file.bytes.len())
-			.with("peak_dbfs", peak);
+		let mut record = finished.describe(
+			Record::new(stream("audio.buffer"), self.cx.device)
+				.starting(finished.started)
+				.ending(finished.ended)
+				.with("source", track.as_str())
+				.with("device", device)
+				.with("duration_ms", file.duration_ms())
+				.with("bytes", file.bytes.len()),
+		);
 		match self
 			.cx
 			.sink

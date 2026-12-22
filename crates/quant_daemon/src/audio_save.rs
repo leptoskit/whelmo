@@ -12,11 +12,14 @@ use std::sync::Arc;
 
 use axum::Json;
 use axum::extract::State as AxumState;
+use axum::http::header;
+use axum::response::IntoResponse;
 use jiff::SignedDuration;
 use jiff::Timestamp;
 use quant_access::audit::Actor;
 use quant_access::audit::AuditEvent;
 use quant_access::audit::Outcome;
+use quant_api::ListenAudio;
 use quant_api::RenameClip;
 use quant_api::SaveAudio;
 use quant_api::SavedClip;
@@ -147,6 +150,47 @@ pub async fn owner_save(
 	Ok(Json(saved))
 }
 
+/// Longest stretch played back at once.
+const MAX_LISTEN: SignedDuration = SignedDuration::from_hours(1);
+
+/// `POST /v1/owner/audio/listen`: the sound of a stretch of time, to play to
+/// the owner. Nothing is stored, and what is not kept any more is not found.
+pub async fn owner_listen(
+	AxumState(state): Shared,
+	_owner: crate::authn::Owner,
+	Json(body): Json<ListenAudio>,
+) -> ApiResult<impl IntoResponse> {
+	if body.to <= body.from {
+		return Err(Error::Invalid("the range ends before it starts".into()));
+	}
+	if body.to.duration_since(body.from) > MAX_LISTEN {
+		return Err(Error::Invalid("play at most an hour at once".into()));
+	}
+	let joining = Arc::clone(&state);
+	let joined = tokio::task::spawn_blocking(move || join_range(&joining, body.from, body.to))
+		.await
+		.map_err(|e| Error::Internal(e.to_string()))??;
+	state.vault.store.audit(
+		AuditEvent::new(
+			Actor::Owner,
+			"audio.listen",
+			buffer().as_str(),
+			Outcome::Allowed {
+				records: joined.chunks.len() as u64,
+				bytes: joined.file.bytes.len() as u64,
+			},
+		)
+		.detail(json!({ "from": body.from, "to": body.to })),
+	)?;
+	Ok((
+		[
+			(header::CONTENT_TYPE, "audio/mp4"),
+			(header::CACHE_CONTROL, "no-store"),
+		],
+		joined.file.bytes,
+	))
+}
+
 /// `POST /v1/audio/rename`: give a saved clip a new title, as a client with
 /// `audio:write`. Only `audio.clip` records can be renamed.
 pub async fn rename(AxumState(state): Shared, request: Signed<RenameClip>) -> ApiResult<Json<()>> {
@@ -213,6 +257,87 @@ fn save_blocking(state: &Arc<State>, body: &SaveAudio) -> ApiResult<SavedClip> {
 	save_range(state, body, &[])
 }
 
+/// Sound joined from buffer chunks.
+struct Joined {
+	file: quant_capture_macos::AacFile,
+	/// The chunks it came from, oldest first.
+	chunks: Vec<Record>,
+	/// When it starts: the range's start, or the first sound after it.
+	from: Timestamp,
+}
+
+/// Lay every buffer chunk under a range on one timeline and mix the tracks.
+fn join_range(state: &State, from: Timestamp, to: Timestamp) -> ApiResult<Joined> {
+	let now = Timestamp::now();
+	// A range reaching into the present may still be partly inside the chunk
+	// being recorded; closing it now includes "just now" in the clip.
+	if to > now - SignedDuration::from_secs(CHUNK_SECS) {
+		let _ = quant_capture_macos::rewind::close_current_chunks(CLOSE_WAIT);
+	}
+
+	let range = TimeRange::new(from, to).map_err(|e| Error::Invalid(e.to_string()))?;
+	let query = RecordQuery::new(Selector::stream(buffer()), range)
+		.oldest_first()
+		.limit(MAX_CHUNKS);
+	// A chunk's record outlives its sound, so a range can reach back past
+	// what is still held; whatever is left of it is what there is.
+	let mut chunks = Vec::new();
+	let mut sounds = Vec::new();
+	for chunk in state.vault.store.records(&query)? {
+		let Some(media) = chunk.media.as_ref().filter(|_| chunk.stream == buffer()) else {
+			continue;
+		};
+		match state.vault.get_media(&media.hash) {
+			Ok(bytes) => {
+				sounds.push(bytes);
+				chunks.push(chunk);
+			}
+			Err(quant_store::StoreError::NotFound) => {}
+			Err(error) => return Err(error.into()),
+		}
+	}
+	if chunks.is_empty() {
+		return Err(Error::NotFound);
+	}
+
+	let rewind = crate::capture::config(state)
+		.map(|config| config.rewind)
+		.unwrap_or_default();
+	let rate = u64::from(rewind.sample_rate.max(8000));
+	let first = chunks
+		.iter()
+		.map(|chunk| chunk.start.max(from))
+		.min()
+		.unwrap_or(from);
+	let frames = |from: Timestamp, to: Timestamp| {
+		let micros = i64::try_from(to.duration_since(from).as_micros()).unwrap_or(i64::MAX);
+		micros.unsigned_abs() * rate / 1_000_000
+	};
+	let mut pieces = Vec::with_capacity(chunks.len());
+	for (chunk, bytes) in chunks.iter().zip(sounds) {
+		let end = chunk.end.unwrap_or(chunk.start);
+		let used_from = from.max(chunk.start);
+		let used_to = to.min(end);
+		if used_to <= used_from {
+			continue;
+		}
+		pieces.push(quant_capture_macos::Placed {
+			bytes,
+			at: frames(first, used_from),
+			skip_frames: frames(chunk.start, used_from),
+			take_frames: frames(used_from, used_to),
+		});
+	}
+
+	let file = quant_capture_macos::mix(&pieces, rewind.sample_rate, rewind.bitrate)
+		.map_err(Error::Invalid)?;
+	Ok(Joined {
+		file,
+		chunks,
+		from: first,
+	})
+}
+
 /// Join the buffer chunks under `body`'s range into a kept, transcribed
 /// `audio.clip`, with `extra` fields in its data (a call keeps its own id
 /// there). Overlapping tracks, the microphone and what the Mac played, are
@@ -232,61 +357,13 @@ pub(crate) fn save_range(
 	if body.to > now + SignedDuration::from_mins(5) {
 		return Err(Error::Invalid("the range ends in the future".into()));
 	}
-	// A range reaching into the present may still be partly inside the chunk
-	// being recorded; closing it now includes "just now" in the clip.
-	if body.to > now - SignedDuration::from_secs(CHUNK_SECS) {
-		let _ = quant_capture_macos::rewind::close_current_chunks(CLOSE_WAIT);
-	}
-
-	let range = TimeRange::new(body.from, body.to).map_err(|e| Error::Invalid(e.to_string()))?;
-	let query = RecordQuery::new(Selector::stream(buffer()), range)
-		.oldest_first()
-		.limit(MAX_CHUNKS);
-	let chunks: Vec<Record> = state
-		.vault
-		.store
-		.records(&query)?
-		.into_iter()
-		.filter(|record| record.stream == buffer() && record.media.is_some())
-		.collect();
-	if chunks.is_empty() {
-		return Err(Error::NotFound);
-	}
-
-	let rewind = crate::capture::config(state)
-		.map(|config| config.rewind)
-		.unwrap_or_default();
-	let rate = u64::from(rewind.sample_rate.max(8000));
-	let clip_from = chunks
-		.iter()
-		.map(|chunk| chunk.start.max(body.from))
-		.min()
-		.unwrap_or(body.from);
-	let frames = |from: Timestamp, to: Timestamp| {
-		let micros = i64::try_from(to.duration_since(from).as_micros()).unwrap_or(i64::MAX);
-		micros.unsigned_abs() * rate / 1_000_000
-	};
-	let mut pieces = Vec::with_capacity(chunks.len());
-	for chunk in &chunks {
-		let end = chunk.end.unwrap_or(chunk.start);
-		let used_from = body.from.max(chunk.start);
-		let used_to = body.to.min(end);
-		if used_to <= used_from {
-			continue;
-		}
-		let media = chunk.media.as_ref().expect("filtered on media");
-		pieces.push(quant_capture_macos::Placed {
-			bytes: state.vault.get_media(&media.hash)?,
-			at: frames(clip_from, used_from),
-			skip_frames: frames(chunk.start, used_from),
-			take_frames: frames(used_from, used_to),
-		});
-	}
-
-	let joined = quant_capture_macos::mix(&pieces, rewind.sample_rate, rewind.bitrate)
-		.map_err(Error::Invalid)?;
-	let duration_ms = joined.duration_ms();
-	let media = state.vault.put_media(&joined.bytes, "audio/mp4", None)?;
+	let Joined {
+		file,
+		chunks,
+		from: clip_from,
+	} = join_range(state, body.from, body.to)?;
+	let duration_ms = file.duration_ms();
+	let media = state.vault.put_media(&file.bytes, "audio/mp4", None)?;
 	// A clip must outlive the buffer chunks it came from, even in the
 	// unlikely case its bytes hash to one of them.
 	state.vault.store.set_media_expiry(&media.hash, None)?;
