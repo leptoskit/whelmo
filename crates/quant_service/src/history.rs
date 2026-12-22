@@ -1,7 +1,8 @@
 //! The history the window shows: which local day or hour a query covers,
 //! and how the daemon's records read as rows. Consecutive screenshots of
-//! one app fold into one row, so a busy afternoon stays readable, and
-//! deleting that row deletes every screenshot in it.
+//! one app fold into one row, and so do the minutes of one conversation, so
+//! a busy afternoon stays readable. Deleting that row deletes everything in
+//! it.
 
 use jiff::SignedDuration;
 use jiff::Timestamp;
@@ -27,6 +28,15 @@ pub const LIMIT: usize = 600;
 const TEXT: usize = 220;
 /// Screenshots further apart than this start a new row.
 const FOLD_GAP: SignedDuration = SignedDuration::from_mins(10);
+/// A silence longer than this starts a new row of speech.
+const SPEECH_GAP: SignedDuration = SignedDuration::from_mins(3);
+/// The longest one row of speech runs, so a day of talking is not one row.
+const SPEECH_RUN: SignedDuration = SignedDuration::from_mins(10);
+/// Most text a page carries besides the short lines: the window takes its
+/// answer as one message.
+const FULL_TEXT: usize = 1024 * 1024;
+/// How a stretch of kept sound is named to [`kept_sound`].
+const SOUND: &str = "sound:";
 
 /// The local day `days` back from `now`, as a range.
 pub fn day_range(days: u32, now: Timestamp, tz: &TimeZone) -> Option<(Timestamp, Timestamp, Date)> {
@@ -136,6 +146,11 @@ pub fn view(query: HistoryQuery, history: &History, now: Timestamp, tz: &TimeZon
 		.collect();
 	// Records arrive newest first; a fold grows backwards in time.
 	let mut fold: Option<Fold> = None;
+	// Speech runs on under whatever the screen did meanwhile, so its row
+	// waits at the place its newest words had. A search answers with the
+	// minutes that matched, not with the talk around them.
+	let mut speech: Option<(usize, Speech)> = None;
+	let folds_speech = query.search.trim().is_empty();
 	for record in &history.records {
 		let kind = kind(record.stream.as_str());
 		if kind == HistoryKind::Moment
@@ -144,6 +159,23 @@ pub fn view(query: HistoryQuery, history: &History, now: Timestamp, tz: &TimeZon
 			continue;
 		}
 		if query.filter == HistoryFilter::Calls && kind != HistoryKind::Call {
+			continue;
+		}
+		if folds_speech && from_the_buffer(record) {
+			if let Some((_, open)) = &mut speech
+				&& open.takes(record, tz)
+			{
+				open.add(record);
+				continue;
+			}
+			if let Some(done) = fold.take() {
+				rows.push(done.row(&history.devices, tz));
+			}
+			if let Some((at, done)) = speech.take() {
+				rows[at] = done.row(tz);
+			}
+			speech = Some((rows.len(), Speech::new(record)));
+			rows.push(row(record, kind, &history.devices, tz));
 			continue;
 		}
 		if kind == HistoryKind::Screen {
@@ -173,6 +205,16 @@ pub fn view(query: HistoryQuery, history: &History, now: Timestamp, tz: &TimeZon
 	}
 	if let Some(done) = fold.take() {
 		rows.push(done.row(&history.devices, tz));
+	}
+	if let Some((at, done)) = speech.take() {
+		rows[at] = done.row(tz);
+	}
+	let mut carried = 0;
+	for row in &mut rows {
+		carried += row.full.as_ref().map_or(0, String::len);
+		if carried > FULL_TEXT {
+			row.full = None;
+		}
 	}
 	let hours = history
 		.buckets
@@ -228,6 +270,8 @@ fn source(record: &ServedRecord, devices: &[HistoryDevice]) -> Option<String> {
 				"screenpipe" => "Screenpipe".to_owned(),
 				"activitywatch" => "ActivityWatch".to_owned(),
 				"google-maps" => "Google Maps".to_owned(),
+				"microphone" => "Microphone".to_owned(),
+				"computer audio" => "Computer audio".to_owned(),
 				_ => source,
 			}
 		})
@@ -436,9 +480,159 @@ fn row(
 		text: text(record, kind),
 		source: source(record, devices),
 		hour: hour(record.start, tz),
-		play: (kind == HistoryKind::Moment && record.media.is_some())
-			.then(|| record.id.to_string()),
+		full: (kind == HistoryKind::Speech)
+			.then(|| full(record.text.as_deref().unwrap_or_default()))
+			.flatten(),
+		play: if kind == HistoryKind::Speech {
+			sound(record).map(|(from, to)| play_sound(from, to))
+		} else {
+			(kind == HistoryKind::Moment && record.media.is_some()).then(|| record.id.to_string())
+		},
 		badge: None,
+	}
+}
+
+/// All of `text`, when a row's short line leaves some of it out.
+fn full(text: &str) -> Option<String> {
+	let text = text.trim();
+	(text.chars().count() > TEXT).then(|| text.to_owned())
+}
+
+/// Whether a transcript is a minute of the rolling buffer written down,
+/// rather than something said at one moment.
+fn from_the_buffer(record: &ServedRecord) -> bool {
+	record.stream.as_str() == "audio.transcript"
+		&& string(record, "source_stream").as_deref() == Some("audio.buffer")
+}
+
+/// The span of a transcript whose sound was kept.
+fn sound(record: &ServedRecord) -> Option<(Timestamp, Timestamp)> {
+	let kept = string(record, "sound").as_deref() == Some("kept");
+	let end = record.end.filter(|end| *end > record.start)?;
+	kept.then_some((record.start, end))
+}
+
+/// What the window sends back to play a stretch of kept sound.
+fn play_sound(from: Timestamp, to: Timestamp) -> String {
+	format!("{SOUND}{from}/{to}")
+}
+
+/// The stretch of kept sound a row asked to play, if that is what it named.
+pub fn kept_sound(play: &str) -> Option<(Timestamp, Timestamp)> {
+	let (from, to) = play.strip_prefix(SOUND)?.split_once('/')?;
+	let (from, to) = (from.parse().ok()?, to.parse().ok()?);
+	(from < to).then_some((from, to))
+}
+
+/// A run of speech: minutes of the rolling buffer written down one after
+/// another.
+struct Speech {
+	device: DeviceId,
+	ids: Vec<String>,
+	earliest: Timestamp,
+	latest: Timestamp,
+	/// When, from which input, and what, newest first.
+	turns: Vec<(Timestamp, Option<String>, String)>,
+	sound: Option<(Timestamp, Timestamp)>,
+}
+
+impl Speech {
+	fn new(record: &ServedRecord) -> Self {
+		let mut run = Self {
+			device: record.device,
+			ids: Vec::new(),
+			earliest: record.start,
+			latest: record.end.unwrap_or(record.start),
+			turns: Vec::new(),
+			sound: None,
+		};
+		run.add(record);
+		run
+	}
+
+	/// Whether an older record carries on this run. A run stays inside the
+	/// hour it is listed under.
+	fn takes(&self, record: &ServedRecord, tz: &TimeZone) -> bool {
+		let end = record.end.unwrap_or(record.start);
+		self.device == record.device
+			&& self.earliest.duration_since(end) <= SPEECH_GAP
+			&& self.latest.duration_since(record.start) <= SPEECH_RUN
+			&& hour(record.start, tz) == hour(self.earliest, tz)
+	}
+
+	fn add(&mut self, record: &ServedRecord) {
+		self.ids.push(record.id.to_string());
+		self.earliest = self.earliest.min(record.start);
+		self.latest = self.latest.max(record.end.unwrap_or(record.start));
+		if let Some(text) = record.text.as_deref().map(str::trim)
+			&& !text.is_empty()
+		{
+			self.turns
+				.push((record.start, source(record, &[]), text.to_owned()));
+		}
+		if let Some((from, to)) = sound(record) {
+			self.sound = Some(self.sound.map_or((from, to), |(earliest, latest)| {
+				(earliest.min(from), latest.max(to))
+			}));
+		}
+	}
+
+	fn row(mut self, tz: &TimeZone) -> HistoryRow {
+		self.turns.sort_by_key(|(at, ..)| *at);
+		let mut sources: Vec<&str> = Vec::new();
+		for source in self
+			.turns
+			.iter()
+			.filter_map(|(_, source, _)| source.as_deref())
+		{
+			if !sources.contains(&source) {
+				sources.push(source);
+			}
+		}
+		// One paragraph for as long as one input kept talking, named only
+		// when there were two.
+		let mut said = String::new();
+		let mut last = None;
+		for (_, source, text) in &self.turns {
+			if last == Some(source) {
+				said.push(' ');
+			} else {
+				if last.is_some() {
+					said.push_str("\n\n");
+				}
+				if let Some(source) = source.as_ref().filter(|_| sources.len() > 1) {
+					said.push_str(source);
+					said.push_str(": ");
+				}
+			}
+			said.push_str(text);
+			last = Some(source);
+		}
+		let (from, to) = (
+			words::clock(self.earliest, tz),
+			words::clock(self.latest, tz),
+		);
+		HistoryRow {
+			kind: HistoryKind::Speech,
+			title: "Speech".to_owned(),
+			time: if from == to {
+				from
+			} else {
+				format!("{from} – {to}")
+			},
+			duration: duration(self.earliest, Some(self.latest)),
+			text: words::snippet(&said, TEXT),
+			full: full(&said),
+			source: match sources.as_slice() {
+				[] => None,
+				[only] => Some((*only).to_owned()),
+				_ => Some("Microphone and computer audio".to_owned()),
+			},
+			hour: hour(self.earliest, tz),
+			play: self.sound.map(|(from, to)| play_sound(from, to)),
+			badge: None,
+			ids: self.ids,
+		}
 	}
 }
 
@@ -502,6 +696,7 @@ impl Fold {
 			},
 			duration: None,
 			text: self.text,
+			full: None,
 			source: source(&self.first, devices),
 			hour: hour(self.earliest, tz),
 			play: None,
@@ -647,6 +842,104 @@ mod tests {
 		assert_eq!(view.rows[0].text.as_deref(), Some("ship it on friday"));
 		assert_eq!(view.total, 60);
 		assert_eq!(view.day_label, "Today");
+	}
+
+	/// A minute of the rolling buffer, written down.
+	fn said(start: &str, source: &str, text: &str) -> ServedRecord {
+		let mut record = record("audio.transcript", start, None, Some(text));
+		record.end = Some(record.start + SignedDuration::from_secs(50));
+		record.data.insert("source".into(), source.into());
+		record
+			.data
+			.insert("source_stream".into(), "audio.buffer".into());
+		record
+	}
+
+	#[test]
+	fn a_conversation_is_one_row_whatever_the_screen_did() {
+		let now = at("2026-12-02T18:00");
+		let shot = |start| record("screen.frame", start, Some("Safari"), None);
+		let records = vec![
+			said("2026-12-02T14:12", "microphone", "Friday then."),
+			shot("2026-12-02T14:11"),
+			said(
+				"2026-12-02T14:10",
+				"computer audio",
+				"Can we ship on Friday?",
+			),
+			shot("2026-12-02T14:09"),
+			said("2026-12-02T14:09", "microphone", "And the tests?"),
+			said("2026-12-02T14:08", "microphone", "The build is green."),
+			// Ten minutes after the run's end, and in the hour before.
+			said("2026-12-02T14:01", "microphone", "Morning."),
+			said("2026-12-02T13:59", "microphone", "Is this on?"),
+		];
+		let ids: Vec<_> = records.iter().map(|r| r.id.to_string()).collect();
+		let page = history(records);
+		let view = view(HistoryQuery::default(), &page, now, &tz());
+		let titles: Vec<_> = view
+			.rows
+			.iter()
+			.map(|r| (r.title.as_str(), r.time.as_str(), r.hour))
+			.collect();
+		assert_eq!(
+			titles,
+			[
+				("Speech", "14:08 – 14:12", 14),
+				("Safari · 2 screenshots", "14:09 – 14:11", 14),
+				("Speech", "14:01", 14),
+				("Speech", "13:59", 13),
+			]
+		);
+		let talk = &view.rows[0];
+		assert_eq!(
+			talk.ids,
+			[&ids[0], &ids[2], &ids[4], &ids[5]].map(Clone::clone)
+		);
+		assert_eq!(
+			talk.text.as_deref(),
+			Some(
+				"Microphone: The build is green. And the tests? Computer audio: Can we ship on \
+				 Friday? Microphone: Friday then."
+			)
+		);
+		assert_eq!(talk.full, None);
+		assert_eq!(
+			talk.source.as_deref(),
+			Some("Microphone and computer audio")
+		);
+		assert_eq!(talk.play, None);
+
+		// A search shows the minutes that matched.
+		let query = HistoryQuery {
+			search: "friday".into(),
+			..HistoryQuery::default()
+		};
+		assert_eq!(super::view(query, &page, now, &tz()).rows.len(), 8);
+	}
+
+	#[test]
+	fn long_speech_reads_in_full_and_plays_what_was_kept() {
+		let now = at("2026-12-02T18:00");
+		let long = "word ".repeat(100);
+		let mut kept = said("2026-12-02T14:02", "microphone", &long);
+		kept.data.insert("sound".into(), "kept".into());
+		let page = history(vec![
+			said("2026-12-02T14:04", "microphone", "no sound here"),
+			kept.clone(),
+		]);
+		let view = view(HistoryQuery::default(), &page, now, &tz());
+		assert_eq!(view.rows.len(), 1);
+		let row = &view.rows[0];
+		assert!(row.text.as_deref().unwrap().ends_with('…'));
+		assert!(row.full.as_deref().unwrap().ends_with("no sound here"));
+		assert_eq!(row.source.as_deref(), Some("Microphone"));
+		assert_eq!(
+			kept_sound(row.play.as_deref().unwrap()),
+			Some((kept.start, kept.end.unwrap()))
+		);
+		assert_eq!(kept_sound(&kept.id.to_string()), None);
+		assert_eq!(kept_sound("sound:yesterday/today"), None);
 	}
 
 	#[test]

@@ -1,7 +1,12 @@
-//! The Quant window on Linux: GTK startup and event delivery for the same
-//! `quant_app` guest the Mac shows. The window's capability (`quant-desktop`)
-//! comes from `quant_service::window`, installed here because the generated
-//! registrant only knows plugins that `native.plugins` names.
+//! whelmo on Linux: GTK startup and event delivery for the same `quant_app`
+//! guest the Mac shows. The guest's capability (`quant-desktop`) comes from
+//! `quant_service::window`, installed here because the generated registrant
+//! only knows plugins that `native.plugins` names.
+//!
+//! The app stays in the tray with its window closed. The window and the quick
+//! panel each have a guest, created the first time that view shows. A desktop
+//! without a tray has no way back to a closed window, so there closing it
+//! quits, as it always did.
 
 #[cfg(target_os = "linux")]
 mod runtime;
@@ -18,8 +23,12 @@ mod generated {
 mod application {
 	use std::cell::Cell;
 	use std::cell::RefCell;
+	use std::path::Path;
+	use std::path::PathBuf;
 	use std::rc::Rc;
 	use std::rc::Weak;
+	use std::sync::atomic::AtomicBool;
+	use std::sync::atomic::Ordering;
 	use std::time::Duration;
 
 	use leptoskit::gtk::GtkBackend;
@@ -31,16 +40,25 @@ mod application {
 	use leptoskit::wasm::WasmHost;
 	use leptoskit_bridge_ffi::app::PluginHost;
 	use quant_service::appearance::Opening;
+	use quant_service::window;
+	use quant_service::window::Request;
+	use quant_service::window::Surface;
 
 	use super::runtime;
 
 	type Host = Rc<RefCell<WasmHost<GtkBackend>>>;
 	type Plugins = Rc<RefCell<PluginHost>>;
-	type Failure = Rc<RefCell<Option<Box<dyn std::error::Error>>>>;
-	const INITIAL_WIDTH: i32 = 900;
-	const INITIAL_HEIGHT: i32 = 860;
+	/// The identity the app answers to on the session bus, and its folders'
+	/// name.
+	const APPLICATION: &str = "dev.leptoskit.quant";
+	const WINDOW_SIZE: (i32, i32) = (900, 860);
+	const PANEL_SIZE: (i32, i32) = (360, 616);
+	/// Shows the quick panel instead of the window, for a keyboard shortcut in
+	/// the desktop's settings. Some desktops have no tray to click.
+	const PANEL: &str = "--panel";
+	const PANEL_ACTION: &str = "panel";
 	/// How often a development session checks for a rebuilt guest.
-	const DEVELOPMENT_POLL: std::time::Duration = std::time::Duration::from_millis(100);
+	const DEVELOPMENT_POLL: Duration = Duration::from_millis(100);
 	/// How often a new window checks that its guest has heard the kept choice
 	/// of light or dark.
 	const APPEARANCE_POLL: Duration = Duration::from_millis(100);
@@ -50,180 +68,411 @@ mod application {
 
 	pub(super) fn run() -> runtime::AppResult<()> {
 		gtk::init()?;
-		let wasm = runtime::guest("linux")?;
-		let mut host = WasmHost::new(GtkBackend::new(), &wasm)?;
-
-		if let Err(error) = host.enable_timers() {
-			eprintln!("leptoskit: timers unavailable: {error}");
+		let asked = |name: &str| std::env::args().any(|argument| argument == name);
+		// The app keeps running in the tray, so opening it again has to bring
+		// back this one, not start a second beside it. A preview is its own
+		// app each time, and leaves the real one alone.
+		let instance = (!is_preview())
+			.then(|| gio::Application::new(Some(APPLICATION), gio::ApplicationFlags::empty()));
+		if let Some(instance) = &instance {
+			// Before registering, which is when others learn of it.
+			let panel = gio::SimpleAction::new(PANEL_ACTION, None);
+			panel.connect_activate(|_, _| {
+				if let Some(app) = App::running() {
+					app.toggle_panel();
+				}
+			});
+			instance.add_action(&panel);
+			instance.connect_activate(|_| {
+				if let Some(app) = App::running() {
+					app.open_window();
+				}
+			});
+			if let Err(error) = instance.register(gio::Cancellable::NONE) {
+				eprintln!("quant: only one copy can run, and that could not be checked: {error}");
+			}
+			if instance.is_registered() && instance.is_remote() {
+				if asked(PANEL) {
+					instance.activate_action(PANEL_ACTION, None);
+				} else {
+					instance.activate();
+				}
+				// The request goes out before this copy ends.
+				if let Some(bus) = instance.dbus_connection() {
+					bus.flush_sync(gio::Cancellable::NONE)?;
+				}
+				return Ok(());
+			}
 		}
 
-		super::generated::configure(&mut host);
-		let mut plugins = PluginHost::new(wake_from_plugin);
-		super::generated::plugins(&mut plugins, &mut host)?;
-		let context = leptoskit_bridge_ffi::app::desktop_context("dev.leptoskit.quant")?;
-		plugins.install_async(
-			&mut host,
-			quant_service::window::plugin(&context.cache_dir)?,
-		)?;
-		let portal = settings_portal();
-		let opening = Opening::new(system_is_dark(portal.as_ref()));
-		host.set_dark_mode(opening.dark());
-		host.start(INITIAL_WIDTH as f32, INITIAL_HEIGHT as f32)?;
-
-		let host = Rc::new(RefCell::new(host));
-		let plugins = Rc::new(RefCell::new(plugins));
-		let failure = Rc::new(RefCell::new(None));
-		let window = host.borrow().surface().backend().create_window(
-			"whelmo",
-			INITIAL_WIDTH,
-			INITIAL_HEIGHT,
-		);
-		let frames = Rc::new(RiveFrames {
-			host: Rc::downgrade(&host),
-			window: window.downgrade(),
-			failure: Rc::clone(&failure),
-			callback: RefCell::new(None),
-			previous: Cell::new(None),
-			deadline: Cell::new(0),
+		let context = leptoskit_bridge_ffi::app::desktop_context(APPLICATION)?;
+		window::on_wake(wake);
+		if !is_preview() {
+			window::start(&context.cache_dir)?;
+		}
+		let app = Rc::new(App {
+			wasm: runtime::guest("linux")?,
+			cache: context.cache_dir,
+			portal: settings_portal(),
+			running: gtk::glib::MainLoop::new(None, false),
+			failure: RefCell::new(None),
+			window: RefCell::new(None),
+			panel: RefCell::new(None),
 		});
-		let wake = Rc::new(GuestWake {
-			host: Rc::downgrade(&host),
-			plugins: Rc::downgrade(&plugins),
-			window: window.downgrade(),
-			failure: Rc::clone(&failure),
-			source: RefCell::new(None),
-		});
-		PLUGIN_WAKE.with(|plugin_wake| plugin_wake.replace(Rc::downgrade(&wake)));
-		install_events(&host, &window, &failure, &frames, &wake);
+		APP.with(|slot| slot.replace(Rc::downgrade(&app)));
 
-		install_viewport(&host, &window, &frames, &wake);
-		install_appearance(&host, portal.as_ref(), opening);
-		let (settings, motion_listener) = install_rive_environment(&window, &frames);
-		install_development(&host, &plugins, &wasm, &context.cache_dir, &frames, &wake);
-
-		wake.arm();
-		frames.request();
-		leptoskit::gtk::run_application();
-		frames.stop();
-		wake.stop();
-		settings.disconnect(motion_listener);
-
-		if let Some(error) = failure.take() {
-			return Err(error);
+		if asked(PANEL) {
+			app.toggle_panel();
+		} else if !(asked(window::BACKGROUND) && window::has_item()) {
+			app.open_window();
+		}
+		app.poll();
+		if app.failure.borrow().is_none() {
+			app.running.run();
 		}
 
-		Ok(())
+		app.window.take();
+		app.panel.take();
+		// Ends the owner session.
+		window::stop();
+		match app.failure.take() {
+			Some(error) => Err(error),
+			None => Ok(()),
+		}
 	}
 
-	fn install_events(
-		host: &Host,
-		window: &gtk::Window,
-		failure: &Failure,
-		frames: &Rc<RiveFrames>,
-		wake: &Rc<GuestWake>,
-	) {
+	thread_local! {
+		static APP: RefCell<Weak<App>> = const { RefCell::new(Weak::new()) };
+	}
+
+	/// Whether this is the design preview, whose guest holds made-up data. It
+	/// has no tray item, which would show the real app's state.
+	fn is_preview() -> bool {
+		option_env!("LEPTOSKIT_APP_TARGET").is_some_and(|target| target.ends_with("-preview"))
+	}
+
+	/// Runs on worker and runtime threads when a guest has a reply waiting or
+	/// the core has something to do, and has the GTK thread see to it. The idle
+	/// source runs from the main loop, never inside a borrow of a host. Wakes
+	/// coalesce until it runs.
+	fn wake() {
+		static QUEUED: AtomicBool = AtomicBool::new(false);
+		if QUEUED.swap(true, Ordering::AcqRel) {
+			return;
+		}
+		gtk::glib::idle_add_once(|| {
+			QUEUED.store(false, Ordering::Release);
+			if let Some(app) = App::running() {
+				app.poll();
+			}
+		});
+	}
+
+	/// The app: what its views share, and the views themselves.
+	struct App {
+		wasm: Vec<u8>,
+		cache: PathBuf,
+		portal: Option<gio::DBusProxy>,
+		running: gtk::glib::MainLoop,
+		failure: RefCell<Option<Box<dyn std::error::Error>>>,
+		window: RefCell<Option<Rc<Guest>>>,
+		panel: RefCell<Option<Rc<Guest>>>,
+	}
+
+	impl App {
+		/// The app this thread runs, once it is up.
+		fn running() -> Option<Rc<Self>> {
+			APP.with(|app| app.borrow().upgrade())
+		}
+
+		/// Let the guests read their replies, and do what the core asks.
+		fn poll(self: &Rc<Self>) {
+			for view in [&self.window, &self.panel] {
+				let guest = view.borrow().clone();
+				if let Some(guest) = guest {
+					guest.wake.arm();
+				}
+			}
+			for request in window::poll() {
+				match request {
+					Request::Open => {
+						self.close_panel();
+						self.open_window();
+					}
+					// The desktop draws the item and its menu, and never says
+					// where the item is.
+					Request::Panel(_) => self.toggle_panel(),
+					Request::Settle | Request::Menu => {}
+					Request::ClosePanel => self.close_panel(),
+					Request::Quit => self.running.quit(),
+				}
+			}
+		}
+
+		/// A view that stops with an error takes the app with it, as a crash
+		/// would, and `run` reports why.
+		fn fail(&self, error: Box<dyn std::error::Error>) {
+			self.failure.replace(Some(error));
+			self.running.quit();
+		}
+
+		fn open_window(self: &Rc<Self>) {
+			let open = self.window.borrow().clone();
+			if let Some(guest) = open {
+				guest.window.present();
+				return;
+			}
+			let guest = match Guest::start(self, Surface::Window, "whelmo", WINDOW_SIZE) {
+				Ok(guest) => guest,
+				Err(error) => return self.fail(error),
+			};
+			guest
+				.window
+				.connect_visible_notify(|view| window::set_window_open(view.is_visible()));
+			let app = Rc::downgrade(self);
+			guest.window.connect_close_request(move |view| {
+				if window::has_item() {
+					// Its guest stays, so it comes back as it was left.
+					view.set_visible(false);
+					return gtk::glib::Propagation::Stop;
+				}
+				if let Some(app) = app.upgrade() {
+					app.running.quit();
+				}
+				gtk::glib::Propagation::Proceed
+			});
+			window::set_window_open(true);
+			guest.follow_development(self);
+			self.window.replace(Some(guest));
+		}
+
+		fn toggle_panel(self: &Rc<Self>) {
+			let open = self.panel.borrow().clone();
+			match open {
+				Some(guest) if guest.window.is_visible() => self.close_panel(),
+				Some(guest) => {
+					window::set_panel_open(true);
+					guest.window.present();
+				}
+				None => self.make_panel(),
+			}
+		}
+
+		/// The quick panel is a plain small window without a frame. GTK leaves
+		/// its place to the desktop, and Wayland gives an app no say in it.
+		fn make_panel(self: &Rc<Self>) {
+			window::set_panel_open(true);
+			let guest = match Guest::start(self, Surface::Panel, "whelmo quick panel", PANEL_SIZE) {
+				Ok(guest) => guest,
+				Err(error) => return self.fail(error),
+			};
+			let view = &guest.window;
+			view.set_decorated(false);
+			view.set_resizable(false);
+			// A click anywhere else takes the focus, and puts it away.
+			let app = Rc::downgrade(self);
+			let had_focus = Cell::new(false);
+			view.connect_is_active_notify(move |view| {
+				if view.is_active() {
+					had_focus.set(true);
+				} else if had_focus.replace(false)
+					&& let Some(app) = app.upgrade()
+				{
+					app.close_panel();
+				}
+			});
+			let app = Rc::downgrade(self);
+			view.connect_close_request(move |_| {
+				if let Some(app) = app.upgrade() {
+					app.close_panel();
+				}
+				gtk::glib::Propagation::Stop
+			});
+			let app = Rc::downgrade(self);
+			let keys = gtk::EventControllerKey::new();
+			keys.connect_key_pressed(move |_, key, _, _| {
+				match app.upgrade() {
+					Some(app) if key == gtk::gdk::Key::Escape => {
+						app.close_panel();
+						gtk::glib::Propagation::Stop
+					}
+					_ => gtk::glib::Propagation::Proceed,
+				}
+			});
+			view.add_controller(keys);
+			self.panel.replace(Some(guest));
+		}
+
+		fn close_panel(&self) {
+			let open = self.panel.borrow().clone();
+			if let Some(guest) = open.filter(|guest| guest.window.is_visible()) {
+				guest.window.set_visible(false);
+				window::set_panel_open(false);
+				// Nothing else would ever end a preview with no window.
+				if is_preview() && self.window.borrow().is_none() {
+					self.running.quit();
+				}
+			}
+		}
+	}
+
+	/// One view: a GTK window and the guest that draws it.
+	struct Guest {
+		host: Host,
+		plugins: Plugins,
+		window: gtk::Window,
+		surface: Surface,
+		frames: Rc<RiveFrames>,
+		wake: Rc<GuestWake>,
+		motion: RefCell<Option<(gtk::Settings, gtk::glib::SignalHandlerId)>>,
+	}
+
+	impl Guest {
+		fn start(
+			app: &Rc<App>,
+			surface: Surface,
+			title: &str,
+			(width, height): (i32, i32),
+		) -> runtime::AppResult<Rc<Self>> {
+			let mut host = WasmHost::new(GtkBackend::new(), &app.wasm)?;
+
+			if let Err(error) = host.enable_timers() {
+				eprintln!("leptoskit: timers unavailable: {error}");
+			}
+
+			super::generated::configure(&mut host);
+			let mut plugins = PluginHost::new(wake);
+			super::generated::plugins(&mut plugins, &mut host)?;
+			if !is_preview() {
+				plugins.install_async(&mut host, window::plugin(&app.cache, surface)?)?;
+			}
+			let opening = Opening::new(system_is_dark(app.portal.as_ref()));
+			host.set_dark_mode(opening.dark());
+			host.start(width as f32, height as f32)?;
+
+			let host = Rc::new(RefCell::new(host));
+			let plugins = Rc::new(RefCell::new(plugins));
+			let window = host
+				.borrow()
+				.surface()
+				.backend()
+				.create_window(title, width, height);
+			let frames = Rc::new(RiveFrames {
+				host: Rc::downgrade(&host),
+				window: window.downgrade(),
+				app: Rc::downgrade(app),
+				callback: RefCell::new(None),
+				previous: Cell::new(None),
+				deadline: Cell::new(0),
+			});
+			let wake = Rc::new(GuestWake {
+				host: Rc::downgrade(&host),
+				plugins: Rc::downgrade(&plugins),
+				app: Rc::downgrade(app),
+				source: RefCell::new(None),
+			});
+			install_events(app, &host, &frames, &wake);
+			install_viewport(&host, &window, &frames, &wake);
+			install_appearance(&host, app.portal.as_ref(), opening);
+			let motion = install_rive_environment(&window, &frames);
+			wake.arm();
+			frames.request();
+			Ok(Rc::new(Self {
+				host,
+				plugins,
+				window,
+				surface,
+				frames,
+				wake,
+				motion: RefCell::new(Some(motion)),
+			}))
+		}
+
+		/// Swaps in each guest `leptoskit dev` rebuilds, when it launched this
+		/// debug build. The window and its unchanged widgets stay as they are.
+		fn follow_development(self: &Rc<Self>, app: &Rc<App>) {
+			let Some(guests) = leptoskit::codepush::dev::follow_environment(&app.wasm) else {
+				return;
+			};
+			let weak = Rc::downgrade(self);
+			let cache = app.cache.clone();
+			gtk::glib::timeout_add_local(DEVELOPMENT_POLL, move || {
+				let Some(guest) = weak.upgrade() else {
+					return gtk::glib::ControlFlow::Break;
+				};
+
+				if let Some(wasm) = guests.try_iter().last() {
+					if let Err(error) = guest.reload(&cache, &wasm) {
+						eprintln!("leptoskit dev: {error}");
+					} else {
+						guest.frames.stop();
+						guest.frames.request();
+						guest.wake.arm();
+					}
+				}
+
+				gtk::glib::ControlFlow::Continue
+			});
+		}
+
+		/// A guest that fails to load leaves the running one, and its plugins,
+		/// as they were.
+		fn reload(&self, cache: &Path, wasm: &[u8]) -> runtime::AppResult<()> {
+			let host = &mut *self.host.borrow_mut();
+			let plugins = &mut *self.plugins.borrow_mut();
+			host.replace_guest(wasm)?;
+			// Calls the old guest made answer no one now, and its capability is
+			// shut down with them; the new guest gets a fresh one.
+			plugins.reset();
+			super::generated::configure(host);
+			super::generated::plugins(plugins, host)?;
+			if !is_preview() {
+				plugins.install_async(host, window::plugin(cache, self.surface)?)?;
+			}
+			let viewport = host.surface().viewport();
+			host.start(viewport.width, viewport.height)?;
+			host.pump_timers()?;
+			eprintln!("leptoskit dev: reloaded");
+			Ok(())
+		}
+	}
+
+	impl Drop for Guest {
+		fn drop(&mut self) {
+			self.frames.stop();
+			self.wake.stop();
+			if let Some((settings, listener)) = self.motion.take() {
+				settings.disconnect(listener);
+			}
+		}
+	}
+
+	fn install_events(app: &Rc<App>, host: &Host, frames: &Rc<RiveFrames>, wake: &Rc<GuestWake>) {
 		let weak = Rc::downgrade(host);
-		let weak_window = window.downgrade();
-		let event_failure = Rc::clone(failure);
+		let app = Rc::downgrade(app);
 		let frames = Rc::clone(frames);
 		let wake = Rc::clone(wake);
 		host.borrow()
 			.surface()
 			.backend()
 			.set_event_listener(move |node, event| {
-				if event_failure.borrow().is_some() {
+				let (Some(app), Some(host)) = (app.upgrade(), weak.upgrade()) else {
+					return;
+				};
+
+				if app.failure.borrow().is_some() {
 					return;
 				}
 
-				let Some(host) = weak.upgrade() else {
-					return;
-				};
 				let result = host.borrow_mut().dispatch(node, &event);
 
 				if let Err(error) = result {
-					event_failure.replace(Some(error.into()));
-
-					close_window(&weak_window);
+					app.fail(error.into());
 				} else {
 					frames.request();
 					wake.arm();
 				}
 			});
-	}
-
-	fn close_window(window: &gtk::glib::WeakRef<gtk::Window>) {
-		if let Some(window) = window.upgrade() {
-			window.close();
-		}
-	}
-
-	/// Swaps in each guest `leptoskit dev` rebuilds, when it launched this
-	/// debug build. The window and its unchanged widgets stay as they are.
-	fn install_development(
-		host: &Host,
-		plugins: &Plugins,
-		running: &[u8],
-		cache: &std::path::Path,
-		frames: &Rc<RiveFrames>,
-		wake: &Rc<GuestWake>,
-	) {
-		let Some(guests) = leptoskit::codepush::dev::follow_environment(running) else {
-			return;
-		};
-		let weak = Rc::downgrade(host);
-		let plugins = Rc::downgrade(plugins);
-		let frames = Rc::downgrade(frames);
-		let wake = Rc::downgrade(wake);
-		let cache = cache.to_path_buf();
-		gtk::glib::timeout_add_local(DEVELOPMENT_POLL, move || {
-			let (Some(host), Some(plugins), Some(frames)) =
-				(weak.upgrade(), plugins.upgrade(), frames.upgrade())
-			else {
-				return gtk::glib::ControlFlow::Break;
-			};
-
-			if let Some(wasm) = guests.try_iter().last() {
-				let result = reload(
-					&mut host.borrow_mut(),
-					&mut plugins.borrow_mut(),
-					&cache,
-					&wasm,
-				);
-				if let Err(error) = result {
-					eprintln!("leptoskit dev: {error}");
-				} else {
-					frames.stop();
-					frames.request();
-					if let Some(wake) = wake.upgrade() {
-						wake.arm();
-					}
-				}
-			}
-
-			gtk::glib::ControlFlow::Continue
-		});
-	}
-
-	/// A guest that fails to load leaves the running one, and its plugins,
-	/// as they were.
-	fn reload(
-		host: &mut WasmHost<GtkBackend>,
-		plugins: &mut PluginHost,
-		cache: &std::path::Path,
-		wasm: &[u8],
-	) -> runtime::AppResult<()> {
-		host.replace_guest(wasm)?;
-		// Calls the old guest made answer no one now, and the old window
-		// plugin is shut down with them; the new guest gets a fresh one.
-		plugins.reset();
-		super::generated::configure(host);
-		super::generated::plugins(plugins, host)?;
-		plugins.install_async(host, quant_service::window::plugin(cache)?)?;
-		let viewport = host.surface().viewport();
-		host.start(viewport.width, viewport.height)?;
-		host.pump_timers()?;
-		eprintln!("leptoskit dev: reloaded");
-		Ok(())
 	}
 
 	fn install_viewport(
@@ -257,32 +506,13 @@ mod application {
 		});
 	}
 
-	thread_local! {
-		/// The wake a plugin's reply runs on the GTK thread.
-		static PLUGIN_WAKE: RefCell<Weak<GuestWake>> = const { RefCell::new(Weak::new()) };
-	}
-
-	/// Runs on worker and runtime threads when a plugin's reply is ready, and
-	/// asks the GTK thread to deliver it. The idle source runs from the main
-	/// loop, never inside a borrow of the host.
-	fn wake_from_plugin() {
-		gtk::glib::idle_add_once(|| {
-			let wake = PLUGIN_WAKE.with(|wake| wake.borrow().upgrade());
-
-			if let Some(wake) = wake {
-				wake.arm();
-			}
-		});
-	}
-
 	/// Lets the guest read due timers and plugin replies, then keeps one GTK
 	/// timeout at the guest timer's next deadline. It is rearmed only while a
 	/// timer waits, so an idle app has no timer source at all.
 	struct GuestWake {
 		host: Weak<RefCell<WasmHost<GtkBackend>>>,
 		plugins: Weak<RefCell<PluginHost>>,
-		window: gtk::glib::WeakRef<gtk::Window>,
-		failure: Failure,
+		app: Weak<App>,
 		source: RefCell<Option<gtk::glib::SourceId>>,
 	}
 
@@ -306,8 +536,9 @@ mod application {
 			}
 
 			if let Err(error) = result {
-				self.failure.replace(Some(error.into()));
-				close_window(&self.window);
+				if let Some(app) = self.app.upgrade() {
+					app.fail(error.into());
+				}
 
 				return;
 			}
@@ -333,7 +564,7 @@ mod application {
 	struct RiveFrames {
 		host: Weak<RefCell<WasmHost<GtkBackend>>>,
 		window: gtk::glib::WeakRef<gtk::Window>,
-		failure: Failure,
+		app: Weak<App>,
 		callback: RefCell<Option<gtk::TickCallbackId>>,
 		previous: Cell<Option<i64>>,
 		deadline: Cell<i64>,
@@ -356,7 +587,12 @@ mod application {
 				return;
 			};
 
-			if !window.is_mapped() || !window.is_active() || self.failure.borrow().is_some() {
+			let failed = self
+				.app
+				.upgrade()
+				.is_none_or(|app| app.failure.borrow().is_some());
+
+			if !window.is_mapped() || !window.is_active() || failed {
 				self.stop();
 
 				return;
@@ -414,9 +650,8 @@ mod application {
 						owner.callback.take();
 						owner.previous.set(None);
 						owner.deadline.set(0);
-						if let Err(error) = result {
-							owner.failure.replace(Some(error.into()));
-							window.close();
+						if let (Err(error), Some(app)) = (result, owner.app.upgrade()) {
+							app.fail(error.into());
 						}
 
 						gtk::glib::ControlFlow::Break

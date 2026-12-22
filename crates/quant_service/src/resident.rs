@@ -1,42 +1,58 @@
 //! The resident core: the daemon worker and the menu-bar item, owned by the
 //! UI thread for the life of the app.
 //!
-//! It runs without the window. The macOS host starts it at launch through
-//! [`quant_desktop_start`], so the menu bar works while the window's Wasm
-//! guest does not exist yet; the guest is created the first time the window
-//! opens and reaches the core through the [`AppService`] in `service.rs`.
-//! Hosts without a menu bar start it from that service instead.
+//! It runs without any view. The macOS host starts it at launch through
+//! [`quant_desktop_start`], so the menu bar works while no Wasm guest exists
+//! yet; the window's and the panel's guests are created the first time each
+//! one shows, and reach the core through the [`AppService`] in `service.rs`.
+//! The Linux and Windows runners start it through [`crate::window::start`].
 //!
 //! [`AppService`]: leptoskit_bridge_ffi::app::AppService
 
+use std::cell::Cell;
 use std::cell::RefCell;
+#[cfg(target_os = "macos")]
 use std::path::PathBuf;
+#[cfg(any(target_os = "macos", windows))]
+use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::thread::JoinHandle;
 
+#[cfg(any(target_os = "macos", windows))]
+use leptoskit_plugin_menu::DesktopMenu;
+use quant_model::Surface;
 use tokio::sync::mpsc::UnboundedSender;
 
 use crate::daemon;
 use crate::daemon::Config;
 use crate::daemon::Job;
-use crate::daemon::Request;
+use crate::daemon::Request as Work;
 use crate::daemon::Shared;
 use crate::desktop::Action;
 use crate::desktop::Desktop;
+use crate::desktop::Request;
 
 /// What the window's service needs from the core.
 #[derive(Clone)]
 pub struct Handle {
 	/// State shared with the worker.
 	pub shared: Arc<Shared>,
-	jobs: UnboundedSender<Request>,
+	jobs: UnboundedSender<Work>,
 }
 
 impl Handle {
 	/// Queue work for the daemon.
 	pub fn send(&self, job: Job, ticket: Option<u64>) {
-		let _ = self.jobs.send(Request { job, ticket });
+		let _ = self.jobs.send(Work { job, ticket });
+	}
+
+	/// A core with nobody behind it: the test plays the worker.
+	#[cfg(all(test, any(target_os = "linux", windows)))]
+	pub fn for_tests() -> (Self, tokio::sync::mpsc::UnboundedReceiver<Work>) {
+		let (jobs, work) = tokio::sync::mpsc::unbounded_channel();
+		let shared = Arc::new(Shared::default());
+		(Self { shared, jobs }, work)
 	}
 }
 
@@ -46,10 +62,14 @@ struct Core {
 	desktop: Desktop,
 	seen: u64,
 	was_fast: bool,
+	panel_open: bool,
 }
 
 thread_local! {
 	static CORE: RefCell<Option<Core>> = const { RefCell::new(None) };
+	/// Which view the next guest draws. The host says so just before it
+	/// starts one, because a guest cannot be told anything as it launches.
+	static NEXT: Cell<Surface> = const { Cell::new(Surface::Window) };
 }
 
 /// Start the core on the UI thread, or return the running one.
@@ -63,7 +83,7 @@ pub fn start(config: Config) -> std::io::Result<Handle> {
 		s.opens_at_login = crate::autostart::is_registered();
 		s.appearance = appearance;
 	});
-	shared.set_notify(Arc::new(crate::desktop::poll_soon));
+	shared.listen(Arc::new(crate::desktop::poll_soon));
 	let mut desktop = Desktop::install(Arc::clone(&shared));
 	// Before the window can open, so its first frame is the right one.
 	desktop.dress(appearance);
@@ -76,6 +96,7 @@ pub fn start(config: Config) -> std::io::Result<Handle> {
 			desktop,
 			seen: 0,
 			was_fast: false,
+			panel_open: false,
 		});
 	});
 	Ok(handle)
@@ -86,9 +107,66 @@ pub fn handle() -> Option<Handle> {
 	CORE.with_borrow(|core| core.as_ref().map(|core| core.handle.clone()))
 }
 
+/// The menu, for a right click on the item. A Linux desktop draws it itself.
+#[cfg(any(target_os = "macos", windows))]
+pub fn menu() -> Option<Rc<DesktopMenu>> {
+	CORE.with_borrow(|core| core.as_ref().and_then(|core| core.desktop.menu()))
+}
+
+/// Whether the app has an item in the menu bar or the tray, so that it can
+/// be found again with every window closed.
+pub fn has_item() -> bool {
+	CORE.with(|cell| {
+		// Asked while the core is at work, it has one: only the item calls in
+		// then.
+		cell.try_borrow().map_or(true, |core| {
+			core.as_ref().is_some_and(|core| core.desktop.has_item())
+		})
+	})
+}
+
+/// Say which view the next guest to start draws. Linux and Windows hand each
+/// guest its view with its plugin instead.
+#[cfg(target_os = "macos")]
+pub fn next_surface(surface: Surface) {
+	NEXT.set(surface);
+}
+
+/// The view a starting guest draws. The one after it draws the window unless
+/// the host says otherwise again.
+pub fn take_surface() -> Surface {
+	NEXT.replace(Surface::Window)
+}
+
+/// The host dropped the panel down or put it away. Its guest clears what it
+/// held for the person, such as a half-typed passphrase, when it goes away.
+pub fn set_panel_open(open: bool) {
+	let changed = CORE.with_borrow_mut(|core| {
+		let Some(core) = core.as_mut().filter(|core| core.panel_open != open) else {
+			return false;
+		};
+		core.panel_open = open;
+		if open {
+			core.handle.send(Job::Refresh { moments: true }, None);
+		} else {
+			core.desktop.panel_closed();
+		}
+		core.handle.shared.update(|s| s.panel_open = open);
+		true
+	});
+	if changed {
+		crate::desktop::poll_soon();
+	}
+}
+
 /// Bring the menu bar up to date and act on what was chosen. Runs on the
-/// UI thread whenever the worker, the status item, or the menu wakes it.
-pub fn poll() {
+/// UI thread whenever the worker, the item, or its menu wakes it.
+///
+/// Returns what the host has to do now that the core has finished: showing a
+/// view for the first time starts its guest there and then, and the guest's
+/// service asks this core for its handle.
+#[must_use]
+pub fn poll() -> Vec<Request> {
 	// A wake queued before `stop` may still arrive, and a core already
 	// polling picks up whatever woke it.
 	let _ = CORE.try_with(|cell| {
@@ -98,6 +176,7 @@ pub fn poll() {
 			core.poll();
 		}
 	});
+	crate::desktop::take_requests()
 }
 
 /// Stop the worker, which ends the owner session, and remove the status
@@ -126,9 +205,13 @@ impl Core {
 			self.desktop.show(&snapshot);
 		}
 		if shared.take_open_window() {
-			crate::desktop::open_window();
+			// Work from the menu needs the passphrase. The panel asks for it
+			// too, so the window opens only when neither is there.
+			if !self.panel_open {
+				crate::desktop::ask(Request::Open);
+			}
 		}
-		let fast = self.desktop.is_open();
+		let fast = self.panel_open || self.desktop.is_open();
 		shared.fast.store(fast, Ordering::Release);
 		if fast && !self.was_fast && !refreshed {
 			self.handle.send(Job::Refresh { moments: false }, None);
@@ -136,27 +219,42 @@ impl Core {
 		self.was_fast = fast;
 	}
 
+	/// Do what the person chose. Returns whether that looks again.
 	fn act(&mut self, action: Action) -> bool {
-		let (job, is_refresh) = match action {
-			Action::Looked => (Job::Refresh { moments: false }, true),
-			Action::Open => {
-				crate::desktop::open_window();
-				(Job::Refresh { moments: true }, true)
+		let job = match action {
+			// The panel looks again itself, when the host says it is down.
+			Action::Panel(anchor) => {
+				crate::desktop::ask(Request::Panel(anchor));
+				return false;
 			}
-			Action::Save(minutes) => (Job::Save(minutes), false),
-			Action::Pause(minutes) => (Job::Pause(minutes), false),
-			Action::Resume => (Job::Resume, false),
+			Action::Settle => {
+				crate::desktop::ask(Request::Settle);
+				return false;
+			}
+			Action::Menu => {
+				crate::desktop::ask(Request::Menu);
+				self.handle.send(Job::Refresh { moments: false }, None);
+				return true;
+			}
+			Action::Open => {
+				crate::desktop::ask(Request::Open);
+				self.handle.send(Job::Refresh { moments: true }, None);
+				return true;
+			}
+			Action::Save(minutes) => Job::Save(minutes),
+			Action::Pause(minutes) => Job::Pause(minutes),
+			Action::Resume => Job::Resume,
 			Action::Settings(pane) => {
 				crate::desktop::open_url(pane.url());
 				return false;
 			}
 			Action::Quit => {
-				crate::desktop::quit();
+				crate::desktop::ask(Request::Quit);
 				return false;
 			}
 		};
 		self.handle.send(job, None);
-		is_refresh
+		false
 	}
 }
 
@@ -194,4 +292,20 @@ pub unsafe extern "C" fn quant_desktop_start(cache: *const std::ffi::c_char) -> 
 #[unsafe(no_mangle)]
 pub extern "C" fn quant_desktop_stop() {
 	stop();
+}
+
+/// Say that the next guest to start draws the panel.
+#[cfg(target_os = "macos")]
+#[allow(unsafe_code, reason = "the Swift host calls this C entry point")]
+#[unsafe(no_mangle)]
+pub extern "C" fn quant_desktop_next_is_panel() {
+	next_surface(Surface::Panel);
+}
+
+/// Say whether the panel is down.
+#[cfg(target_os = "macos")]
+#[allow(unsafe_code, reason = "the Swift host calls this C entry point")]
+#[unsafe(no_mangle)]
+pub extern "C" fn quant_desktop_panel(open: bool) {
+	set_panel_open(open);
 }

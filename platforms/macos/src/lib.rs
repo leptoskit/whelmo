@@ -16,4 +16,10 @@ mod preview {
 
 	#[unsafe(no_mangle)]
 	extern "C" fn quant_desktop_stop() {}
+
+	#[unsafe(no_mangle)]
+	extern "C" fn quant_desktop_next_is_panel() {}
+
+	#[unsafe(no_mangle)]
+	extern "C" fn quant_desktop_panel(_open: bool) {}
 }

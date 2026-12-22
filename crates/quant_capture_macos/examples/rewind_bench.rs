@@ -33,7 +33,6 @@ use quant_capture_macos::RewindConfig;
 use quant_capture_macos::resample::Resampler;
 use quant_capture_macos::resample::downmix;
 use quant_capture_macos::rewind::Chunking;
-use quant_capture_macos::rewind::peak_dbfs;
 use quant_capture_macos::vad::Vad;
 use quant_capture_macos::vad::VadSettings;
 use quant_core::DeviceId;
@@ -162,12 +161,7 @@ fn buffer(minutes: u64, config: &RewindConfig, sink: &CountingSink) -> Vec<Chunk
 		pcm.clear();
 		let interleaved = downmix(&mono, 1);
 		resampler.process(&interleaved, &mut pcm);
-		let mut speech_ms = 0;
-		for segment in vad.push(&pcm) {
-			speech_ms += segment.len() as u64 * 1000 / u64::from(config.sample_rate);
-		}
-		let peak = peak_dbfs(&pcm);
-		chunking.note(pcm.len(), speech_ms, peak);
+		chunking.hear(&pcm, &mut vad);
 
 		float.clear();
 		float.extend(pcm.iter().map(|&s| f32::from(s) / f32::from(i16::MAX)));
@@ -175,7 +169,7 @@ fn buffer(minutes: u64, config: &RewindConfig, sink: &CountingSink) -> Vec<Chunk
 
 		clock += SignedDuration::from_millis(CALLBACK_MS);
 		let now = started.checked_add(clock).expect("bench time");
-		if chunking.due(now) {
+		if chunking.due(now, vad.speaking_ms() > 0) {
 			chunks.push(close(&mut chunking, &mut writer, now, config, sink));
 		}
 	}
@@ -194,7 +188,7 @@ fn close(
 	config: &RewindConfig,
 	sink: &CountingSink,
 ) -> Chunk {
-	let finished = chunking.rotate(now);
+	let finished = chunking.rotate(now, 0);
 	let fresh = AacWriter::new(config.sample_rate, config.bitrate).expect("writer");
 	let open = std::mem::replace(writer, fresh);
 	let file = open.finish().expect("finish");

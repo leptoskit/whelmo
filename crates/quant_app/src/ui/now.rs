@@ -714,6 +714,7 @@ fn describe(name: &str) -> (&'static str, Icon) {
 		"rewind" => ("Rewind", Icon::Clock),
 		"calls" => ("Calls", Icon::Call),
 		"audio" => ("Listener", Icon::Mic),
+		"words" => ("Transcripts", Icon::Note),
 		"screen" => ("Screen", Icon::Screen),
 		"apps" => ("Apps", Icon::Apps),
 		"input" => ("Typing", Icon::Keys),
@@ -749,6 +750,7 @@ fn source_tile(state: &State, source: &SourceRow, paused: bool) -> Element {
 	let detail = match source.detail.as_deref() {
 		Some(detail) => super::sentence(detail),
 		None if paused => "Paused".to_owned(),
+		None if running && source.name == "words" => "Writing down what is said".to_owned(),
 		None if running => "Recording".to_owned(),
 		None => "Off".to_owned(),
 	};

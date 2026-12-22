@@ -29,11 +29,15 @@ use crate::error::Error;
 /// final words are not clipped.
 const TAIL: SignedDuration = SignedDuration::from_secs(2);
 
-/// The capture sources' sink: the daemon's own, plus keeping call audio.
+/// The capture sources' sink: the daemon's own, plus keeping call audio and
+/// whatever else the owner's listening mode keeps.
 pub struct CaptureSink(pub Arc<State>);
 
 impl Sink for CaptureSink {
 	fn record(&self, record: Record) -> Result<(), SinkError> {
+		if record.stream.as_str() == "audio.buffer" {
+			return crate::listening::store(&self.0, record);
+		}
 		let keep = record.stream.as_str() == "comms.call"
 			&& record
 				.data

@@ -54,6 +54,7 @@ use quant_model::Reply;
 use quant_model::ReplyData;
 use quant_model::ScopeChoice;
 use quant_model::Snapshot;
+use quant_model::Surface;
 
 mod calls;
 mod capture;
@@ -61,7 +62,9 @@ pub use calls::CallPanel;
 pub use calls::finish as finish_calls;
 mod history;
 mod kit;
+mod listening;
 mod now;
+mod panel;
 pub(crate) mod sample;
 
 pub use capture::CapturePanel;
@@ -69,6 +72,9 @@ pub use capture::finish as finish_capture;
 pub use history::HistoryPanel;
 pub use history::finish as finish_history;
 use leptoskit::native::Role;
+pub use panel::Panel;
+pub use panel::Quick;
+pub use panel::finish_save;
 
 use crate::palette::Hue;
 use crate::palette::tint;
@@ -219,6 +225,8 @@ pub struct State {
 	pub capture: RwSignal<CapturePanel>,
 	/// Whether the owner asked to unlock from the sidebar.
 	pub unlocking: RwSignal<bool>,
+	/// Whether a passphrase is being checked, until the service answers.
+	pub checking: RwSignal<bool>,
 	/// How often the owner pressed an Unlock that only leads to the way in,
 	/// and how many of those have moved the keyboard there.
 	unlock_asks: RwSignal<u32>,
@@ -229,6 +237,8 @@ pub struct State {
 	pub confirming: RwSignal<Option<String>>,
 	/// The row whose menu is open.
 	pub menu: RwSignal<Option<String>>,
+	/// What the quick panel keeps for itself.
+	pub quick: Quick,
 	phone_generation: Arc<AtomicU64>,
 	send: Send,
 }
@@ -253,11 +263,13 @@ impl State {
 			date: RwSignal::new(String::new()),
 			capture: RwSignal::new(CapturePanel::default()),
 			unlocking: RwSignal::new(false),
+			checking: RwSignal::new(false),
 			unlock_asks: RwSignal::new(0),
 			unlock_answered: RwSignal::new(0),
 			dismissed: RwSignal::new(None),
 			confirming: RwSignal::new(None),
 			menu: RwSignal::new(None),
+			quick: Quick::new(),
 			phone_generation: Arc::new(AtomicU64::new(0)),
 			send,
 		}
@@ -317,6 +329,7 @@ impl State {
 	/// service confirms a newly saved clip; a notice that cleared or changed
 	/// has replaced it, so if those words come back they are a new notice.
 	pub fn apply_snapshot(&self, snapshot: Snapshot) {
+		panel::follow(self, &snapshot);
 		let dismissed = self.dismissed;
 		// Saving another minute repeats the same confirmation. A leading
 		// clip whose id was not in the list before is the fresh one; the
@@ -427,6 +440,23 @@ const PHONE_FALLBACK: &str = "If the camera can't open quant:// links, select th
                               copy it into the whelmo app on your phone.";
 const PHONE_APPROVE: &str =
 	"When the phone appears under Agents, check its pairing code matches, then approve it.";
+
+/// Whichever view the service says this guest is, once it has said so. Until
+/// then nothing shows: a panel must not open as a squeezed window.
+#[component]
+pub fn Root(state: State) -> Element {
+	let snapshot = state.snapshot;
+	View().class("flex-1").child(For(
+		move || snapshot.with(|s| Vec::from_iter((s.version > 0).then_some(s.surface))),
+		|surface| *surface,
+		move |surface| {
+			match surface {
+				Surface::Window => Screen(state.clone()),
+				Surface::Panel => Panel(state.clone()),
+			}
+		},
+	))
+}
 
 /// The whole window: the sidebar, and the open page beside it.
 #[component]
@@ -2627,7 +2657,14 @@ pub(crate) mod touch_id {
 #[cfg(not(feature = "ui-preview"))]
 fn start_unlock_touch_id(state: &State) {
 	#[cfg(all(target_arch = "wasm32", feature = "macos"))]
-	leptoskit::guest::spawn(touch_id::unlock(state.clone()));
+	{
+		let state = state.clone();
+		state.quick.touching.set(true);
+		leptoskit::guest::spawn(async move {
+			touch_id::unlock(state.clone()).await;
+			panel::touched(&state);
+		});
+	}
 	#[cfg(not(all(target_arch = "wasm32", feature = "macos")))]
 	let _ = state;
 }
@@ -2937,6 +2974,7 @@ fn submit_passphrase(state: &State, passphrase: String) {
 		return;
 	}
 	state.passphrase.set(String::new());
+	state.checking.set(true);
 	state.send(Command::Unlock { passphrase });
 }
 
@@ -2944,6 +2982,7 @@ fn submit_passphrase(state: &State, passphrase: String) {
 fn unlock_form(state: &State) -> Element {
 	let snapshot = state.snapshot;
 	let passphrase = state.passphrase;
+	let checking = state.checking;
 	let (submit, enter) = (state.clone(), state.clone());
 	let asks = state.unlock_asks;
 	let touch = state.clone();
@@ -3002,6 +3041,9 @@ fn unlock_form(state: &State) -> Element {
 		))
 		.child(
 			Text(move || {
+				if checking.get() {
+					return "Unlocking…".to_owned();
+				}
 				snapshot.with(|s| {
 					s.unlock_reason.clone().unwrap_or_else(|| {
 						"Your passphrase is kept for this session only, never stored.".to_owned()
@@ -3391,6 +3433,10 @@ mod tests {
 		assert_eq!(shown(&tester, "passphrase"), "correct horse");
 		tester.tap(&Finder::test_id("unlock")).unwrap();
 		assert_eq!(shown(&tester, "passphrase"), "", "the button clears it too");
+		tester.get_by_text("Unlocking…").unwrap();
+		state.checking.set(false);
+		tester.pump();
+		assert!(tester.query_by_text("Unlocking…").unwrap().is_none());
 		// A refusal leaves the page up with an empty field, so pressing the
 		// button again cannot send the old passphrase or an empty one.
 		state.problem.set(Some("Wrong passphrase.".into()));
@@ -3813,6 +3859,7 @@ mod tests {
 					time: "14:05".into(),
 					duration: Some("25 min".into()),
 					text: Some("we ship on friday".into()),
+					full: None,
 					source: None,
 					hour: 14,
 					play: Some("rec-clip".into()),
@@ -3825,6 +3872,7 @@ mod tests {
 					time: "13:02 – 13:10".into(),
 					duration: None,
 					text: Some("Quarterly budget".into()),
+					full: None,
 					source: None,
 					hour: 13,
 					play: None,
@@ -4329,11 +4377,11 @@ mod tests {
 	fn capture_settings() -> quant_model::CaptureSettings {
 		use quant_model::AppChoice;
 		quant_model::CaptureSettings {
-			rewind: true,
-			calls_only: false,
+			listening: quant_model::Listening::Rewind,
 			rewind_hours: 24,
 			rewind_mic: true,
 			rewind_system: true,
+			keep_days: None,
 			listener: false,
 			calls: true,
 			keep_calls: true,
@@ -4370,8 +4418,8 @@ mod tests {
 		tester.tap(&Finder::test_id("tab-Capture")).unwrap();
 		tester
 			.get_by_text(
-				"Unlock to choose what whelmo captures: the listener, calls, screenshots, and the \
-				 apps it never records.",
+				"Unlock to choose what whelmo captures: how much it listens, calls, screenshots, \
+				 and the apps it never records.",
 			)
 			.unwrap();
 		assert!(sent.lock().unwrap().is_empty());
@@ -4393,8 +4441,14 @@ mod tests {
 		tester.get_by_text("1Password").unwrap();
 
 		sent.lock().unwrap().clear();
-		tester.tap(&Finder::test_id("capture-calls-only")).unwrap();
-		tester.tap(&Finder::test_id("capture-listener")).unwrap();
+		tester
+			.tap(&Finder::test_id("capture-listen-words"))
+			.unwrap();
+		// The mode it is already in changes nothing.
+		tester
+			.tap(&Finder::test_id("capture-listen-rewind"))
+			.unwrap();
+		tester.tap(&Finder::test_id("capture-rewind-mic")).unwrap();
 		tester.tap(&Finder::test_id("capture-keep-calls")).unwrap();
 		tester.tap(&Finder::test_id("capture-every-30")).unwrap();
 		tester
@@ -4406,8 +4460,10 @@ mod tests {
 		assert_eq!(
 			sent.lock().unwrap().as_slice(),
 			[
-				Command::ChangeCapture(CaptureChange::CallsOnly { on: true }),
-				Command::ChangeCapture(CaptureChange::Listener { on: true }),
+				Command::ChangeCapture(CaptureChange::Listen {
+					mode: quant_model::Listening::Words
+				}),
+				Command::ChangeCapture(CaptureChange::RewindMic { on: false }),
 				Command::ChangeCapture(CaptureChange::KeepCalls { on: false }),
 				Command::ChangeCapture(CaptureChange::ScreenEvery { secs: 30 }),
 				Command::ChangeCapture(CaptureChange::Exclude {
@@ -4417,6 +4473,90 @@ mod tests {
 					app: "com.1password.*".into()
 				}),
 			]
+		);
+	}
+
+	#[test]
+	fn each_listening_mode_shows_only_what_goes_with_it() {
+		use quant_model::CaptureChange;
+		use quant_model::CaptureSettings;
+		use quant_model::Listening;
+		let mut snapshot = unlocked();
+		snapshot.sources.push(quant_model::SourceRow {
+			name: "words".into(),
+			running: false,
+			detail: Some("no transcriber set up".into()),
+			settings: None,
+		});
+		let (mut tester, state, sent) = harness_sized(snapshot, 2400.0);
+		tester.tap(&Finder::test_id("tab-Capture")).unwrap();
+		let show = |tester: &mut WidgetTester, listening| {
+			settle_capture(
+				&state,
+				CaptureSettings {
+					listening,
+					..capture_settings()
+				},
+			);
+			tester.pump();
+			(
+				tester.get_by_test_id("capture-rewind-mic").is_ok(),
+				tester.get_by_text("No transcriber set up").is_ok(),
+				tester.get_by_test_id("capture-keep-30").is_ok(),
+				tester.get_by_text("Other people are recorded too").is_ok(),
+			)
+		};
+		assert_eq!(
+			show(&mut tester, Listening::Off),
+			(false, false, false, false)
+		);
+		assert_eq!(
+			show(&mut tester, Listening::Calls),
+			(true, false, false, true)
+		);
+		assert_eq!(
+			show(&mut tester, Listening::Rewind),
+			(true, false, false, true)
+		);
+		assert_eq!(
+			show(&mut tester, Listening::Words),
+			(true, true, false, true)
+		);
+		assert_eq!(
+			show(&mut tester, Listening::Everything),
+			(true, true, true, true)
+		);
+		sent.lock().unwrap().clear();
+		tester.tap(&Finder::test_id("capture-keep-30")).unwrap();
+		assert_eq!(
+			sent.lock().unwrap().as_slice(),
+			[Command::ChangeCapture(CaptureChange::KeepSound {
+				days: Some(30)
+			})]
+		);
+	}
+
+	#[test]
+	fn an_older_listener_can_only_be_turned_off() {
+		use quant_model::CaptureChange;
+		let (mut tester, state, sent) = harness_sized(unlocked(), 2400.0);
+		tester.tap(&Finder::test_id("tab-Capture")).unwrap();
+		settle_capture(&state, capture_settings());
+		tester.pump();
+		assert!(tester.get_by_test_id("capture-listener").is_err());
+		settle_capture(
+			&state,
+			quant_model::CaptureSettings {
+				listener: true,
+				..capture_settings()
+			},
+		);
+		tester.pump();
+		sent.lock().unwrap().clear();
+		tester.tap(&Finder::test_id("capture-listener")).unwrap();
+		assert_eq!(
+			sent.lock().unwrap().as_slice(),
+			[Command::ChangeCapture(CaptureChange::StopListener)]
 		);
 	}
 

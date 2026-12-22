@@ -343,7 +343,7 @@ pub fn builtin_streams() -> Vec<StreamSpec> {
 			.summarise_by(&["app"]),
 			StreamSpec::event(
 				"audio.transcript",
-				"A transcribed span of speech heard by a device microphone.",
+				"A transcribed span of speech, heard by a microphone or played by the computer.",
 			)
 			.media_hours(24)
 			.summarise_by(&["source", "speaker"])
