@@ -1756,7 +1756,8 @@ pub fn Screen(state: State) -> Element {
 		// The splash must be a direct child: `Show` would wrap it in a
 		// zero-height region, and its `absolute inset-0` would then cover
 		// that wrapper instead of the screen.
-		.children(splash.get().then(splash::splash))
+		.children(splash.get().then(splash::night))
+		.children(splash.get().then(splash::mark))
 }
 
 #[cfg(companion_ui)]
@@ -2045,7 +2046,9 @@ fn welcome_view(state: &State) -> Element {
 				.class("gap-2")
 				.child(Text("YOUR PRIVATE MEMORY").class(theme::EYEBROW))
 				.child(
-					Text("Measure your life. Keep it yours.")
+					// Broken where it reads well: it does not fit one line on
+					// a phone, and left "yours." alone on the second.
+					Text("Measure your life.\nKeep it yours.")
 						.class(tint!("text-2xl font-bold leading-tight text-ink"))
 						.test_id("welcome"),
 				)
@@ -3250,7 +3253,7 @@ mod tests {
 			..Snapshot::default()
 		});
 		tester
-			.get_by_text("Measure your life. Keep it yours.")
+			.get_by_text("Measure your life.\nKeep it yours.")
 			.unwrap();
 		tester.tap(&Finder::test_id("get-started")).unwrap();
 		tester.get_by_text("Connect to your vault").unwrap();
@@ -3284,7 +3287,7 @@ mod tests {
 
 		tester.tap(&Finder::test_id("back")).unwrap();
 		tester
-			.get_by_text("Measure your life. Keep it yours.")
+			.get_by_text("Measure your life.\nKeep it yours.")
 			.unwrap();
 		assert!(tester.query_by_text("STEP 1 OF 2").unwrap().is_none());
 		assert!(done.lock().unwrap().is_empty());
@@ -3292,7 +3295,7 @@ mod tests {
 
 	#[test]
 	fn androids_back_returns_to_the_welcome_screen_before_it_leaves() {
-		const WELCOME: &str = "Measure your life. Keep it yours.";
+		const WELCOME: &str = "Measure your life.\nKeep it yours.";
 		let (mut tester, state, done) = harness(Snapshot {
 			headline: "Not connected to your vault".into(),
 			collecting: true,
@@ -3326,9 +3329,11 @@ mod tests {
 		tester
 			.get_by_text("Your life, measured. Yours alone.")
 			.unwrap();
+		tester.find(&Finder::test_id("splash")).unwrap();
 
 		state.splash.set(false);
 		tester.pump();
+		assert!(tester.find(&Finder::test_id("splash")).is_err());
 		assert!(
 			tester
 				.query_by_text("Your life, measured. Yours alone.")
@@ -4436,7 +4441,7 @@ mod tests {
 		tester.tap(&Finder::test_id("exit-sample-vault")).unwrap();
 		assert!(!state.in_sample_vault());
 		tester
-			.get_by_text("Measure your life. Keep it yours.")
+			.get_by_text("Measure your life.\nKeep it yours.")
 			.unwrap();
 		assert!(tester.query_by_text("SAMPLE DATA").unwrap().is_none());
 		assert!(tester.query_by_text("Sample Ask").unwrap().is_none());
@@ -4656,7 +4661,7 @@ mod tests {
 		tester.tap(&Finder::test_id("exit-sample-vault")).unwrap();
 		assert!(!state.in_sample_vault());
 		tester
-			.get_by_text("Measure your life. Keep it yours.")
+			.get_by_text("Measure your life.\nKeep it yours.")
 			.unwrap();
 		assert!(done.lock().unwrap().is_empty());
 	}
