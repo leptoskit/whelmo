@@ -61,6 +61,14 @@ final class AppUITests: XCTestCase {
         app.buttons["Connect"].tap()
         XCTAssertTrue(app.staticTexts["Paste a pairing link first. Desktop whelmo makes one under Devices."]
             .waitForExistence(timeout: Self.stepTimeout))
+
+        // The field keeps every letter typed into it, and can be emptied again.
+        let link = app.textFields["Pairing link"]
+        link.tap()
+        link.typeText("quant")
+        XCTAssertEqual(link.value as? String, "quant", "The field lost what was typed")
+        link.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 5))
+        XCTAssertNotEqual(link.value as? String, "quant", "The field could not be emptied")
         app.buttons["Back"].tap()
         XCTAssertTrue(
             app.staticTexts["YOUR PRIVATE MEMORY"].waitForExistence(timeout: Self.stepTimeout)
