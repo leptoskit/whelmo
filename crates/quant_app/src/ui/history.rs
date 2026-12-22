@@ -234,7 +234,7 @@ fn search(state: &State) -> Element {
 			"flex-1 h-11 bg-transparent border-0 text-sm text-ink"
 		))
 		.value(typed)
-		.placeholder("Search what was said, typed or on screen")
+		.placeholder("Search what you said or saw")
 		.accessibility_label("Search your history")
 		.test_id("history-search")
 		.on_change(move |text: &str| {

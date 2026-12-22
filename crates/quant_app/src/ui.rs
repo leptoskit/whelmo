@@ -96,6 +96,8 @@ pub enum Tab {
 	Questions,
 	/// The audit log.
 	Audit,
+	/// How whelmo looks and starts on this computer.
+	Settings,
 }
 
 impl Tab {
@@ -110,6 +112,7 @@ impl Tab {
 			Tab::Devices => "Devices",
 			Tab::Questions => "Questions",
 			Tab::Audit => "Audit",
+			Tab::Settings => "Settings",
 		}
 	}
 
@@ -125,6 +128,7 @@ impl Tab {
 			Tab::Agents => Icon::Key,
 			Tab::Questions => Icon::Chat,
 			Tab::Audit => Icon::Shield,
+			Tab::Settings => Icon::Gear,
 		}
 	}
 
@@ -140,7 +144,7 @@ impl Tab {
 			Tab::Devices => Hue::Cyan,
 			Tab::Agents => Hue::Violet,
 			Tab::Questions => Hue::Lime,
-			Tab::Audit => Hue::Slate,
+			Tab::Audit | Tab::Settings => Hue::Slate,
 		}
 	}
 }
@@ -441,6 +445,8 @@ pub fn Screen(state: State) -> Element {
 }
 
 fn live_screen(state: &State) -> Element {
+	let tab = state.tab;
+	let page = state.clone();
 	View()
 		.class(tint!("flex-1 flex-row bg-window"))
 		.child(sidebar(state))
@@ -452,16 +458,22 @@ fn live_screen(state: &State) -> Element {
 						.class("w-full max-w-[820px] self-center")
 						.child(notice(state)),
 				)
-				.child(
-					ScrollView().class("flex-1 min-h-0").child(
-						View()
-							.class(
-								"w-full max-w-[820px] self-center gap-5 px-7 pt-6 pb-10 \
-								 max-md:px-5",
-							)
-							.child(body(state)),
-					),
-				),
+				// A new scroll area for each page, so every page opens at its
+				// top however far down the last one was read.
+				.child(For(
+					move || vec![tab.get()],
+					|open| *open,
+					move |_| {
+						ScrollView().class("flex-1 min-h-0").child(
+							View()
+								.class(
+									"w-full max-w-[820px] self-center gap-5 px-7 pt-6 pb-10 \
+									 max-md:px-5",
+								)
+								.child(body(&page)),
+						)
+					},
+				)),
 		)
 }
 
@@ -649,7 +661,10 @@ fn nav(state: &State) -> Element {
 					"",
 					&[Tab::Status, Tab::Calls, Tab::Moments, Tab::History],
 				))
-				.child(group("Set up", &[Tab::Capture, Tab::Devices]))
+				.child(group(
+					"Set up",
+					&[Tab::Capture, Tab::Devices, Tab::Settings],
+				))
 				.child(group("Sharing", &[Tab::Agents, Tab::Questions, Tab::Audit]))
 		},
 	)
@@ -822,7 +837,10 @@ fn notice_banner(
 
 /// Whether a page needs the vault unlocked to show anything.
 fn needs_owner(tab: Tab) -> bool {
-	!matches!(tab, Tab::Status | Tab::Moments | Tab::Devices)
+	!matches!(
+		tab,
+		Tab::Status | Tab::Moments | Tab::Devices | Tab::Settings
+	)
 }
 
 fn body(state: &State) -> Element {
@@ -834,6 +852,7 @@ fn body(state: &State) -> Element {
 	let asking =
 		move || unlocking.get() && !needs_owner(tab.get()) && snapshot.with(|s| s.owner.is_none());
 	let calls = state.clone();
+	let settings = state.clone();
 	let (ask, cancel, status, capture, history, moments, agents, devices, questions, audit) = (
 		state.clone(),
 		state.clone(),
@@ -902,6 +921,10 @@ fn body(state: &State) -> Element {
 		.child(Show(
 			move || tab.get() == Tab::Audit,
 			move || audit_tab(&audit),
+		))
+		.child(Show(
+			move || !asking() && tab.get() == Tab::Settings,
+			move || settings_tab(&settings),
 		))
 }
 
@@ -1660,7 +1683,8 @@ fn pending_card(state: &State, client: &PendingClient) -> Element {
 			.child(
 				View()
 					.class(tint!(
-						"w-6 h-6 items-center justify-center rounded-[12px] bg-quiet"
+						"w-6 h-6 items-center justify-center rounded-[12px] border \
+						 border-edge-strong bg-field"
 					))
 					.child(Text(number).class(tint!("text-xs font-bold text-ink"))),
 			)
@@ -1696,7 +1720,10 @@ fn pending_card(state: &State, client: &PendingClient) -> Element {
 				.child(step("1", format!("Look for this code in {}", client.name)))
 				.child(
 					View()
-						.class(tint!("self-start ml-[34px] px-4 py-2 rounded-lg bg-quiet"))
+						.class(tint!(
+							"self-start ml-[34px] px-4 py-2 rounded-lg border border-outline \
+							 bg-field"
+						))
 						.child(Text(&client.code).class(tint!(
 							"text-xl font-medium font-mono tracking-widest text-ink"
 						))),
@@ -1867,7 +1894,6 @@ fn devices_tab(state: &State) -> Element {
 			None,
 		))
 		.child(phone_card(&phone))
-		.child(this_computer(&phone))
 		.child(For(
 			move || {
 				let (owner_devices, device_id) = snapshot.with(|s| {
@@ -1917,29 +1943,6 @@ fn devices_tab(state: &State) -> Element {
 				}
 			},
 		))
-}
-
-/// Settings for this computer that need no unlock: opening at login.
-fn this_computer(state: &State) -> Element {
-	let snapshot = state.snapshot;
-	let state = state.clone();
-	For(
-		move || vec![snapshot.with(|s| s.opens_at_login)],
-		|login| *login,
-		move |login| {
-			let Some(enabled) = login else {
-				return View();
-			};
-			let state = state.clone();
-			kit::group("This computer", None).child(View().class(CARD).child(kit::setting(
-				"Open whelmo at login",
-				"Start recording as soon as you sign in to this computer.",
-				enabled,
-				"open-at-login",
-				move |enabled| state.send(Command::OpenAtLogin { enabled }),
-			)))
-		},
-	)
 }
 
 fn devices_view(
@@ -2689,89 +2692,103 @@ fn revoke_device(state: &State, id: &str, this_mac: bool) {
 	}
 }
 
-/// The three appearances, in the order the narrow sidebar steps through them.
-const APPEARANCES: [(Appearance, &str, Icon); 3] = [
-	(Appearance::System, "Match this computer", Icon::Auto),
-	(Appearance::Light, "Light", Icon::Sun),
-	(Appearance::Dark, "Dark", Icon::Moon),
+/// How whelmo looks and starts on this computer. Nothing here needs an unlock.
+fn settings_tab(state: &State) -> Element {
+	View()
+		.class("gap-5")
+		.child(kit::page(
+			Tab::Settings,
+			"Settings",
+			"How whelmo looks and starts on this computer.",
+			None,
+		))
+		.child(kit::group("Appearance", None).child(appearance_card(state)))
+		.child(opens_at_login(state))
+}
+
+/// The three appearances, in the order they show.
+const APPEARANCES: [(Appearance, &str, &str); 3] = [
+	(Appearance::System, "Auto", "appearance-auto"),
+	(Appearance::Light, "Light", "appearance-light"),
+	(Appearance::Dark, "Dark", "appearance-dark"),
 ];
 
 /// Light, dark, or as the computer is set. The window changes at once; the
 /// service keeps the choice for the next time it opens.
-fn appearance_switch(state: &State) -> Element {
+fn appearance_card(state: &State) -> Element {
+	let snapshot = state.snapshot;
+	let state = state.clone();
+	View()
+		.class(CARD)
+		.child(
+			View()
+				.class("gap-1")
+				.child(Text("Light or dark").class(ROW_TITLE))
+				.child(
+					Text(
+						"Auto follows this computer. This never changes the computer's own \
+						 setting.",
+					)
+					.class(MUTED),
+				),
+		)
+		.child(For(
+			move || vec![snapshot.with(|s| s.appearance)],
+			|chosen| *chosen,
+			move |chosen| {
+				View()
+					.class(SEGMENTS)
+					.role(Role::RadioGroup)
+					.aria_label("Light or dark")
+					.children(APPEARANCES.map(|(choice, name, test)| {
+						let state = state.clone();
+						kit::option(name, choice == chosen, test, move || {
+							theme::wear(choice);
+							state.snapshot.update(|s| s.appearance = choice);
+							state.send(Command::Appearance { choice });
+						})
+					}))
+			},
+		))
+}
+
+/// Opening at login, where the computer lets whelmo set it.
+fn opens_at_login(state: &State) -> Element {
 	let snapshot = state.snapshot;
 	let state = state.clone();
 	For(
-		move || vec![snapshot.with(|s| s.appearance)],
-		|chosen| *chosen,
-		move |chosen| {
-			let pick = |choice: Appearance| {
-				let state = state.clone();
-				move || {
-					theme::wear(choice);
-					state.snapshot.update(|s| s.appearance = choice);
-					state.send(Command::Appearance { choice });
-				}
+		move || vec![snapshot.with(|s| s.opens_at_login)],
+		|login| *login,
+		move |login| {
+			let Some(enabled) = login else {
+				return View();
 			};
-			let at = APPEARANCES
-				.iter()
-				.position(|(choice, ..)| *choice == chosen)
-				.unwrap_or(0);
-			let (_, name, icon) = APPEARANCES[at];
-			let next = APPEARANCES[(at + 1) % APPEARANCES.len()].0;
-			View()
-				.child(
-					View()
-						.class(kit::SEGMENTS_FULL)
-						.class("flex-nowrap max-md:hidden")
-						.role(Role::RadioGroup)
-						.aria_label("Appearance")
-						.children(APPEARANCES.map(|(choice, name, icon)| {
-							kit::option_icon(
-								icon,
-								name,
-								choice == chosen,
-								format!("appearance-{}", name.to_lowercase().replace(' ', "-")),
-								pick(choice),
-							)
-						})),
-				)
-				.child(
-					Pressable(format!("Appearance: {name}"))
-						.class(tint!(
-							"md:hidden h-10 items-center justify-center rounded-xl border \
-							 border-outline bg-sunken hover:bg-control-hover \
-							 active:bg-control-press"
-						))
-						.test_id("appearance-next")
-						.on_press(pick(next))
-						.child(theme::icon(icon, tint!("w-[18px] h-[18px] text-body"))),
-				)
+			let state = state.clone();
+			kit::group("Starting up", None).child(View().class(CARD).child(kit::setting(
+				"Open whelmo at login",
+				"Start recording as soon as you sign in to this computer.",
+				enabled,
+				"open-at-login",
+				move |enabled| state.send(Command::OpenAtLogin { enabled }),
+			)))
 		},
 	)
 }
 
-/// The foot of the sidebar: light or dark, whether the vault is open, and the
-/// way to lock or unlock it.
+/// The foot of the sidebar: whether the vault is open, and the way to lock or
+/// unlock it.
 fn owner_box(state: &State) -> Element {
 	let snapshot = state.snapshot;
 	let (unlock, lock) = (state.clone(), state.clone());
 	View()
-		.class("gap-3")
-		.child(appearance_switch(state))
-		// Together, so the one that is empty adds no gap and the card stays
-		// where it is as the vault locks.
-		.child(
-			View()
-				.child(Show(
-					move || snapshot.with(|s| s.owner.is_none()),
-					move || locked_box(&unlock),
-				))
-				.child(Show(
-					move || snapshot.with(|s| s.owner.is_some()),
-					move || lock_box(&lock),
-				)),
-		)
+		.child(Show(
+			move || snapshot.with(|s| s.owner.is_none()),
+			move || locked_box(&unlock),
+		))
+		.child(Show(
+			move || snapshot.with(|s| s.owner.is_some()),
+			move || lock_box(&lock),
+		))
 }
 
 /// Locked: what Quant is still doing, and the way back in.
@@ -3977,6 +3994,7 @@ mod tests {
 				"Agents",
 				"Questions",
 				"Audit",
+				"Settings",
 			] {
 				let (mut tester, state) = harness_in(choice);
 				tester.tap(&Finder::test_id(format!("tab-{tab}"))).unwrap();
@@ -4007,12 +4025,17 @@ mod tests {
 	}
 
 	#[test]
-	fn the_appearance_switch_sends_the_choice_and_marks_it() {
-		let (mut tester, state, sent) = harness(unlocked());
+	fn settings_choose_light_or_dark_and_the_sidebar_does_not() {
+		// Settings stays open while the vault is locked.
+		let (mut tester, state, sent) = harness(ready());
+		let switch = Finder::test_id("appearance-dark");
+		assert!(tester.find(&switch).is_err());
+		tester.tap(&Finder::test_id("tab-Settings")).unwrap();
+		tester.pump();
 		for (test, choice) in [
 			("appearance-dark", Appearance::Dark),
 			("appearance-light", Appearance::Light),
-			("appearance-match-this-computer", Appearance::System),
+			("appearance-auto", Appearance::System),
 		] {
 			tester.tap(&Finder::test_id(test)).unwrap();
 			tester.pump();
@@ -4022,13 +4045,11 @@ mod tests {
 				Some(Command::Appearance { choice })
 			);
 		}
-		// The narrow sidebar has one button that steps through the three.
-		tester.resize(640.0, 900.0).unwrap();
-		for choice in [Appearance::Light, Appearance::Dark, Appearance::System] {
-			tester.tap(&Finder::test_id("appearance-next")).unwrap();
-			tester.pump();
-			assert_eq!(state.snapshot.get_untracked().appearance, choice);
-		}
+		tester.tap(&Finder::test_id("open-at-login")).unwrap();
+		assert_eq!(
+			sent.lock().unwrap().pop(),
+			Some(Command::OpenAtLogin { enabled: true })
+		);
 	}
 
 	#[test]

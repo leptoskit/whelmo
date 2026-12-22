@@ -101,9 +101,19 @@ pub(super) const SECONDARY: &str = tint!(
 	 active:border-outline-hover"
 );
 /// The main action while it can't be taken yet: the same button with no
-/// accent, still readable.
-pub(super) const PRIMARY_OFF: &str =
-	tint!("min-h-[36px] px-4 py-1.5 rounded-lg bg-quiet text-muted text-[13px] font-semibold");
+/// accent and a fainter edge, still readable. macOS fades a disabled button's
+/// title by half again, so there it starts from the full ink.
+pub(super) const PRIMARY_OFF: &str = if cfg!(feature = "macos") {
+	tint!(
+		"min-h-[36px] px-4 py-1.5 rounded-lg border border-edge-strong bg-quiet text-ink \
+		 text-[13px] font-semibold"
+	)
+} else {
+	tint!(
+		"min-h-[36px] px-4 py-1.5 rounded-lg border border-edge-strong bg-quiet text-muted \
+		 text-[13px] font-semibold"
+	)
+};
 
 /// A text-weight action that stays out of the way.
 pub(super) const QUIET: &str = tint!(
@@ -294,28 +304,6 @@ pub(super) fn option_fill(
 	act: impl Fn() + Send + Sync + 'static,
 ) -> Element {
 	segment(label, chosen, true, test, act)
-}
-
-/// A segment that shows a picture in place of its `name`.
-pub(super) fn option_icon(
-	icon: Icon,
-	name: &str,
-	chosen: bool,
-	test: impl Into<String>,
-	act: impl Fn() + Send + Sync + 'static,
-) -> Element {
-	Pressable(name.to_owned())
-		.role(Role::Radio)
-		.aria_checked(chosen)
-		.class("grow items-center justify-center min-h-[28px] rounded-lg")
-		.class(segment_fill(chosen))
-		.test_id(test.into())
-		.on_press(act)
-		.child(theme::icon(icon, "w-4 h-4").class(if chosen {
-			"text-white"
-		} else {
-			tint!("text-body")
-		}))
 }
 
 const fn segment_fill(chosen: bool) -> &'static str {

@@ -349,16 +349,12 @@ pub enum Icon {
 	Warn,
 	/// Three dots: more actions.
 	More,
-	/// A sun: the light appearance.
-	Sun,
-	/// A crescent: the dark appearance.
-	Moon,
-	/// A half-filled disc: the device's own appearance.
-	Auto,
+	/// A gear: settings.
+	Gear,
 }
 
 /// Number of [`Icon`] variants, used to size the path cache.
-const ICON_COUNT: usize = 38;
+const ICON_COUNT: usize = 36;
 
 /// Parsed icon paths, populated lazily on first draw of each variant.
 static ICON_PATHS: [OnceLock<VectorPath>; ICON_COUNT] = [const { OnceLock::new() }; ICON_COUNT];
@@ -449,14 +445,12 @@ impl Icon {
 				"M6 12a1 1 0 1 1-2 0a1 1 0 0 1 2 0zM13 12a1 1 0 1 1-2 0a1 1 0 0 1 2 0zM20 12a1 1 0 \
 				 1 1-2 0a1 1 0 0 1 2 0z"
 			}
-			Icon::Sun => {
-				"M12 16a4 4 0 1 0 0-8a4 4 0 0 0 0 8zM12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6L7 7M17 \
-				 17l1.4 1.4M5.6 18.4L7 17M17 7l1.4-1.4"
-			}
-			Icon::Moon => "M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z",
-			Icon::Auto => {
-				"M12 21a9 9 0 1 0 0-18a9 9 0 0 0 0 18zM12 3v18M12 7.5l6.5-1.5M12 12h9M12 16.5l6.5 \
-				 1.5"
+			Icon::Gear => {
+				"M10.3 5.5L10.5 3.1L13.5 3.1L13.7 5.5L15.4 6.2L17.2 4.7L19.3 6.8L17.8 8.6L18.5 \
+				 10.3L20.9 10.5L20.9 13.5L18.5 13.7L17.8 15.4L19.3 17.2L17.2 19.3L15.4 17.8L13.7 \
+				 18.5L13.5 20.9L10.5 20.9L10.3 18.5L8.6 17.8L6.8 19.3L4.7 17.2L6.2 15.4L5.5 \
+				 13.7L3.1 13.5L3.1 10.5L5.5 10.3L6.2 8.6L4.7 6.8L6.8 4.7L8.6 6.2zM12 15a3 3 0 1 0 \
+				 0-6a3 3 0 0 0 0 6z"
 			}
 			Icon::Note => {
 				"M6 3h9l4 4v13a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM8.5 12h7M8.5 \
@@ -469,7 +463,7 @@ impl Icon {
 	/// page, on the desktop and on the phone.
 	pub const fn hue(self) -> Hue {
 		match self {
-			Icon::Mic | Icon::Pulse | Icon::Sun => Hue::Coral,
+			Icon::Mic | Icon::Pulse => Hue::Coral,
 			Icon::Call | Icon::Shield | Icon::Check | Icon::Battery => Hue::Green,
 			Icon::Clip | Icon::Heart => Hue::Pink,
 			Icon::Clock | Icon::Screen | Icon::Search | Icon::Bluetooth => Hue::Blue,
@@ -488,8 +482,7 @@ impl Icon {
 			| Icon::Trash
 			| Icon::Pencil
 			| Icon::More
-			| Icon::Moon
-			| Icon::Auto => Hue::Violet,
+			| Icon::Gear => Hue::Violet,
 		}
 	}
 
@@ -587,9 +580,7 @@ mod tests {
 			Icon::Pencil,
 			Icon::Warn,
 			Icon::More,
-			Icon::Sun,
-			Icon::Moon,
-			Icon::Auto,
+			Icon::Gear,
 		];
 		assert_eq!(all.len(), ICON_COUNT);
 		for icon in all {
