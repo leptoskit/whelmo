@@ -13,6 +13,10 @@ default = ["desktop", "phone"]
 desktop = ["quant_model/desktop"]
 phone = ["quant_model/phone"]
 
+[[example]]
+name = "pictures"
+required-features = ["desktop", "phone"]
+
 [dependencies]
 leptoskit_plugin_home_widgets = { workspace = true }
 quant_model = { workspace = true, default-features = false }
