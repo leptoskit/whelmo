@@ -181,6 +181,8 @@ pub struct State {
 	dismissed: RwSignal<Option<Notice>>,
 	/// The grant or device whose "Remove access" is waiting to be confirmed.
 	pub confirming: RwSignal<Option<String>>,
+	/// The row whose menu is open.
+	pub menu: RwSignal<Option<String>>,
 	phone_generation: Arc<AtomicU64>,
 	send: Send,
 }
@@ -206,6 +208,7 @@ impl State {
 			unlocking: RwSignal::new(false),
 			dismissed: RwSignal::new(None),
 			confirming: RwSignal::new(None),
+			menu: RwSignal::new(None),
 			phone_generation: Arc::new(AtomicU64::new(0)),
 			send,
 		}
@@ -1347,7 +1350,6 @@ fn moment_row(state: &State, moment: &Moment, first: bool, open: bool, renaming:
 	let more = kit::icon_action(
 		Icon::Pencil,
 		format!("Rename {}", moment.title),
-		false,
 		format!("rename-{id}"),
 		move || {
 			rename.title.set(title.clone());
@@ -1701,8 +1703,10 @@ fn grant_row(state: &State, grant: &GrantRow, first: bool, asked: bool) -> Eleme
 		.map(|scope| scope_words(scope))
 		.collect::<Vec<_>>()
 		.join("; ");
+	// In a narrow window the button moves under the words rather than
+	// squeezing them into short lines.
 	let mut text = View()
-		.class("flex-1 gap-1")
+		.class("flex-1 gap-1 min-w-[200px]")
 		.child(Text(&grant.label).class(ROW_TITLE))
 		.child(Text(format!("Can read: {}", lower_first(&reads))).class(MUTED))
 		.child(Text(format!("History access · {}{expires}", grant.lookback)).class(META));
@@ -1717,11 +1721,13 @@ fn grant_row(state: &State, grant: &GrantRow, first: bool, asked: bool) -> Eleme
 	let ask = state.clone();
 	View()
 		.class(if first { LIST_FIRST } else { LIST_ROW })
+		.class("flex-wrap")
 		.child(theme::tile_ok(Icon::Key))
 		.child(text)
 		.children((!asked).then(|| {
 			Button("Remove access")
 				.class(QUIET_DANGER)
+				.class("ml-auto")
 				.accessibility_label(format!("Remove access for {}", grant.label))
 				.test_id(format!("revoke-{}", grant.label))
 				.on_press(move || ask.confirming.set(Some(id.clone())))
@@ -2587,15 +2593,10 @@ fn locked_box(state: &State) -> Element {
 	let snapshot = state.snapshot;
 	let unlocking = state.unlocking;
 	View()
-		.class(
-			"gap-2 p-3 rounded-xl border border-[#2A2560] bg-[#141134] max-md:items-center \
-			 max-md:p-1",
-		)
+		.class("gap-2 p-3 rounded-xl border border-[#2A2560] bg-[#141134] max-md:p-0")
 		.child(
 			Pressable("Unlock")
-				.class(
-					"md:hidden w-10 h-10 items-center justify-center rounded-lg hover:bg-[#221E4F]",
-				)
+				.class("md:hidden h-10 items-center justify-center rounded-lg hover:bg-[#221E4F]")
 				.test_id("unlock-open-compact")
 				.on_press(move || unlocking.set(true))
 				.child(theme::icon(Icon::Lock, "w-[18px] h-[18px] text-[#C9C3F0]")),
@@ -2647,15 +2648,10 @@ fn lock_box(state: &State) -> Element {
 	let state = state.clone();
 	let compact = state.clone();
 	View()
-		.class(
-			"gap-2 p-3 rounded-xl border border-[#2A2560] bg-[#141134] max-md:items-center \
-			 max-md:p-1",
-		)
+		.class("gap-2 p-3 rounded-xl border border-[#2A2560] bg-[#141134] max-md:p-0")
 		.child(
 			Pressable("Lock now")
-				.class(
-					"md:hidden w-10 h-10 items-center justify-center rounded-lg hover:bg-[#221E4F]",
-				)
+				.class("md:hidden h-10 items-center justify-center rounded-lg hover:bg-[#221E4F]")
 				.test_id("lock-compact")
 				.on_press(move || {
 					compact.unlocking.set(false);
@@ -3695,8 +3691,10 @@ mod tests {
 		tester.get_by_text("Safari · 2 screenshots").unwrap();
 
 		sent.lock().unwrap().clear();
-		tester.tap(&Finder::test_id("forget-rec-s1")).unwrap();
+		tester.tap(&Finder::test_id("more-rec-s1")).unwrap();
+		tester.tap(&Finder::label("Delete…")).unwrap();
 		assert!(sent.lock().unwrap().is_empty(), "the first tap only asks");
+		assert_eq!(state.menu.get_untracked(), None, "choosing closes the menu");
 		tester.get_by_text("Delete all 2 for good?").unwrap();
 		tester
 			.tap(&Finder::test_id("forget-confirm-rec-s1"))
@@ -3707,6 +3705,41 @@ mod tests {
 				ids: vec!["rec-s1".into(), "rec-s2".into()]
 			}]
 		);
+	}
+
+	#[test]
+	fn a_right_click_opens_the_same_menu_as_a_rows_three_dots() {
+		let (mut tester, state, sent) = harness(unlocked());
+		tester.tap(&Finder::test_id("tab-History")).unwrap();
+		answer(&state);
+		tester.pump();
+		assert!(
+			tester.get_by_label("Delete…").is_err(),
+			"the menu starts shut"
+		);
+
+		let mut pending = tester.surface().root().into_iter().collect::<Vec<_>>();
+		let row = loop {
+			let id = pending.pop().expect("the row");
+			if tester.surface().props(id).test_id() == Some("history-row-rec-s1") {
+				break id;
+			}
+			pending.extend(tester.surface().children(id).iter().copied());
+		};
+		assert_eq!(
+			tester
+				.surface()
+				.dispatch_event(row, &NativeEvent::ContextMenu { x: 40.0, y: 60.0 }),
+			EventOutcome::Handled,
+		);
+		tester.pump();
+		assert_eq!(state.menu.get_untracked().as_deref(), Some("rec-s1"));
+		tester.get_by_label("Delete…").unwrap();
+
+		sent.lock().unwrap().clear();
+		tester.tap(&Finder::test_id("more-rec-s1")).unwrap();
+		assert_eq!(state.menu.get_untracked(), None, "the dots shut it again");
+		assert!(sent.lock().unwrap().is_empty(), "looking changes nothing");
 	}
 
 	#[test]

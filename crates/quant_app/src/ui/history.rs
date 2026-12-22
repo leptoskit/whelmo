@@ -8,6 +8,7 @@
 //! Each part of the tab is its own region, keyed on what it shows, so a
 //! reply rebuilds the list without taking the search field's focus.
 
+use leptoskit::native::EventOutcome;
 use leptoskit::native::Role;
 use leptoskit::native::reactive::For;
 use leptoskit::prelude::Button;
@@ -44,6 +45,7 @@ use super::kit::MUTED;
 use super::kit::PROBLEM;
 use super::kit::QUIET_DANGER;
 use super::kit::ROW_TITLE;
+use super::kit::RowAction;
 use super::kit::SECONDARY;
 use super::kit::SEGMENTS_FULL;
 use super::locked;
@@ -443,7 +445,7 @@ fn bar_height(count: u32, busiest: u32) -> f32 {
 
 /// The selected hour's banner, or the day's quick deletes. A chosen hour
 /// replaces the recent-delete card; its banner still offers the way back to
-/// the whole day, and each row keeps its own delete button.
+/// the whole day, and each row keeps its own delete action.
 fn spans_view(state: &State, query: &HistoryQuery, confirm: Option<&Pending>) -> Element {
 	query.hour.map_or_else(
 		|| forget_recent(state, confirm),
@@ -474,7 +476,7 @@ fn forget_recent(state: &State, confirm: Option<&Pending>) -> Element {
 						.on_press(move || ask(&state, Pending::Span(Span::Recent { minutes })))
 				}),
 		)
-		.child(Text("You confirm before anything goes.").class(META))
+		.child(Text("You confirm first.").class(META))
 }
 
 /// The selected hour: show the day again, or delete the whole hour.
@@ -662,25 +664,32 @@ fn row_card(state: &State, row: &HistoryRow, asked: bool, first: bool) -> Elemen
 		meta.push_str(&badge_words(badge));
 	}
 	// The same anatomy as a clip: title and when beside the actions, then
-	// what was said across the whole row.
+	// what was said across the whole row. Where a call's three actions leave
+	// too little room for its title, they move under it.
 	let head = View()
-		.class("flex-1 gap-0.5 pt-1")
+		.class("flex-1 min-w-[150px] gap-0.5 pt-1")
 		.child(Text(&row.title).class(ROW_TITLE))
 		.child(Text(meta).class(META));
 	let actions = (!asked).then(|| {
-		let mut actions = View().class("flex-row flex-wrap items-center gap-2");
+		let mut actions = View().class("flex-row flex-wrap items-center gap-2 ml-auto");
+		let mut more = Vec::new();
 		if row.kind == HistoryKind::Call {
-			let state = state.clone();
-			let id = id_first.clone();
+			let notes = {
+				let (state, id) = (state.clone(), id_first.clone());
+				move || super::calls::open(&state, id.clone())
+			};
+			more.push(RowAction::new(Icon::Note, "Open notes", notes.clone()));
 			actions = actions.child(
 				Button("Notes")
 					.class(kit::ROW_ACTION)
-					.test_id(format!("history-notes-{id}"))
-					.on_press(move || super::calls::open(&state, id.clone())),
+					.test_id(format!("history-notes-{id_first}"))
+					.on_press(notes),
 			);
 		}
 		if let Some(clip) = row.play.clone() {
 			let state = state.clone();
+			let play = move || state.send(Command::Play { id: clip.clone() });
+			more.push(RowAction::new(Icon::Play, "Play", play.clone()));
 			actions = actions.child(
 				Pressable(format!("Play {}", row.title))
 					.class(
@@ -688,26 +697,22 @@ fn row_card(state: &State, row: &HistoryRow, asked: bool, first: bool) -> Elemen
 						 border-[#756BC2] bg-[#1E1A4A] hover:bg-[#2A2466] active:bg-[#2A2466]",
 					)
 					.test_id(format!("history-play-{id_first}"))
-					.on_press(move || state.send(Command::Play { id: clip.clone() }))
+					.on_press(play)
 					.child(theme::icon(Icon::Play, "w-3.5 h-3.5 text-[#F4F1FF]"))
 					.child(Text("Play").class("text-[13px] font-medium text-[#F4F1FF]")),
 			);
 		}
-		let state = state.clone();
-		let id = id_first.clone();
-		actions.child(kit::icon_action(
-			Icon::Trash,
-			format!("Delete {}", row.title),
-			true,
-			format!("forget-{id_first}"),
-			move || ask(&state, Pending::Row(id.clone())),
-		))
+		let (delete, id) = (state.clone(), id_first.clone());
+		more.push(RowAction::danger(Icon::Trash, "Delete…", move || {
+			ask(&delete, Pending::Row(id.clone()));
+		}));
+		actions.child(kit::row_menu(state.menu, &id_first, &row.title, more))
 	});
 	let mut body = View()
 		.class("flex-1 gap-1")
 		.child(
 			View()
-				.class("flex-row items-start gap-3")
+				.class("flex-row flex-wrap items-start gap-3")
 				.child(head)
 				.children(actions),
 		)
@@ -760,11 +765,19 @@ fn row_card(state: &State, row: &HistoryRow, asked: bool, first: bool) -> Elemen
 		(false, true) => LIST_FIRST,
 		(false, false) => LIST_ROW,
 	};
-	View()
+	let row = View()
 		.class(frame)
 		.test_id(format!("history-row-{id_first}"))
 		.child(mark(row.kind))
-		.child(body)
+		.child(body);
+	if asked {
+		return row;
+	}
+	let menu = state.menu;
+	row.on_context_menu(move |_, _| {
+		menu.set(Some(id_first.clone()));
+		EventOutcome::Handled
+	})
 }
 
 /// What a row's note means, as a few words after its time: a recorded call

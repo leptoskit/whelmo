@@ -297,10 +297,12 @@ pub enum Icon {
 	Pencil,
 	/// A triangle with a mark: take care.
 	Warn,
+	/// Three dots: more actions.
+	More,
 }
 
 /// Number of [`Icon`] variants, used to size the path cache.
-const ICON_COUNT: usize = 32;
+const ICON_COUNT: usize = 33;
 
 /// Parsed icon paths, populated lazily on first draw of each variant.
 static ICON_PATHS: [OnceLock<VectorPath>; ICON_COUNT] = [const { OnceLock::new() }; ICON_COUNT];
@@ -382,6 +384,10 @@ impl Icon {
 			}
 			Icon::Pencil => "M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4",
 			Icon::Warn => "M12 3l9.5 17h-19L12 3zM12 10v4.5M12 17.5v.5",
+			Icon::More => {
+				"M6 12a1 1 0 1 1-2 0a1 1 0 0 1 2 0zM13 12a1 1 0 1 1-2 0a1 1 0 0 1 2 0zM20 12a1 1 0 \
+				 1 1-2 0a1 1 0 0 1 2 0z"
+			}
 			Icon::Note => {
 				"M6 3h9l4 4v13a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM8.5 12h7M8.5 \
 				 16h7M8.5 8h3"
@@ -472,6 +478,7 @@ mod tests {
 			Icon::Trash,
 			Icon::Pencil,
 			Icon::Warn,
+			Icon::More,
 		];
 		assert_eq!(all.len(), ICON_COUNT);
 		for icon in all {
