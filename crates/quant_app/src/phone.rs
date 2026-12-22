@@ -2664,6 +2664,7 @@ fn forget_button(state: &State, label: &'static str, class: &'static str) -> Ele
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 struct CollectingPart {
 	sources: Vec<SourceRow>,
+	health_history: Option<String>,
 	collector: Option<String>,
 }
 
@@ -2677,6 +2678,7 @@ fn collecting_card(state: &State) -> Element {
 			vec![snapshot.with(|s| {
 				CollectingPart {
 					sources: s.sources.clone(),
+					health_history: s.health_history.clone(),
 					collector: err,
 				}
 			})]
@@ -2700,14 +2702,20 @@ fn collecting_card(state: &State) -> Element {
 								|| row.readings > 0
 								|| row.problem.is_some()
 						})
-						.map(source_row),
+						.map(|row| {
+							let note = part
+								.health_history
+								.as_deref()
+								.filter(|_| row.source == Source::Health);
+							source_row(row, note)
+						}),
 				)
 		},
 	)
 }
 
 #[cfg(companion_ui)]
-fn source_row(row: &SourceRow) -> Element {
+fn source_row(row: &SourceRow, note: Option<&str>) -> Element {
 	let count = match (row.readings, &row.last) {
 		(0, _) => "Nothing yet".to_owned(),
 		(1, Some(last)) => format!("1 reading · last {last}"),
@@ -2724,7 +2732,12 @@ fn source_row(row: &SourceRow) -> Element {
 					View()
 						.class("flex-1 gap-0.5")
 						.child(Text(row.source.label()).class(theme::LABEL))
-						.child(Text(count).class(theme::CAPTION)),
+						.child(Text(count).class(theme::CAPTION))
+						.children(note.map(|note| {
+							Text(note.to_owned())
+								.class(theme::CAPTION)
+								.test_id("health-history")
+						})),
 				),
 		)
 		.children(
@@ -3026,7 +3039,7 @@ mod tests {
 		let view = state.clone();
 		// Taller than a phone, so a test can reach every card without
 		// scrolling.
-		let tester = WidgetTester::new(move || Screen(view.clone()), 390.0, 3200.0).unwrap();
+		let tester = WidgetTester::new(move || Screen(view.clone()), 390.0, 3600.0).unwrap();
 		(tester, state, done)
 	}
 
@@ -3180,6 +3193,21 @@ mod tests {
 				Action::Command(Command::Collect { enabled: false })
 			]
 		);
+
+		// How far back older health data has been read shows on its source.
+		assert!(
+			tester
+				.query_by_text("All older data read")
+				.unwrap()
+				.is_none()
+		);
+		state.snapshot.set(Snapshot {
+			version: 4,
+			health_history: Some("All older data read".into()),
+			..ready()
+		});
+		tester.pump();
+		tester.get_by_text("All older data read").unwrap();
 
 		// A new snapshot rebuilds the cards it changes.
 		state.snapshot.set(Snapshot {
