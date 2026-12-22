@@ -228,8 +228,10 @@ controls. A warm and a cold `quant://link` must each show a review card and
 connect nothing. Accepting a synthetic link to an address that refuses
 connections reaches the out-of-reach screen, where Collect stays available, Vault
 and Ask show their opt-in requests rather than data, and returning to Collect
-keeps its recording controls. The test needs no vault, no owner data, and no
-manual device control.
+keeps its recording controls. The last test picks Dark and then Light on the
+Appearance card, checks that each changes the screen and is kept when whelmo
+opens again, and saves a picture of every page in the result bundle. The tests
+need no vault, no owner data, and no manual device control.
 
 Use a dedicated empty iPhone simulator. The generated project's test identity
 keeps its container separate from the normal app; do not remove the normal app
@@ -538,10 +540,10 @@ quant series device.battery --from -6h
   app.
 - **Simulator coverage is limited.** CI builds the app for a device,
   unsigned, and is configured to run `platforms/ios/AppUITests.swift`: fresh
-  unpaired, warm and cold link review, and the Collect, Vault, and Ask opt-in
-  screens through a synthetic unreachable link. No physical iPhone, system
-  permission prompt, background or locked run, or Swift path outside that test
-  has been exercised.
+  unpaired, warm and cold link review, the Collect, Vault, and Ask opt-in
+  screens through a synthetic unreachable link, and light and dark. No
+  physical iPhone, system permission prompt, background or locked run, or
+  Swift path outside those tests has been exercised.
 - **Distribution is not set up.** A TestFlight or App Store build needs the
   signing described in the Leptoskit
   [iOS guide](https://leptoskit.dev/docs/platforms/ios.html), privacy

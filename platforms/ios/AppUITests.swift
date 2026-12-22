@@ -267,6 +267,113 @@ final class AppUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["YOUR PRIVATE MEMORY"].exists)
     }
 
+    /// Auto follows the phone, and Light or Dark stays as chosen when whelmo
+    /// is opened again, whichever of the two the phone itself uses. Each page is
+    /// kept as a picture in the result bundle.
+    ///
+    /// Runs last: a failure here can leave the phone connected.
+    func testZAppearanceIsKept() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launch()
+        XCTAssertTrue(
+            app.staticTexts["YOUR PRIVATE MEMORY"].waitForExistence(timeout: Self.launchTimeout),
+            "An unpaired phone did not open on the welcome screen"
+        )
+        waitForLaunchAnimation(app)
+        app.open(Self.syntheticLink)
+        XCTAssertTrue(
+            app.staticTexts["Connect to this vault?"].waitForExistence(timeout: Self.stepTimeout)
+        )
+        waitForLaunchAnimation(app)
+        app.buttons["Connect to the vault in the link"].tap()
+        XCTAssertTrue(app.buttons["Phone tab"].waitForExistence(timeout: 60))
+
+        let phoneIsLight = screenIsLight()
+        for choice in ["Dark", "Light"] {
+            choose(choice, in: app)
+            waitForScreen(light: choice == "Light", "\(choice) did not change the screen")
+            for tab in ["Vault", "Ask", "Phone"] {
+                app.buttons["\(tab) tab"].tap()
+                XCTAssertEqual(screenIsLight(), choice == "Light", "\(tab) was not \(choice)")
+                keepPicture("\(tab), \(choice)")
+            }
+
+            app.terminate()
+            app.launch()
+            XCTAssertTrue(
+                app.buttons["Phone tab"].waitForExistence(timeout: Self.launchTimeout),
+                "The phone did not open on its own screen"
+            )
+            waitForLaunchAnimation(app)
+            waitForScreen(light: choice == "Light", "\(choice) was not kept")
+        }
+
+        choose("Auto", in: app)
+        waitForScreen(light: phoneIsLight, "Auto did not follow the phone")
+
+        let another = app.buttons["Use another link"]
+        scroll(to: another, in: app) { app.swipeDown() }
+        another.tap()
+        XCTAssertTrue(app.staticTexts["YOUR PRIVATE MEMORY"]
+            .waitForExistence(timeout: Self.stepTimeout))
+    }
+
+    /// Picks a choice on the Appearance card, the last one on the Phone page.
+    private func choose(_ choice: String, in app: XCUIApplication) {
+        let button = app.buttons[choice]
+        scroll(to: button, in: app) { app.swipeUp() }
+        button.tap()
+        let chosen = expectation(
+            for: NSPredicate(format: "isSelected == true"), evaluatedWith: app.buttons[choice]
+        )
+        wait(for: [chosen], timeout: Self.stepTimeout)
+    }
+
+    private func scroll(to element: XCUIElement, in app: XCUIApplication, by swipe: () -> Void) {
+        XCTAssertTrue(element.waitForExistence(timeout: Self.stepTimeout))
+        for _ in 0..<12 where !element.isHittable { swipe() }
+        XCTAssertTrue(element.isHittable, "\(element) could not be scrolled into view")
+    }
+
+    private func waitForScreen(light: Bool, _ message: String) {
+        let end = Date().addingTimeInterval(Self.stepTimeout)
+        while screenIsLight() != light, Date() < end {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.25))
+        }
+        XCTAssertEqual(screenIsLight(), light, message)
+    }
+
+    /// Whether the background is light, from a strip down the left edge, which
+    /// no card reaches.
+    private func screenIsLight() -> Bool {
+        guard let screen = XCUIScreen.main.screenshot().image.cgImage,
+              let strip = screen.cropping(to: CGRect(
+                  x: 0, y: screen.height / 4, width: 6, height: screen.height / 2
+              ))
+        else {
+            XCTFail("The screen could not be read")
+            return false
+        }
+        var pixel = [UInt8](repeating: 0, count: 4)
+        pixel.withUnsafeMutableBytes { bytes in
+            let context = CGContext(
+                data: bytes.baseAddress, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            )
+            context?.draw(strip, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        }
+        return pixel[0...2].reduce(0) { $0 + Int($1) } > 3 * 128
+    }
+
+    private func keepPicture(_ name: String) {
+        let picture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        picture.name = name
+        picture.lifetime = .keepAlways
+        add(picture)
+    }
+
     /// The launch animation covers the screen for a moment. Its wordmark is
     /// reachable before the screen beneath it, so wait until it has cleared
     /// before tapping a control it would otherwise receive.
