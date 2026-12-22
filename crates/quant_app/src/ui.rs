@@ -224,6 +224,8 @@ pub struct State {
 	pub capture: RwSignal<CapturePanel>,
 	/// Whether the owner asked to unlock from the sidebar.
 	pub unlocking: RwSignal<bool>,
+	/// Whether a passphrase is being checked, until the service answers.
+	pub checking: RwSignal<bool>,
 	/// How often the owner pressed an Unlock that only leads to the way in,
 	/// and how many of those have moved the keyboard there.
 	unlock_asks: RwSignal<u32>,
@@ -260,6 +262,7 @@ impl State {
 			date: RwSignal::new(String::new()),
 			capture: RwSignal::new(CapturePanel::default()),
 			unlocking: RwSignal::new(false),
+			checking: RwSignal::new(false),
 			unlock_asks: RwSignal::new(0),
 			unlock_answered: RwSignal::new(0),
 			dismissed: RwSignal::new(None),
@@ -2970,6 +2973,7 @@ fn submit_passphrase(state: &State, passphrase: String) {
 		return;
 	}
 	state.passphrase.set(String::new());
+	state.checking.set(true);
 	state.send(Command::Unlock { passphrase });
 }
 
@@ -2977,6 +2981,7 @@ fn submit_passphrase(state: &State, passphrase: String) {
 fn unlock_form(state: &State) -> Element {
 	let snapshot = state.snapshot;
 	let passphrase = state.passphrase;
+	let checking = state.checking;
 	let (submit, enter) = (state.clone(), state.clone());
 	let asks = state.unlock_asks;
 	let touch = state.clone();
@@ -3035,6 +3040,9 @@ fn unlock_form(state: &State) -> Element {
 		))
 		.child(
 			Text(move || {
+				if checking.get() {
+					return "Unlocking…".to_owned();
+				}
 				snapshot.with(|s| {
 					s.unlock_reason.clone().unwrap_or_else(|| {
 						"Your passphrase is kept for this session only, never stored.".to_owned()
@@ -3424,6 +3432,10 @@ mod tests {
 		assert_eq!(shown(&tester, "passphrase"), "correct horse");
 		tester.tap(&Finder::test_id("unlock")).unwrap();
 		assert_eq!(shown(&tester, "passphrase"), "", "the button clears it too");
+		tester.get_by_text("Unlocking…").unwrap();
+		state.checking.set(false);
+		tester.pump();
+		assert!(tester.query_by_text("Unlocking…").unwrap().is_none());
 		// A refusal leaves the page up with an empty field, so pressing the
 		// button again cannot send the old passphrase or an empty one.
 		state.problem.set(Some("Wrong passphrase.".into()));

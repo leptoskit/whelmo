@@ -146,6 +146,7 @@ mod entry {
 
 		let problem: RwSignal<Option<String>> = RwSignal::new(None);
 		let quick = ui::Quick::new();
+		let checking: RwSignal<bool> = RwSignal::new(false);
 		let phone: RwSignal<ui::PhonePanel> = RwSignal::new(ui::PhonePanel::Closed);
 		let phone_generation = Arc::new(AtomicU64::new(0));
 		let phone_gen = Arc::clone(&phone_generation);
@@ -205,8 +206,12 @@ mod entry {
 				if !reply.ok {
 					problem.set(reply.error);
 				}
-				if let Command::Save { minutes } = command {
-					ui::finish_save(quick, minutes);
+				match command {
+					Command::Save { minutes } => ui::finish_save(quick, minutes),
+					Command::Unlock { .. } => {
+						leptoskit::prelude::Set::set(&checking, false);
+					}
+					_ => {}
 				}
 			});
 		});
@@ -217,6 +222,7 @@ mod entry {
 		state.history = history;
 		state.capture = capture;
 		state.quick = quick;
+		state.checking = checking;
 		state.set_phone_generation(phone_generation);
 		leptoskit::guest::spawn(follow(state.clone()));
 		#[cfg(feature = "macos")]
