@@ -193,7 +193,7 @@ fn top(state: &State, paused: bool, busy: bool, problem: Option<&str>) -> Elemen
 		.child(kit::page(
 			Tab::Capture,
 			"Capture",
-			"What whelmo records on this computer. whelmo encrypts your local vault.",
+			"What whelmo records on this computer. Your vault here is encrypted.",
 			busy.then(|| kit::badge(Tone::Plain, "Saving…")),
 		))
 		.children(paused.then(|| View().class(CARD).child(pause_row(state, true, "capture-"))))
@@ -203,10 +203,10 @@ fn top(state: &State, paused: bool, busy: bool, problem: Option<&str>) -> Elemen
 fn sections(state: &State, settings: &CaptureSettings) -> Element {
 	View()
 		.class("gap-5")
-		.child(group("LISTENING", listening(state, settings)))
-		.child(group("CALLS", calls(state, settings)))
-		.child(group("SCREENSHOTS", screenshots(state, settings)))
-		.child(group("NEVER CAPTURED", never(state, settings)))
+		.child(group("Listening", listening(state, settings)))
+		.child(group("Calls", calls(state, settings)))
+		.child(group("Screenshots", screenshots(state, settings)))
+		.child(group("Never captured", never(state, settings)))
 }
 
 /// A setting with a switch that sends one change.
@@ -249,8 +249,8 @@ fn listening(state: &State, settings: &CaptureSettings) -> Element {
 		state,
 		"Rewind",
 		&format!(
-			"Buffers selected audio for {} hours. Saved clips and call recordings stay until you \
-			 delete them.",
+			"Keeps the last {} hours of audio, so you can save what just happened. Saved clips \
+			 and call recordings stay until you delete them.",
 			settings.rewind_hours
 		),
 		settings.rewind,
@@ -260,8 +260,8 @@ fn listening(state: &State, settings: &CaptureSettings) -> Element {
 	card = card.child(setting(
 		state,
 		"Rewind only during calls",
-		"Start buffering when a calling app uses the microphone. Requires Notice calls and Keep \
-		 call audio. Turning this off allows continuous buffering.",
+		"Rewind records when a calling app uses the microphone. It needs Notice calls and Keep \
+		 call audio. Turn this off and Rewind records all the time, not just in calls.",
 		settings.calls_only,
 		"capture-calls-only",
 		|on| CaptureChange::CallsOnly { on },
@@ -351,7 +351,7 @@ fn calls(state: &State, settings: &CaptureSettings) -> Element {
 		"Before you record a call",
 		"Recording laws differ from place to place. In many, such as California, Illinois and \
 		 Germany, everyone on the call must agree first. Say you're recording at the start of \
-		 each call. whelmo keeps call audio only on this computer.",
+		 each call. Call audio stays on this computer unless you back up a clip.",
 	))
 }
 

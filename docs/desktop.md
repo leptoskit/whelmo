@@ -80,7 +80,7 @@ History shows what whelmo captured on every device, newest first: speech and its
 
 - **Find.** Step through the days with the arrows (up to 60 days back), tap an hour in the strip to narrow to it, filter by kind, or search what was said, typed or on screen.
 - **Delete one item.** Each row's three dots open a menu with **Delete**, and so does a right-click where the platform reports one; the first tap asks, the second deletes. Deleting speech, a call, or a moment also deletes the Rewind audio under it, and any summary that quoted it. Deleting a call deletes the audio and transcript kept from it.
-- **Delete a span.** **Forget the last 15 minutes**, **hour**, or **24 hours**, or select an hour and **Delete this hour**. A span delete takes everything that overlaps it on every device, including the Rewind buffer, input counts, and series readings, so nothing captured then survives at its edges.
+- **Delete a span.** **Delete recent**, at the top of the page, offers the last 15 minutes, the last hour or the last 24 hours. You can also select an hour in the strip and press **Delete this hour**. Each asks first, and leaving the page counts as a no. A span delete takes everything that overlaps it on every device, including the Rewind buffer, input counts, and series readings, so nothing captured then survives at its edges.
 
 The same is available from a terminal: `quant history --from -2h` lists items with their ids, `quant forget <id>…` deletes them, and `quant purge --stream '*' --from <start> --to <end> --overlapping` deletes a span. Deletes are audited (`forget` and `purge`), and SQLite's `secure_delete` overwrites the deleted rows.
 

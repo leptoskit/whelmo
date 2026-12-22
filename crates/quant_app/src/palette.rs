@@ -12,7 +12,7 @@
 //! [`crate::ui`] checks what the window draws.
 
 /// `(name, light, dark)`.
-pub const COLOURS: [(&str, &str, &str); 78] = [
+pub const COLOURS: [(&str, &str, &str); 85] = [
 	// The window and the phone screen, behind everything.
 	("window", "#F7F4FF", "#120B33"),
 	// The desktop sidebar.
@@ -20,7 +20,7 @@ pub const COLOURS: [(&str, &str, &str); 78] = [
 	// A card.
 	("card", "#FFFFFF", "#1D1452"),
 	// The one raised card on a page, and menus.
-	("raised", "#F3EEFF", "#291C70"),
+	("raised", "#EDE6FF", "#291C70"),
 	// What a segmented choice or a code block is cut into.
 	("well", "#F7F4FF", "#0C0726"),
 	// What you type into.
@@ -58,6 +58,8 @@ pub const COLOURS: [(&str, &str, &str); 78] = [
 	("accent", "#5F45E0", "#6D50F5"),
 	("accent-hover", "#5239CC", "#7558F0"),
 	("accent-press", "#452DB5", "#573DD1"),
+	// The edge of that button: the fill itself in light, at least 3:1 in dark.
+	("accent-edge", "#5F45E0", "#9D8CFF"),
 	// Done, allowed, verified.
 	("good", "#0B6E4D", "#5BE8B6"),
 	("good-soft", "#D3F5E6", "#0F4437"),
@@ -76,6 +78,8 @@ pub const COLOURS: [(&str, &str, &str); 78] = [
 	("danger", "#C42F52", "#C42F52"),
 	("danger-hover", "#AD2446", "#D2385C"),
 	("danger-press", "#941A38", "#A82545"),
+	// Its edge: the fill itself in light, at least 3:1 in dark.
+	("danger-edge", "#C42F52", "#F2718F"),
 	// The recording dot, and the sun in the mark.
 	("live", "#E04A20", "#FF7A59"),
 	// The wave in the mark.
@@ -91,7 +95,7 @@ pub const COLOURS: [(&str, &str, &str); 78] = [
 	("green", "#0B6E4D", "#5BE8B6"),
 	("green-soft", "#D0F5E5", "#0D4F4C"),
 	("green-edge", "#8AD9BC", "#1D7F70"),
-	("green-wash", "#EFFCF6", "#12264F"),
+	("green-wash", "#EFFCF6", "#0C3440"),
 	("pink", "#AB1F83", "#FF9BDB"),
 	("pink-soft", "#FCDDF1", "#5E1F62"),
 	("pink-edge", "#EDA3D6", "#9A3D93"),
@@ -107,20 +111,26 @@ pub const COLOURS: [(&str, &str, &str); 78] = [
 	("cyan", "#0A6480", "#6FDDF7"),
 	("cyan-soft", "#CFF2FB", "#0F4A6E"),
 	("cyan-edge", "#8BD3E8", "#1F7AA3"),
-	("cyan-wash", "#EDFAFE", "#0F2459"),
+	("cyan-wash", "#EDFAFE", "#0B3155"),
 	("violet", "#5B38D1", "#BEAEFF"),
-	("violet-soft", "#E7DEFF", "#402C96"),
+	("violet-soft", "#DACEFF", "#402C96"),
 	("violet-edge", "#C3B1FA", "#6650CC"),
-	("violet-wash", "#F6F2FF", "#24175F"),
+	("violet-wash", "#F0E9FF", "#24175F"),
+	("slate", "#46557F", "#BCC8EA"),
+	("slate-soft", "#DCE3F4", "#34406F"),
+	("slate-edge", "#B1BEDD", "#5567A3"),
+	("slate-wash", "#F4F6FC", "#1B2255"),
 	("lime", "#4C6600", "#C4EC74"),
 	("lime-soft", "#E8F6C2", "#34501F"),
 	("lime-edge", "#BDD977", "#648735"),
 	("lime-wash", "#F8FDEB", "#1B2546"),
-	// The bars of the day chart, by time of day: at least 3:1.
-	("violet-fill", "#7C5CF0", "#BEAEFF"),
-	("amber-fill", "#C97A00", "#FFCB70"),
-	("coral-fill", "#EE5A32", "#FFA184"),
+	// The bars of the day chart: at least 3:1.
 	("blue-fill", "#3D7DE8", "#8DC2FF"),
+	// The edges of the coloured clip buttons: at least 3:1.
+	("coral-line", "#D65A38", "#D5705F"),
+	("amber-line", "#B07A12", "#A8803A"),
+	("pink-line", "#C84FA5", "#BE5CB4"),
+	("violet-line", "#8572D6", "#8A7AE6"),
 ];
 
 /// Room for the longest class string once its colours are written out.
@@ -266,7 +276,7 @@ pub(crate) use tint;
 pub enum Hue {
 	/// Now, and speech from Rewind.
 	Coral,
-	/// Calls, and Audit's verified log.
+	/// Calls.
 	Green,
 	/// Clips.
 	Pink,
@@ -278,6 +288,8 @@ pub enum Hue {
 	Cyan,
 	/// Agents and apps.
 	Violet,
+	/// Audit.
+	Slate,
 	/// Questions and notes.
 	Lime,
 }
@@ -294,7 +306,24 @@ impl Hue {
 			Hue::Amber => tint!("text-amber"),
 			Hue::Cyan => tint!("text-cyan"),
 			Hue::Violet => tint!("text-violet"),
+			Hue::Slate => tint!("text-slate"),
 			Hue::Lime => tint!("text-lime"),
+		}
+	}
+
+	/// A bar beside the page being shown.
+	#[must_use]
+	pub const fn bar(self) -> &'static str {
+		match self {
+			Hue::Coral => tint!("bg-coral"),
+			Hue::Green => tint!("bg-green"),
+			Hue::Pink => tint!("bg-pink"),
+			Hue::Blue => tint!("bg-blue"),
+			Hue::Amber => tint!("bg-amber"),
+			Hue::Cyan => tint!("bg-cyan"),
+			Hue::Violet => tint!("bg-violet"),
+			Hue::Slate => tint!("bg-slate"),
+			Hue::Lime => tint!("bg-lime"),
 		}
 	}
 
@@ -309,6 +338,7 @@ impl Hue {
 			Hue::Amber => tint!("bg-amber-soft"),
 			Hue::Cyan => tint!("bg-cyan-soft"),
 			Hue::Violet => tint!("bg-violet-soft"),
+			Hue::Slate => tint!("bg-slate-soft"),
 			Hue::Lime => tint!("bg-lime-soft"),
 		}
 	}
@@ -324,6 +354,7 @@ impl Hue {
 			Hue::Amber => tint!("border-amber-edge"),
 			Hue::Cyan => tint!("border-cyan-edge"),
 			Hue::Violet => tint!("border-violet-edge"),
+			Hue::Slate => tint!("border-slate-edge"),
 			Hue::Lime => tint!("border-lime-edge"),
 		}
 	}
@@ -339,6 +370,7 @@ impl Hue {
 			Hue::Amber => tint!("bg-amber-wash"),
 			Hue::Cyan => tint!("bg-cyan-wash"),
 			Hue::Violet => tint!("bg-violet-wash"),
+			Hue::Slate => tint!("bg-slate-wash"),
 			Hue::Lime => tint!("bg-lime-wash"),
 		}
 	}
@@ -418,8 +450,8 @@ pub(crate) fn faint_words(tester: &leptoskit_testing::WidgetTester) -> Vec<Strin
 mod tests {
 	use super::*;
 
-	const HUES: [&str; 8] = [
-		"coral", "green", "pink", "blue", "amber", "cyan", "violet", "lime",
+	const HUES: [&str; 9] = [
+		"coral", "green", "pink", "blue", "amber", "cyan", "violet", "slate", "lime",
 	];
 
 	fn colour(name: &str, dark: bool) -> u32 {
@@ -491,8 +523,17 @@ mod tests {
 		for ink in ["ink", "muted"] {
 			check(ink, "field", 4.5);
 		}
-		for bar in ["violet-fill", "amber-fill", "coral-fill", "blue-fill"] {
-			check(bar, "blue-wash", 3.0);
+		check("blue-fill", "blue-wash", 3.0);
+		check("ink", "blue-wash", 3.0);
+		for surface in ["card", "raised", "window", "violet-wash", "cyan-wash"] {
+			check("accent-edge", surface, 3.0);
+		}
+		for surface in ["card", "raised", "bad-soft"] {
+			check("danger-edge", surface, 3.0);
+		}
+		for line in ["coral-line", "amber-line", "pink-line", "violet-line"] {
+			check(line, "pink-wash", 3.0);
+			check(line, "violet-wash", 3.0);
 		}
 		for tone in ["good", "warn", "bad"] {
 			check(tone, &format!("{tone}-soft"), 4.5);

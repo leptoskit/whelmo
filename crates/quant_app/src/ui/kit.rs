@@ -38,10 +38,11 @@ pub(super) const BODY: &str = tint!("text-sm leading-[22px] text-body");
 pub(super) const MUTED: &str = tint!("text-[13px] leading-5 text-muted");
 /// A time, a count, an id: the smallest text, still 6:1 on a card.
 pub(super) const META: &str = tint!("text-xs leading-4 text-meta");
-/// The small heading over a group of settings or rows.
-pub(super) const EYEBROW: &str = tint!("text-xs leading-4 font-semibold tracking-wider text-link");
+/// The small heading over a group of settings or rows. It keeps out of the
+/// link colour, so it never looks pressable.
+pub(super) const EYEBROW: &str = tint!("text-[13px] leading-5 font-semibold text-muted");
 /// A label inside a card, over a group of controls.
-pub(super) const LABEL: &str = tint!("text-[13px] leading-5 font-semibold text-body");
+pub(super) const LABEL: &str = tint!("text-sm leading-5 font-semibold text-ink");
 /// Why something failed.
 pub(super) const PROBLEM: &str = tint!("text-sm leading-[22px] text-bad");
 
@@ -90,8 +91,8 @@ pub(super) const SEGMENTS: &str = tint!(
 
 /// The one main action in a card.
 pub(super) const PRIMARY: &str = tint!(
-	"min-h-[36px] px-4 py-1.5 rounded-lg bg-accent text-white text-[13px] font-semibold \
-	 hover:bg-accent-hover active:bg-accent-press"
+	"min-h-[36px] px-4 py-1.5 rounded-lg border border-accent-edge bg-accent text-white \
+	 text-[13px] font-semibold hover:bg-accent-hover active:bg-accent-press"
 );
 /// An ordinary action, with a calm edge that stays above 3:1.
 pub(super) const SECONDARY: &str = tint!(
@@ -99,15 +100,11 @@ pub(super) const SECONDARY: &str = tint!(
 	 font-medium hover:bg-control-hover hover:border-outline-hover active:bg-control-press \
 	 active:border-outline-hover"
 );
-/// The main action while it can't be taken yet: the same button, faded.
-pub(super) const PRIMARY_OFF: &str = tint!(
-	"min-h-[36px] px-4 py-1.5 rounded-lg bg-accent text-white text-[13px] font-semibold opacity-40"
-);
-/// A link-weight action at the end of a heading, flush with the card edge.
-pub(super) const LINK: &str = tint!(
-	"min-h-[32px] px-0 py-1.5 bg-transparent text-link text-[13px] font-medium hover:text-ink \
-	 active:text-body"
-);
+/// The main action while it can't be taken yet: the same button with no
+/// accent, still readable.
+pub(super) const PRIMARY_OFF: &str =
+	tint!("min-h-[36px] px-4 py-1.5 rounded-lg bg-quiet text-muted text-[13px] font-semibold");
+
 /// A text-weight action that stays out of the way.
 pub(super) const QUIET: &str = tint!(
 	"min-h-[36px] px-3 py-1.5 rounded-lg bg-transparent text-link text-[13px] font-medium \
@@ -130,8 +127,8 @@ pub(super) const QUIET_DANGER: &str = tint!(
 );
 /// The action that deletes or stops something for good. White is 5.4:1.
 pub(super) const DANGER: &str = tint!(
-	"min-h-[36px] px-4 py-1.5 rounded-lg bg-danger text-white text-[13px] font-semibold \
-	 hover:bg-danger-hover active:bg-danger-press"
+	"min-h-[36px] px-4 py-1.5 rounded-lg border border-danger-edge bg-danger text-white \
+	 text-[13px] font-semibold hover:bg-danger-hover active:bg-danger-press"
 );
 
 /// How a [`badge`] reads.
@@ -157,7 +154,8 @@ pub(super) fn badge(tone: Tone, text: impl Into<String>) -> Element {
 		Tone::Good => (tint!("bg-good-soft border-good-edge"), tint!("text-good")),
 		Tone::Warn => (tint!("bg-warn-soft border-warn-edge"), tint!("text-warn")),
 		Tone::Bad => (tint!("bg-bad-soft border-bad-edge"), tint!("text-bad")),
-		Tone::Plain => (tint!("bg-quiet border-edge-strong"), tint!("text-body")),
+		// No edge, so it never looks like a button.
+		Tone::Plain => (tint!("bg-quiet border-quiet"), tint!("text-body")),
 	};
 	View()
 		.class(format!(
@@ -176,7 +174,7 @@ pub(super) fn page(
 ) -> Element {
 	let hue = tab.hue();
 	View()
-		.class("flex-row items-center gap-3.5 pb-1")
+		.class("flex-row items-start gap-3.5 pb-1")
 		.child(
 			View()
 				.class("w-12 h-12 shrink-0 items-center justify-center rounded-2xl border")
@@ -428,19 +426,33 @@ pub(super) fn row_menu(
 	about: &str,
 	actions: impl IntoIterator<Item = RowAction>,
 ) -> Element {
-	let own = id.to_owned();
-	let menu = Menu::new(
-		format!("more-{id}"),
-		open.with(|open| open.as_deref() == Some(id)),
-	)
-	.placement(Placement::BelowEnd)
-	.button(icon_action(
+	let button = icon_action(
 		Icon::More,
 		format!("More for {about}"),
 		format!("more-{id}"),
 		|| {},
-	))
-	.on_toggle(move |show| open.set(show.then(|| own.clone())));
+	);
+	menu(open, id, button, actions)
+}
+
+/// A menu that hangs from `button`, which must not act on its own press.
+pub(super) fn menu(
+	open: RwSignal<Option<String>>,
+	id: &str,
+	button: Element,
+	actions: impl IntoIterator<Item = RowAction>,
+) -> Element {
+	let own = id.to_owned();
+	let shown = open.with(|open| open.as_deref() == Some(id));
+	let button = if shown {
+		button.class(tint!("bg-control-press border-outline-hover"))
+	} else {
+		button
+	};
+	let menu = Menu::new(format!("menu-{id}"), shown)
+		.placement(Placement::BelowEnd)
+		.button(button)
+		.on_toggle(move |show| open.set(show.then(|| own.clone())));
 	let mut menu = Element::from(actions.into_iter().fold(menu, |menu, action| {
 		let (icon, text) = if action.danger {
 			(tint!("w-4 h-4 text-bad"), tint!("text-bad"))
@@ -508,7 +520,7 @@ pub(super) fn group(title: &str, action: Option<Element>) -> Element {
 pub(super) fn excerpt(text: &str) -> Element {
 	View()
 		.class(tint!("pl-3 border-l-2 border-edge-strong"))
-		.child(Text(text.to_owned()).class(MUTED))
+		.child(Text(text.to_owned()).class(tint!("text-[13px] leading-5 text-body")))
 }
 
 /// A caution beside a setting: an amber rule and plain text.

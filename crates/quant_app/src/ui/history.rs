@@ -158,21 +158,25 @@ fn unlocked_view(state: &State) -> Element {
 		.child(kit::page(
 			Tab::History,
 			"History",
-			"Everything whelmo captured, kept only on this computer. Find any moment, or delete \
-			 it for good.",
-			None,
+			"Search, play or delete anything whelmo captured.",
+			Some(delete_recent(state)),
 		))
 		.child(search(state))
-		.child(kit::hero(Hue::Blue).class("max-md:p-4").child(For(
-			move || vec![panel.with(Top::of)],
-			Clone::clone,
-			move |part| controls(&top, &part),
-		)))
-		.child(For(
-			move || vec![panel.with(|p| (p.query.clone(), p.confirm.clone()))],
-			Clone::clone,
-			move |(query, confirm)| spans_view(&spans, &query, confirm.as_ref()),
-		))
+		.child(
+			// Together, so the day adds no gap below it while nothing hangs
+			// from it.
+			View()
+				.child(kit::hero(Hue::Blue).class("max-md:p-4").child(For(
+					move || vec![panel.with(Top::of)],
+					Clone::clone,
+					move |part| controls(&top, &part),
+				)))
+				.child(For(
+					move || vec![panel.with(|p| (p.query.clone(), p.confirm.clone()))],
+					Clone::clone,
+					move |(query, confirm)| spans_view(&spans, &query, confirm.as_ref()),
+				)),
+		)
 		.child(For(
 			move || vec![panel.get()],
 			Clone::clone,
@@ -358,7 +362,10 @@ fn controls(state: &State, top: &Top) -> Element {
 					);
 				},
 			)
-		}));
+		}))
+		// The eighth place, so the second row of a narrow window keeps the
+		// first row's columns.
+		.child(View().class("md:hidden grow basis-[22%]"));
 	View()
 		.class("gap-4 max-md:gap-3")
 		.child(day)
@@ -376,11 +383,19 @@ fn controls(state: &State, top: &Top) -> Element {
 fn hours(state: &State, query: &HistoryQuery, counts: &[u32]) -> Element {
 	let busiest = counts.iter().copied().max().unwrap_or(1).max(1);
 	let bars = (0..24u8).map(|hour| hour_bar(state, query, counts, hour, busiest));
-	let labels = View().class("flex-row justify-between").children(
-		["00:00", "06:00", "12:00", "18:00", "24:00"]
-			.into_iter()
-			.map(|label| Text(label).class(META)),
-	);
+	// Each label starts where its hour does.
+	let labels = View()
+		.class("flex-row")
+		.children(["00:00", "06:00", "12:00"].map(|label| {
+			View()
+				.class("flex-1 basis-0")
+				.child(Text(label).class(META))
+		}))
+		.child(
+			View()
+				.class("flex-1 basis-0 flex-row justify-between")
+				.children(["18:00", "24:00"].map(|label| Text(label).class(META))),
+		);
 	View()
 		.class("gap-1.5")
 		.child(
@@ -398,8 +413,8 @@ fn hours(state: &State, query: &HistoryQuery, counts: &[u32]) -> Element {
 		.child(labels)
 }
 
-/// An hour's bar: its height is the count, and its frame, fill and pressed
-/// state say whether it is the hour being shown.
+/// An hour's bar: its height is the count, and its fill, the shade behind it
+/// and its pressed state say whether it is the hour being shown.
 fn hour_bar(
 	state: &State,
 	query: &HistoryQuery,
@@ -411,12 +426,13 @@ fn hour_bar(
 	let selected = query.hour == Some(hour);
 	let state = state.clone();
 	let query = query.clone();
-	Pressable(format!("{hour:02}:00, {}", items(u64::from(count))))
+	let label = format!("{hour:02}:00, {}", items(u64::from(count)));
+	Pressable(label)
 		.aria_pressed(selected)
 		.class(if selected {
-			tint!("flex-1 items-center justify-end rounded-[3px] border border-live bg-quiet")
+			tint!("flex-1 items-center justify-end overflow-hidden bg-control-press")
 		} else {
-			"flex-1 items-center justify-end rounded-[3px]"
+			tint!("flex-1 items-center justify-end overflow-hidden hover:bg-quiet")
 		})
 		.with_style(|style| style.height = Dimension::Points(BAR))
 		.test_id(format!("history-hour-{hour}"))
@@ -431,26 +447,20 @@ fn hour_bar(
 		})
 		.child(
 			View()
+				// Rounded at the top only: the foot hangs below the line, where
+				// the hour's edge cuts it square.
 				.class(if count == 0 {
 					"w-full"
+				} else if selected {
+					tint!("w-full -mb-[3px] rounded-[3px] bg-ink")
 				} else {
-					time_of_day(hour)
+					tint!("w-full -mb-[3px] rounded-[3px] bg-blue-fill")
 				})
 				.with_style(move |style| {
-					style.height = Dimension::Points(bar_height(count, busiest));
+					let foot = if count == 0 { 0.0 } else { 3.0 };
+					style.height = Dimension::Points(bar_height(count, busiest) + foot);
 				}),
 		)
-}
-
-/// An hour's colour: night, morning, afternoon and evening read apart along
-/// the day.
-const fn time_of_day(hour: u8) -> &'static str {
-	match hour {
-		0..6 => tint!("w-full rounded-sm bg-violet-fill"),
-		6..12 => tint!("w-full rounded-sm bg-amber-fill"),
-		12..18 => tint!("w-full rounded-sm bg-coral-fill"),
-		_ => tint!("w-full rounded-sm bg-blue-fill"),
-	}
 }
 
 /// A bar's height: a square-root scale keeps a quiet hour visible next to a
@@ -465,40 +475,55 @@ fn bar_height(count: u32, busiest: u32) -> f32 {
 	height.max(4.0)
 }
 
-/// The selected hour's banner, or the day's quick deletes. A chosen hour
-/// replaces the recent-delete card; its banner still offers the way back to
-/// the whole day, and each row keeps its own delete action.
+/// What sits between the day and its list: a question about the delete just
+/// asked for, or the chosen hour with its own way back and delete.
 fn spans_view(state: &State, query: &HistoryQuery, confirm: Option<&Pending>) -> Element {
-	query.hour.map_or_else(
-		|| forget_recent(state, confirm),
-		|hour| hour_banner(state, query, confirm, hour),
-	)
+	let below = View().class("pt-5 max-md:pt-3");
+	if let Some(Pending::Span(span @ Span::Recent { .. })) = confirm {
+		return below.child(confirm_span(state, *span, "history-recent"));
+	}
+	query.hour.map_or_else(View, |hour| {
+		below.child(hour_banner(state, query, confirm, hour))
+	})
 }
 
-/// Quick deletes for the moments people most often regret.
-fn forget_recent(state: &State, confirm: Option<&Pending>) -> Element {
-	if let Some(Pending::Span(span @ Span::Recent { .. })) = confirm {
-		return confirm_span(state, *span, "history-recent");
-	}
-	View()
-		.class(tint!(
-			"flex-row flex-wrap items-center gap-2 px-5 py-3 rounded-2xl border border-edge"
-		))
-		.child(theme::icon(Icon::Trash, tint!("w-4 h-4 text-bad")))
-		.child(Text("Delete the last").class(tint!("pr-1 text-[13px] font-medium text-bad")))
-		.children(
-			[(15, "15 min"), (60, "1 hour"), (24 * 60, "24 hours")]
-				.into_iter()
-				.map(|(minutes, label)| {
+/// Quick deletes for the moments people most often regret, in the page's
+/// corner. Each asks before it deletes.
+fn delete_recent(state: &State) -> Element {
+	const ID: &str = "recent";
+	let open = state.menu;
+	let state = state.clone();
+	For(
+		move || vec![open.with(|open| open.as_deref() == Some(ID))],
+		|shown| *shown,
+		move |_| {
+			let button = Pressable("Delete recent")
+				.class("flex-row items-center gap-1.5")
+				.class(QUIET_DANGER)
+				.test_id("forget-recent")
+				.child(
+					Text("Delete recent")
+						.class(tint!("text-[13px] leading-5 font-medium text-bad")),
+				)
+				.child(theme::icon(Icon::Down, tint!("w-3.5 h-3.5 text-bad")));
+			let choices = [
+				(15, "The last 15 minutes…"),
+				(60, "The last hour…"),
+				(24 * 60, "The last 24 hours…"),
+			];
+			kit::menu(
+				open,
+				ID,
+				button,
+				choices.map(|(minutes, label)| {
 					let state = state.clone();
-					Button(label)
-						.class(QUIET_DANGER)
-						.accessibility_label(format!("Delete the last {label}"))
-						.test_id(format!("forget-recent-{minutes}"))
-						.on_press(move || ask(&state, Pending::Span(Span::Recent { minutes })))
+					RowAction::danger(Icon::Trash, label, move || {
+						ask(&state, Pending::Span(Span::Recent { minutes }));
+					})
 				}),
-		)
-		.child(Text("You confirm first.").class(META))
+			)
+		},
+	)
 }
 
 /// The selected hour: show the day again, or delete the whole hour.
@@ -1060,7 +1085,7 @@ mod tests {
 	}
 
 	#[test]
-	fn a_chosen_hour_replaces_the_quick_deletes_with_its_banner() {
+	fn a_chosen_hour_shows_its_banner_under_the_day() {
 		let (state, sent) = state();
 		let (shown, day) = (state.clone(), HistoryQuery::default());
 		let tester =
@@ -1072,9 +1097,7 @@ mod tests {
 				.is_none(),
 			"a whole day has no hour banner"
 		);
-		tester.get_by_test_id("forget-recent-15").unwrap();
 
-		// The chosen hour owns the space: its banner, and nothing else.
 		let (shown, chosen) = (
 			state.clone(),
 			HistoryQuery {
@@ -1084,13 +1107,6 @@ mod tests {
 		);
 		let mut narrow =
 			WidgetTester::new(move || spans_view(&shown, &chosen, None), 312.0, 320.0).unwrap();
-		assert!(
-			narrow
-				.query_by_test_id("forget-recent-15")
-				.unwrap()
-				.is_none(),
-			"the recent-delete card stays out of the way while an hour is shown"
-		);
 		narrow.get_by_test_id("history-whole-day").unwrap();
 		narrow.get_by_test_id("history-delete-hour").unwrap();
 		narrow.tap(&Finder::test_id("history-whole-day")).unwrap();

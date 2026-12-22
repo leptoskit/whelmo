@@ -33,7 +33,6 @@ use super::State;
 use super::Tab;
 use super::kit;
 use super::kit::CARD;
-use super::kit::LINK;
 use super::kit::LIST;
 use super::kit::LIST_FIRST;
 use super::kit::LIST_ROW;
@@ -47,20 +46,24 @@ use crate::palette::tint;
 use crate::theme;
 use crate::theme::Icon;
 
-/// How far back each clip button reaches, in minutes, how it reads, and its
-/// colour: warmer is closer to now.
-pub(super) const CLIPS: [(u8, &str, &str, Hue); 4] = [
-	(1, "1", "min", Hue::Coral),
-	(5, "5", "min", Hue::Amber),
-	(15, "15", "min", Hue::Pink),
-	(60, "1", "hour", Hue::Violet),
+/// How far back each clip button reaches, in minutes, how it reads, its
+/// colour, and its edge: warmer is closer to now.
+pub(super) const CLIPS: [(u8, &str, &str, Hue, &str); 4] = [
+	(1, "1", "min", Hue::Coral, tint!("border-coral-line")),
+	(5, "5", "min", Hue::Amber, tint!("border-amber-line")),
+	(15, "15", "min", Hue::Pink, tint!("border-pink-line")),
+	(60, "1", "hour", Hue::Violet, tint!("border-violet-line")),
 ];
+
+/// What the daemon says of Rewind while it records only during calls and
+/// there is none.
+pub(super) const WAITING: &str = "waiting for a call";
 
 /// How long a pause lasts, and what to call it. `None` waits for Resume.
 pub(super) const PAUSES: [(Option<u32>, &str); 3] = [
 	(Some(15), "Pause 15 min"),
 	(Some(60), "Pause 1 hour"),
-	(None, "Until I resume"),
+	(None, "Pause until I resume"),
 ];
 
 /// Where Now points when Rewind is paused or off: the daemon can still save
@@ -82,7 +85,7 @@ const SAVE_COMPACT: &str = tint!(
 
 /// Quiet inline pause button inside the focal instrument.
 const PAUSE_KEY: &str = tint!(
-	"min-h-[32px] px-3 py-1 rounded-lg border border-outline bg-sunken text-ink text-xs \
+	"min-h-[32px] px-3 py-1 rounded-lg border border-outline bg-control text-ink text-xs \
 	 font-medium hover:bg-control-hover hover:border-outline-hover active:bg-control-press"
 );
 /// Prominent Resume action while capture is paused.
@@ -205,7 +208,8 @@ fn rewind(sources: &[SourceRow], paused: bool) -> Result<(), String> {
 		return Err("Capture is paused. Resume to keep recording.".to_owned());
 	}
 	match sources.iter().find(|source| source.name == "rewind") {
-		Some(source) if source.running => Ok(()),
+		// Between calls there is earlier audio to save, as there is on Clips.
+		Some(source) if source.running || source.detail.as_deref() == Some(WAITING) => Ok(()),
 		Some(source) => {
 			Err(source
 				.detail
@@ -328,7 +332,7 @@ fn rewind_dial(minutes: u8, hue: Hue, live: bool, size: &'static str) -> Element
 		.class(size)
 		.aria_hidden(true)
 		.child(layer(view_box, hue.ink(), [wedge]).opacity(0.18))
-		.child(layer(view_box, tint!("text-outline"), rest))
+		.child(layer(view_box, hue.ink(), rest).opacity(0.6))
 		.child(layer(view_box, hue.ink(), lit))
 		.child(layer(
 			view_box,
@@ -386,7 +390,7 @@ fn save_keys(state: &State, live: bool, compact: bool) -> Element {
 	let (key, label, amount, unit, dial) = if compact {
 		(
 			SAVE_COMPACT,
-			"flex-row items-center gap-0.5",
+			"flex-row items-center gap-1",
 			tint!("text-[13px] font-bold text-ink"),
 			tint!("text-xs font-medium text-body"),
 			"w-[18px] h-[18px]",
@@ -409,11 +413,11 @@ fn save_keys(state: &State, live: bool, compact: bool) -> Element {
 		.children(
 			CLIPS
 				.into_iter()
-				.map(|(minutes, amount_text, unit_text, hue)| {
+				.map(|(minutes, amount_text, unit_text, hue, edge)| {
 					let state = state.clone();
 					Pressable(format!("Save the last {amount_text} {unit_text}"))
 						.class(key)
-						.class(hue.edge())
+						.class(edge)
 						.class(hue.soft())
 						.enabled(live)
 						.opacity(if live { 1.0 } else { 0.6 })
@@ -452,7 +456,7 @@ fn instrument_card(
 	// Saving may fall back to the daemon when Rewind hasn't reported, but the
 	// instrument only calls itself live while Rewind is actually recording.
 	let live = !paused && rewind.is_some_and(|source| source.running);
-	let waiting = rewind.is_some_and(|s| s.detail.as_deref() == Some("waiting for a call"));
+	let waiting = rewind.is_some_and(|s| s.detail.as_deref() == Some(WAITING));
 	let (word, dot, ink, subtitle) = if paused {
 		(
 			"Paused",
@@ -472,7 +476,7 @@ fn instrument_card(
 			"Waiting",
 			tint!("w-2.5 h-2.5 rounded-[5px] border border-outline"),
 			tint!("text-xs font-semibold text-muted"),
-			"Rewind starts when a call is detected",
+			"Only audio already recorded can be saved. Rewind starts again with your next call.",
 		)
 	} else if rewind.is_some() {
 		(
@@ -514,8 +518,6 @@ fn instrument_card(
 	if let Err(reason) = saving {
 		card = if paused {
 			card.child(paused_banner(state, &reason))
-		} else if waiting {
-			card.child(Text(subtitle).class(META))
 		} else {
 			card.child(View().test_id("save-blocked").child(kit::note(
 				"Rewind is inactive",
@@ -576,7 +578,7 @@ fn recording_action(state: &State, command: Command) -> impl Fn() + Send + Sync 
 		{
 			state.send(command.clone());
 		} else {
-			state.unlocking.set(true);
+			state.ask_to_unlock();
 		}
 	}
 }
@@ -587,18 +589,13 @@ fn pause_actions(state: &State, prefix: &str, class: &'static str) -> Element {
 	View()
 		.class("flex-row flex-wrap items-center gap-2")
 		.children(PAUSES.into_iter().map(|(minutes, label)| {
-			let action = Button(label)
+			Button(label)
 				.class(class)
 				.test_id(match minutes {
 					Some(minutes) => format!("{prefix}pause-{minutes}"),
 					None => format!("{prefix}pause-off"),
 				})
-				.on_press(recording_action(state, Command::Pause { minutes }));
-			if minutes.is_none() {
-				action.accessibility_label("Pause until I resume")
-			} else {
-				action
-			}
+				.on_press(recording_action(state, Command::Pause { minutes }))
 		}))
 }
 
@@ -613,12 +610,16 @@ fn resume_button(state: &State, class: &'static str, test: impl Into<String>) ->
 fn recent(state: &State, moments: &[Moment], open: bool) -> Element {
 	let all = state.clone();
 	let group = kit::group(
-		"RECENT CLIPS",
+		"Recent clips",
 		Some(
-			Button("All clips")
-				.class(LINK)
+			Pressable("All clips")
+				.class("flex-row items-center gap-1 min-h-[32px]")
 				.test_id("all-clips")
-				.on_press(move || all.tab.set(Tab::Moments)),
+				.on_press(move || all.tab.set(Tab::Moments))
+				.child(
+					Text("All clips").class(tint!("text-[13px] leading-5 font-medium text-link")),
+				)
+				.child(theme::icon(Icon::Forward, tint!("w-3.5 h-3.5 text-link"))),
 		),
 	);
 	if moments.is_empty() {
@@ -740,7 +741,7 @@ fn source_tile(state: &State, source: &SourceRow, paused: bool) -> Element {
 		"Paused"
 	} else if running {
 		"On"
-	} else if source.detail.as_deref() == Some("waiting for a call") {
+	} else if source.detail.as_deref() == Some(WAITING) {
 		"Waiting"
 	} else {
 		"Off"
@@ -839,10 +840,10 @@ fn sources(state: &State, sources: &[SourceRow], paused: bool) -> Element {
 
 	let rows = sources.chunks(2).map(|pair| {
 		View()
-			.class("flex-row flex-wrap gap-2.5")
+			.class("flex-row flex-wrap gap-2")
 			.children(pair.iter().map(|source| source_tile(state, source, paused)))
 	});
-	kit::group("WHAT WHELMO RECORDS", summary)
+	kit::group("What whelmo records", summary)
 		.children(rows)
 		.children(
 			sources
@@ -1020,7 +1021,7 @@ mod tests {
 	#[test]
 	fn dials_parse_for_every_clip_duration_and_sweep_the_right_sector() {
 		assert_eq!(CLIPS.map(|(minutes, ..)| minutes), [1, 5, 15, 60]);
-		for (minutes, _, _, hue) in CLIPS {
+		for (minutes, _, _, hue, _) in CLIPS {
 			let _ = rewind_dial(minutes, hue, true, "w-9 h-9");
 			let _ = rewind_dial(minutes, hue, false, "w-9 h-9");
 			if minutes < 60 {

@@ -283,6 +283,10 @@ pub enum Icon {
 	Pulse,
 	/// A padlock.
 	Lock,
+	/// An open padlock.
+	Unlock,
+	/// A button that opens a menu.
+	Down,
 	/// A key.
 	Key,
 	/// A shield with a tick.
@@ -354,7 +358,7 @@ pub enum Icon {
 }
 
 /// Number of [`Icon`] variants, used to size the path cache.
-const ICON_COUNT: usize = 36;
+const ICON_COUNT: usize = 38;
 
 /// Parsed icon paths, populated lazily on first draw of each variant.
 static ICON_PATHS: [OnceLock<VectorPath>; ICON_COUNT] = [const { OnceLock::new() }; ICON_COUNT];
@@ -368,6 +372,11 @@ impl Icon {
 				"M6 11h12a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1zM8 11V8a4 \
 				 4 0 0 1 8 0v3"
 			}
+			Icon::Unlock => {
+				"M6 11h12a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1zM8 11V7a4 \
+				 4 0 0 1 7.6-1.8"
+			}
+			Icon::Down => "M6 9l6 6l6-6",
 			Icon::Key => "M12 15a4 4 0 1 1-8 0a4 4 0 0 1 8 0zM10.8 12.2L20 3M16 7l3 3M14 9l2 2",
 			Icon::Shield => "M12 3l7 3v5c0 4.5-3 8.5-7 10c-4-1.5-7-5.5-7-10V6zM9 12l2 2l4-4",
 			Icon::Pin => {
@@ -470,6 +479,8 @@ impl Icon {
 			Icon::Apps
 			| Icon::Key
 			| Icon::Lock
+			| Icon::Unlock
+			| Icon::Down
 			| Icon::Back
 			| Icon::Forward
 			| Icon::Play
@@ -543,6 +554,8 @@ mod tests {
 		let all = [
 			Icon::Pulse,
 			Icon::Lock,
+			Icon::Unlock,
+			Icon::Down,
 			Icon::Key,
 			Icon::Shield,
 			Icon::Pin,

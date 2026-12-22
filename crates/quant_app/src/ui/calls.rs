@@ -194,7 +194,7 @@ fn capture_status(state: &State) -> Element {
 			} else if running && rewind.as_ref().is_some_and(|r| r.running) {
 				"Rewind is buffering audio now. Get everyone’s permission before recording.".into()
 			} else if running
-				&& rewind.as_ref().and_then(|r| r.detail.as_deref()) == Some("waiting for a call")
+				&& rewind.as_ref().and_then(|r| r.detail.as_deref()) == Some(super::now::WAITING)
 			{
 				"Rewind starts when a calling app uses the microphone. Get everyone’s permission \
 				 before recording."
@@ -313,7 +313,7 @@ fn list(state: &State, rows: &[HistoryRow]) -> Element {
 				.child(info),
 		);
 	}
-	view.child(kit::group("RECENT CALLS", None).child(card))
+	view.child(kit::group("Recent calls", None).child(card))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

@@ -2721,9 +2721,7 @@ fn step(n: u8, text: &'static str) -> Element {
 				.class(tint!(
 					"w-7 h-7 rounded-full items-center justify-center bg-violet-soft"
 				))
-				.child(
-					Text(n.to_string()).class(tint!("text-sm leading-5 font-bold text-accent-ink")),
-				),
+				.child(Text(n.to_string()).class(tint!("text-sm leading-5 font-bold text-link"))),
 		)
 		.child(Text(text).class(theme::BODY).class("flex-1"))
 }
