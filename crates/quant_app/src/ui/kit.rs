@@ -260,13 +260,17 @@ fn segment(
 ) -> Element {
 	// A full-width choice packs several segments on a line. Below md, where
 	// seven filters need two rows, each asks for a quarter of the width, so
-	// the rows hold four and three rather than six and one.
+	// the rows hold four and three rather than six and one. The floor, 8 pt a
+	// letter and the edges, keeps the smallest window from breaking a word.
 	let grow = if fill {
-		"grow justify-center max-md:basis-[22%]"
+		format!(
+			"grow justify-center max-md:basis-[22%] max-md:min-w-[{}px]",
+			16 + 8 * label.chars().count()
+		)
 	} else {
-		""
+		String::new()
 	};
-	let pad = if fill { "px-2.5 md:px-3" } else { "px-3" };
+	let pad = if fill { "px-2 md:px-3" } else { "px-3" };
 	Pressable(label.to_owned())
 		.role(Role::Radio)
 		.aria_checked(chosen)

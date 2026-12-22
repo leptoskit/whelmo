@@ -1706,7 +1706,7 @@ fn grant_row(state: &State, grant: &GrantRow, first: bool, asked: bool) -> Eleme
 	// In a narrow window the button moves under the words rather than
 	// squeezing them into short lines.
 	let mut text = View()
-		.class("flex-1 gap-1 min-w-[220px]")
+		.class("flex-1 gap-1 min-w-[200px]")
 		.child(Text(&grant.label).class(ROW_TITLE))
 		.child(Text(format!("Can read: {}", lower_first(&reads))).class(MUTED))
 		.child(Text(format!("History access · {}{expires}", grant.lookback)).class(META));

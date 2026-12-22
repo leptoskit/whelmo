@@ -664,13 +664,14 @@ fn row_card(state: &State, row: &HistoryRow, asked: bool, first: bool) -> Elemen
 		meta.push_str(&badge_words(badge));
 	}
 	// The same anatomy as a clip: title and when beside the actions, then
-	// what was said across the whole row.
+	// what was said across the whole row. Where a call's three actions leave
+	// too little room for its title, they move under it.
 	let head = View()
-		.class("flex-1 gap-0.5 pt-1")
+		.class("flex-1 min-w-[150px] gap-0.5 pt-1")
 		.child(Text(&row.title).class(ROW_TITLE))
 		.child(Text(meta).class(META));
 	let actions = (!asked).then(|| {
-		let mut actions = View().class("flex-row flex-wrap items-center gap-2");
+		let mut actions = View().class("flex-row flex-wrap items-center gap-2 ml-auto");
 		let mut more = Vec::new();
 		if row.kind == HistoryKind::Call {
 			let notes = {
@@ -711,7 +712,7 @@ fn row_card(state: &State, row: &HistoryRow, asked: bool, first: bool) -> Elemen
 		.class("flex-1 gap-1")
 		.child(
 			View()
-				.class("flex-row items-start gap-3")
+				.class("flex-row flex-wrap items-start gap-3")
 				.child(head)
 				.children(actions),
 		)
