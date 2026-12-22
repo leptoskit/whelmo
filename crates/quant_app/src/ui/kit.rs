@@ -112,9 +112,9 @@ const fn words_below_the_top(height: u8) -> &'static str {
 		return "pt-0";
 	}
 	match height {
-		44 => "pt-3",
-		42 => "pt-[10px]",
-		_ => "pt-[7px]",
+		44 => "pt-3.5",
+		42 => "pt-3",
+		_ => "pt-[9px]",
 	}
 }
 
