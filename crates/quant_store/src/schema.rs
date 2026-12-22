@@ -332,6 +332,22 @@ const MIGRATIONS: &[&str] = &[
 	CREATE INDEX IF NOT EXISTS audit_by_actor_time
 		ON audit (actor, at_us, seq);
 	",
+	// 12: rolling-buffer chunks the owner wants written down join the queue
+	// phone segments use, in the transaction that stores them. The daemon
+	// marks them `pending`; every other chunk is left alone. The microphone
+	// waits a little, so what the computer played over the same minute is
+	// written down first and an echo of it can be told apart.
+	"
+	CREATE TRIGGER buffered_audio_enqueue AFTER INSERT ON records
+	WHEN new.stream = 'audio.buffer' AND new.media_hash IS NOT NULL
+		AND json_extract(new.data, '$.transcript_status') = 'pending' BEGIN
+		INSERT INTO transcriptions (record, next_us) VALUES (
+			new.rowid,
+			coalesce(new.end_us, new.start_us)
+				+ iif(json_extract(new.data, '$.source') = 'mic', 20000000, 0)
+		);
+	END;
+	",
 ];
 
 /// The newest schema this build understands: every migration below, applied

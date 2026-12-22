@@ -18,6 +18,7 @@ use quant_model::HistoryQuery;
 use quant_model::HistoryRow;
 use quant_model::HistoryView;
 use quant_model::Link;
+use quant_model::Listening;
 use quant_model::Moment;
 use quant_model::Notice;
 use quant_model::OwnerView;
@@ -52,14 +53,13 @@ pub(crate) fn state() -> State {
 					match source.name.as_str() {
 						"calls" => source.running = applied.calls,
 						"rewind" => {
-							source.running = applied.rewind && !applied.calls_only;
+							source.running = applied.listening.always_on();
 							source.detail = Some(
-								if source.running {
-									"Buffering audio"
-								} else if applied.rewind && applied.calls && applied.keep_calls {
-									"waiting for a call"
-								} else {
-									"disabled"
+								match applied.listening {
+									Listening::Off => "disabled",
+									Listening::Calls => "waiting for a call",
+									Listening::Rewind => "Buffering audio",
+									Listening::Words | Listening::Everything => "Listening",
 								}
 								.into(),
 							);
@@ -68,6 +68,16 @@ pub(crate) fn state() -> State {
 						_ => {}
 					}
 				}
+				data.sources.retain(|source| source.name != "words");
+				if applied.listening.writes() {
+					data.sources.push(SourceRow {
+						name: "words".into(),
+						running: true,
+						detail: None,
+						settings: None,
+					});
+				}
+				data.listening = Some(applied.listening);
 			});
 		}
 		if matches!(
@@ -207,11 +217,11 @@ fn capture_settings() -> CaptureSettings {
 		}
 	};
 	CaptureSettings {
-		rewind: true,
-		calls_only: true,
+		listening: Listening::Calls,
 		rewind_hours: 24,
 		rewind_mic: true,
 		rewind_system: true,
+		keep_days: None,
 		listener: false,
 		calls: true,
 		keep_calls: true,
@@ -238,11 +248,14 @@ fn capture_settings() -> CaptureSettings {
 /// What the service would store for a change, without a daemon.
 fn change_settings(settings: &mut CaptureSettings, change: &CaptureChange) {
 	match change {
-		CaptureChange::CallsOnly { on } => settings.calls_only = *on,
-		CaptureChange::Rewind { on } => settings.rewind = *on,
+		CaptureChange::Listen { mode } => {
+			settings.listening = *mode;
+			settings.listener = false;
+		}
+		CaptureChange::KeepSound { days } => settings.keep_days = *days,
 		CaptureChange::RewindMic { on } => settings.rewind_mic = *on,
 		CaptureChange::RewindSystem { on } => settings.rewind_system = *on,
-		CaptureChange::Listener { on } => settings.listener = *on,
+		CaptureChange::StopListener => settings.listener = false,
 		CaptureChange::Calls { on } => settings.calls = *on,
 		CaptureChange::KeepCalls { on } => settings.keep_calls = *on,
 		CaptureChange::CallBrowsers { on } => settings.call_browsers = *on,
@@ -374,6 +387,7 @@ fn snapshot() -> Snapshot {
 		link: Link::Ready,
 		daemon: Some("0.1.0".into()),
 		opens_at_login: Some(false),
+		listening: Some(Listening::Calls),
 		sources: [
 			("rewind", "waiting for a call"),
 			("calls", "Notices Zoom, Meet and FaceTime calls"),

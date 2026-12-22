@@ -1,11 +1,12 @@
-//! On-demand transcription of saved clips.
+//! Transcription of audio that has already been recorded.
 //!
 //! The rolling buffer never transcribes as it records — that is the whole
-//! point of Rewind. When a moment is saved, the daemon calls [`transcribe`]
-//! once, on a low-priority thread: with whisper.cpp when Quant was built
-//! with the `whisper` feature and a model is configured, otherwise with
+//! point of Rewind. When a moment is saved, a phone uploads a segment, or the
+//! owner asked for everything said to be written down, the daemon calls
+//! [`transcribe`] on a low-priority thread: with whisper.cpp when Quant was
+//! built with the `whisper` feature and a model is configured, otherwise with
 //! Apple's on-device speech recognizer. When neither can run, the caller
-//! says so on the clip instead of leaving silence unexplained.
+//! says so instead of leaving silence unexplained.
 
 use std::path::PathBuf;
 
@@ -18,6 +19,34 @@ pub struct Transcribe {
 	/// Spoken language hint, such as `en`; `None` auto-detects.
 	pub language: Option<String>,
 }
+
+/// Whether [`transcribe`] has what it needs, or a sentence for the owner
+/// saying what is missing. Cheap, and never asks for a permission.
+pub fn ready(settings: &Transcribe) -> Result<(), String> {
+	#[cfg(any(ffmpeg, all(target_os = "macos", feature = "whisper")))]
+	if let Some(model) = &settings.whisper_model
+		&& !model.is_file()
+	{
+		return Err(format!("the Whisper model {} is missing", model.display()));
+	}
+	#[cfg(all(target_os = "macos", feature = "whisper"))]
+	if settings.whisper_model.is_some() {
+		return Ok(());
+	}
+	#[cfg(target_os = "macos")]
+	crate::speech_permission::check_speech_permission()?;
+	#[cfg(ffmpeg)]
+	if settings.whisper_model.is_none() {
+		return Err(NO_MODEL.to_owned());
+	}
+	let _ = settings;
+	Ok(())
+}
+
+/// What to do when nothing can transcribe on Linux and Windows.
+#[cfg(ffmpeg)]
+const NO_MODEL: &str = "no transcriber set up: install whisper.cpp and choose a model with `quant \
+                        capture set --whisper-model <path to ggml model>`";
 
 /// Transcribe one AAC `.m4a` clip. The result is trimmed text; the error is
 /// a sentence fit for the clip's `transcript_status`.
@@ -42,10 +71,7 @@ fn whisper_cli(m4a: &[u8], settings: &Transcribe) -> Result<String, String> {
 	use std::process::Command;
 	use std::process::Stdio;
 
-	let model = settings.whisper_model.as_ref().ok_or(
-		"no transcriber set up: install whisper.cpp and choose a model with `quant capture set \
-		 --whisper-model <path to ggml model>`",
-	)?;
+	let model = settings.whisper_model.as_ref().ok_or(NO_MODEL)?;
 	let staged = crate::ffmpeg::stage(m4a)?;
 	let samples = crate::ffmpeg::decode_file(staged.path(), crate::resample::TARGET_RATE)?;
 	let pcm: Vec<i16> = samples
@@ -147,9 +173,18 @@ fn whisper(m4a: &[u8], settings: &Transcribe) -> Result<String, String> {
 /// Apple's on-device speech recognition, through the Speech framework.
 #[cfg(target_os = "macos")]
 fn apple(m4a: &[u8]) -> Result<String, String> {
+	// The worker that writes down everything said calls this all day on
+	// threads that never end, so each clip cleans up after itself.
+	objc2::rc::autoreleasepool(|_| recognize(m4a))
+}
+
+/// Run one recognition to its end.
+#[cfg(target_os = "macos")]
+fn recognize(m4a: &[u8]) -> Result<String, String> {
 	use std::time::Duration;
 
 	use objc2::AnyThread;
+	use objc2_foundation::NSOperationQueue;
 	use objc2_foundation::NSString;
 	use objc2_foundation::NSURL;
 	use objc2_speech::SFSpeechRecognizer;
@@ -174,6 +209,11 @@ fn apple(m4a: &[u8]) -> Result<String, String> {
 	if !unsafe { recognizer.supportsOnDeviceRecognition() } {
 		return Err("this Mac cannot recognize speech on device".to_owned());
 	}
+	// Results arrive on the main queue unless told otherwise, and the daemon
+	// has no main run loop to drain it: every recognition would time out.
+	let queue = NSOperationQueue::new();
+	// SAFETY: a fresh queue, which the recognizer retains.
+	unsafe { recognizer.setQueue(&queue) };
 
 	let temp = tempfile::Builder::new()
 		.prefix("quant-clip-")
@@ -215,6 +255,7 @@ fn apple(m4a: &[u8]) -> Result<String, String> {
 							true,
 							error
 								.as_ref()
+								.filter(|error| !heard_nothing(error))
 								.map(|error| error.localizedDescription().to_string()),
 						)
 					}
@@ -248,6 +289,13 @@ fn apple(m4a: &[u8]) -> Result<String, String> {
 			Err(_) => return Err("speech recognition timed out".to_owned()),
 		}
 	}
+}
+
+/// Whether a recognition ended because the clip holds no speech, which is an
+/// answer rather than a failure.
+#[cfg(target_os = "macos")]
+fn heard_nothing(error: &objc2_foundation::NSError) -> bool {
+	error.code() == 1110 && error.domain().to_string() == "kAFAssistantErrorDomain"
 }
 
 /// Apple's recognizer is only available on macOS.

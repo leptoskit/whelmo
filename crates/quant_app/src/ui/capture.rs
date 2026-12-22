@@ -22,6 +22,7 @@ use quant_model::AppChoice;
 use quant_model::CaptureChange;
 use quant_model::CaptureSettings;
 use quant_model::Command;
+use quant_model::Listening;
 use quant_model::Reply;
 use quant_model::ReplyData;
 use quant_model::ScreenHours;
@@ -36,6 +37,7 @@ use super::kit::PROBLEM;
 use super::kit::ROW_TITLE;
 use super::kit::SEGMENTS;
 use super::kit::Tone;
+use super::listening;
 use super::locked;
 use super::now::pause_row;
 use crate::theme;
@@ -74,7 +76,7 @@ pub fn load(state: &State) {
 }
 
 /// Change one setting.
-fn change(state: &State, change: CaptureChange) {
+pub(super) fn change(state: &State, change: CaptureChange) {
 	let mut panel = state.capture.get_untracked();
 	panel.busy = true;
 	panel.problem = None;
@@ -117,8 +119,8 @@ pub fn tab(state: &State) -> Element {
 				return locked(
 					&state,
 					"Capture",
-					"Unlock to choose what whelmo captures: the listener, calls, screenshots, and \
-					 the apps it never records.",
+					"Unlock to choose what whelmo captures: how much it listens, calls, \
+					 screenshots, and the apps it never records.",
 				);
 			}
 			let panel = state.capture.get_untracked();
@@ -134,6 +136,8 @@ pub fn tab(state: &State) -> Element {
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 struct Part {
 	settings: Option<CaptureSettings>,
+	/// Why nothing is being written down.
+	words: Option<String>,
 	problem: Option<String>,
 }
 
@@ -155,9 +159,11 @@ fn unlocked_view(state: &State) -> Element {
 		))
 		.child(For(
 			move || {
+				let words = snapshot.with(|s| listening::problem(&s.sources));
 				vec![panel.with(|p| {
 					Part {
 						settings: p.settings.clone(),
+						words: words.clone(),
 						problem: p.problem.clone(),
 					}
 				})]
@@ -165,7 +171,7 @@ fn unlocked_view(state: &State) -> Element {
 			Clone::clone,
 			move |part| {
 				match &part.settings {
-					Some(settings) => sections(&cards, settings),
+					Some(settings) => sections(&cards, settings, part.words.as_deref()),
 					None => {
 						View()
 							.class(CARD)
@@ -196,10 +202,10 @@ fn top(state: &State, paused: bool, busy: bool, problem: Option<&str>) -> Elemen
 		.children(problem.map(|problem| Text(problem).class(PROBLEM)))
 }
 
-fn sections(state: &State, settings: &CaptureSettings) -> Element {
+fn sections(state: &State, settings: &CaptureSettings, words: Option<&str>) -> Element {
 	View()
 		.class("gap-5")
-		.child(group("LISTENING", listening(state, settings)))
+		.child(group("LISTENING", listening::card(state, settings, words)))
 		.child(group("CALLS", calls(state, settings)))
 		.child(group("SCREENSHOTS", screenshots(state, settings)))
 		.child(group("NEVER CAPTURED", never(state, settings)))
@@ -224,86 +230,32 @@ fn group(title: &str, card: Element) -> Element {
 }
 
 /// A choice that sends one change when picked.
-fn option(state: &State, label: &str, on: bool, test: String, next: CaptureChange) -> Element {
+pub(super) fn option(
+	state: &State,
+	label: &str,
+	on: bool,
+	test: String,
+	next: CaptureChange,
+) -> Element {
 	let state = state.clone();
 	kit::option(label, on, test, move || change(&state, next.clone()))
 }
 
 /// A box that sends one change when ticked or cleared.
-fn tick(state: &State, label: &str, on: bool, test: String, next: CaptureChange) -> Element {
+pub(super) fn tick(
+	state: &State,
+	label: &str,
+	on: bool,
+	test: String,
+	next: CaptureChange,
+) -> Element {
 	let state = state.clone();
 	kit::check(label, on, test, move |_| change(&state, next.clone()))
 }
 
 /// A thin rule between settings in one card.
-fn rule() -> Element {
+pub(super) fn rule() -> Element {
 	View().class("h-px bg-[#2A2560]")
-}
-
-fn listening(state: &State, settings: &CaptureSettings) -> Element {
-	let mut card = View().class(CARD).child(setting(
-		state,
-		"Rewind",
-		&format!(
-			"Buffers selected audio for {} hours. Saved clips and call recordings stay until you \
-			 delete them.",
-			settings.rewind_hours
-		),
-		settings.rewind,
-		"capture-rewind",
-		|on| CaptureChange::Rewind { on },
-	));
-	card = card.child(setting(
-		state,
-		"Rewind only during calls",
-		"Start buffering when a calling app uses the microphone. Requires Notice calls and Keep \
-		 call audio. Turning this off allows continuous buffering.",
-		settings.calls_only,
-		"capture-calls-only",
-		|on| CaptureChange::CallsOnly { on },
-	));
-	if settings.rewind {
-		card = card.child(
-			View()
-				.class("ml-1 pl-4 border-l-2 border-[#2A2560]")
-				.child(Text("Records from").class(LABEL))
-				.child(tick(
-					state,
-					"Your microphone",
-					settings.rewind_mic,
-					"capture-rewind-mic".to_owned(),
-					CaptureChange::RewindMic {
-						on: !settings.rewind_mic,
-					},
-				))
-				.child(tick(
-					state,
-					"What this computer plays",
-					settings.rewind_system,
-					"capture-rewind-system".to_owned(),
-					CaptureChange::RewindSystem {
-						on: !settings.rewind_system,
-					},
-				)),
-		);
-	}
-	card.child(rule())
-		.child(setting(
-			state,
-			"Listener",
-			"Transcribes nearby speech on this computer, even outside calls. This runs \
-			 independently of Rewind.",
-			settings.listener,
-			"capture-listener",
-			|on| CaptureChange::Listener { on },
-		))
-		.children((settings.rewind || settings.listener).then(|| {
-			kit::note(
-				"Other people are recorded too",
-				"whelmo hears everyone near your computer. Let people know they're being \
-				 recorded, and check the rules where you are: some places need everyone's consent.",
-			)
-		}))
 }
 
 fn calls(state: &State, settings: &CaptureSettings) -> Element {
@@ -322,11 +274,11 @@ fn calls(state: &State, settings: &CaptureSettings) -> Element {
 			.child(setting(
 				state,
 				"Keep call audio and a transcript",
-				if settings.rewind {
-					"Saves the selected Rewind inputs and transcribes locally. Open Calls to \
-					 review notes and the transcript."
+				if settings.listening == Listening::Off {
+					"Pick any choice but Off above first: a call's sound comes from there."
 				} else {
-					"Turn on Rewind above first: call audio comes from it."
+					"Saves the sound of each call and transcribes it on this computer. Open Calls \
+					 to review notes and the transcript."
 				},
 				settings.keep_calls,
 				"capture-keep-calls",

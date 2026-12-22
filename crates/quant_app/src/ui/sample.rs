@@ -87,6 +87,7 @@ pub(crate) fn history_rows() -> Vec<HistoryRow> {
 			time: time.into(),
 			duration: duration.map(Into::into),
 			text: text.map(Into::into),
+			full: None,
 			source: source.map(Into::into),
 			hour,
 			play: None,

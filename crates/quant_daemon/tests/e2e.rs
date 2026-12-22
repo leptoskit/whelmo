@@ -2575,3 +2575,138 @@ echo 'We agreed to ship on Friday.' > "$2.txt""#,
 	assert_eq!(call.transcript, "We agreed to ship on Friday.");
 	assert!(call.clip.is_some());
 }
+
+/// The always-on modes from the inputs to the owner's hands: sound comes in,
+/// its words are written down, and the mode decides whether it can still be
+/// played. Only the recorder and the recognizer are stand-ins, in a child
+/// process as above.
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn always_on_modes_write_down_speech_and_keep_what_was_asked() {
+	use std::os::unix::fs::PermissionsExt;
+	use std::time::Duration;
+
+	use quant_capture_macos::Keep;
+	use quant_daemon::capture;
+	let Some(directory) = std::env::var_os("QUANT_LISTEN_TEST_DIR") else {
+		let dir = tempfile::tempdir().unwrap();
+		let program = |name: &str, body: &str| {
+			let path = dir.path().join(name);
+			std::fs::write(&path, format!("#!/bin/sh\nset -eu\n{body}\n")).unwrap();
+			std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).unwrap();
+			path
+		};
+		std::fs::write(dir.path().join("model.bin"), "synthetic").unwrap();
+		// A second and a half of voice, then as much quiet.
+		let parec = program(
+			"parec",
+			"exec ffmpeg -nostdin -loglevel error -re -f lavfi -i \
+			 'aevalsrc=if(lt(mod(t\\,3)\\,1.5)\\,0.3*sin(2*PI*440*t)\\,0):s=16000' -f s16le -",
+		);
+		let whisper = program(
+			"whisper",
+			r#"
+test -s "$4"
+while [ "$1" != "-of" ]; do shift; done
+echo 'We agreed to ship on Friday.' > "$2.txt""#,
+		);
+		let status = std::process::Command::new(std::env::current_exe().unwrap())
+			.args([
+				"--exact",
+				"always_on_modes_write_down_speech_and_keep_what_was_asked",
+			])
+			.env("QUANT_LISTEN_TEST_DIR", dir.path())
+			.env("QUANT_PACTL", program("pactl", "echo test"))
+			.env("QUANT_PAREC", parec)
+			.env("QUANT_WHISPER", whisper)
+			.status()
+			.unwrap();
+		assert!(status.success());
+		return;
+	};
+	let dir = std::path::PathBuf::from(directory);
+	let h = start().await;
+	let owner = h.owner().await;
+	let mut config = capture::config(&h.state).unwrap();
+	config.apps.enabled = false;
+	config.calls.enabled = false;
+	config.rewind.mic = false;
+	config.rewind.chunk_secs = 2;
+	config.audio.whisper_model = Some(dir.join("model.bin"));
+	let _worker = quant_daemon::ambient::spawn(Arc::clone(&h.state));
+	for keep in [Keep::Words, Keep::Everything] {
+		config.rewind.keep = keep;
+		capture::set_config(&h.state, &config).unwrap();
+		let since = Timestamp::now();
+		capture::start(&h.state).unwrap();
+		let said = tokio::time::timeout(Duration::from_secs(25), async {
+			loop {
+				tokio::time::sleep(Duration::from_millis(200)).await;
+				let history = owner
+					.history(&HistoryRequest {
+						streams: vec!["audio.transcript".into()],
+						from: Some(since),
+						..Default::default()
+					})
+					.await
+					.unwrap();
+				if let Some(said) = history.records.into_iter().next() {
+					break said;
+				}
+			}
+		})
+		.await
+		.unwrap();
+		capture::stop(&h.state);
+		assert_eq!(said.text.as_deref(), Some("We agreed to ship on Friday."));
+		assert_eq!(said.data["source"], "computer audio");
+		assert_eq!(said.data["source_stream"], "audio.buffer");
+		assert!(said.media.is_none());
+		tokio::time::timeout(Duration::from_secs(25), async {
+			while h
+				.state
+				.vault
+				.store
+				.transcription_backlog()
+				.unwrap()
+				.is_some()
+			{
+				tokio::time::sleep(Duration::from_millis(200)).await;
+			}
+		})
+		.await
+		.unwrap();
+
+		// Three hours on, only the mode that keeps sound still has it.
+		let later = Timestamp::now() + SignedDuration::from_hours(3);
+		h.state.vault.sweep_media(later).unwrap();
+		let sound = owner
+			.listen_audio(&quant_api::ListenAudio {
+				from: said.start,
+				to: said.end.unwrap(),
+			})
+			.await;
+		if keep == Keep::Everything {
+			assert_eq!(said.data["sound"], "kept");
+			assert!(!sound.unwrap().is_empty());
+			// Two days on too, until the owner forgets what was said.
+			h.state
+				.vault
+				.sweep_media(later + SignedDuration::from_hours(48))
+				.unwrap();
+			let range = quant_api::ListenAudio {
+				from: said.start,
+				to: said.end.unwrap(),
+			};
+			assert!(owner.listen_audio(&range).await.is_ok());
+			owner
+				.forget(&ForgetRequest { ids: vec![said.id] })
+				.await
+				.unwrap();
+			assert!(owner.listen_audio(&range).await.is_err());
+		} else {
+			assert!(!said.data.contains_key("sound"));
+			assert!(sound.is_err());
+		}
+	}
+}

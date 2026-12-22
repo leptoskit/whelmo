@@ -5,6 +5,7 @@ use anyhow::Result;
 use clap::Subcommand;
 use clap::ValueEnum;
 use quant_api::PauseRequest;
+use quant_core::Listening;
 use serde_json::Value;
 use serde_json::json;
 
@@ -29,7 +30,8 @@ pub enum CaptureAction {
 		/// Key, click, and scroll counts (never content).
 		#[arg(long, value_enum)]
 		input: Option<Toggle>,
-		/// Microphone speech segments.
+		/// The older speech source, separate from `quant capture listen`,
+		/// which replaces it.
 		#[arg(long, value_enum)]
 		audio: Option<Toggle>,
 		/// Keep screenshots, not just their text.
@@ -57,6 +59,17 @@ pub enum CaptureAction {
 		#[arg(long)]
 		whisper_model: Option<std::path::PathBuf>,
 	},
+	/// Choose how much of what this computer hears is kept, or show the
+	/// choice.
+	Listen {
+		/// How much to keep. Leave it out to see the current choice.
+		#[arg(value_enum)]
+		mode: Option<Mode>,
+		/// With `everything`: delete sound after this many days. 0 keeps it
+		/// until you delete it. Applies to what is heard from now on.
+		#[arg(long)]
+		keep_days: Option<u32>,
+	},
 	/// Stop capturing until resumed, or for a while.
 	Pause {
 		/// Resume by itself after this many minutes.
@@ -67,12 +80,41 @@ pub enum CaptureAction {
 	Resume,
 	/// Ask macOS for on-device Speech Recognition permission.
 	///
-	/// Apple Speech is used for saved Rewind clips and uploaded ambient audio.
+	/// Apple Speech is used for saved clips, uploaded ambient audio, and the
+	/// `words` and `everything` listening modes.
 	/// Run this in a terminal in your Mac login session using the same
 	/// installed quant executable as the daemon. macOS prompts if it has no
 	/// decision yet. This action needs no vault or daemon connection and
 	/// records no audio.
 	AuthorizeSpeech,
+}
+
+/// How much of what it hears whelmo keeps.
+#[derive(Clone, Copy, ValueEnum)]
+pub enum Mode {
+	/// Never listen. Calls are noticed, but not recorded.
+	Off,
+	/// Listen only during calls, and save each one.
+	Calls,
+	/// Always listen, and keep nothing unless a moment is saved.
+	Rewind,
+	/// Always listen and write down what is said; the sound is deleted
+	/// about two hours later.
+	Words,
+	/// Always listen, keep the sound, and write down what is said.
+	Everything,
+}
+
+impl From<Mode> for Listening {
+	fn from(mode: Mode) -> Self {
+		match mode {
+			Mode::Off => Self::Off,
+			Mode::Calls => Self::Calls,
+			Mode::Rewind => Self::Rewind,
+			Mode::Words => Self::Words,
+			Mode::Everything => Self::Everything,
+		}
+	}
 }
 
 /// On or off.
@@ -172,6 +214,7 @@ pub async fn run(cx: &Ctx, action: CaptureAction) -> Result<()> {
 			let config = owner.set_capture_config(&config).await?;
 			println!("{}", serde_json::to_string_pretty(&config)?);
 		}
+		CaptureAction::Listen { mode, keep_days } => listen(cx, mode, keep_days).await?,
 		CaptureAction::Pause { minutes } => {
 			let owner = cx.owner().await?;
 			let status = owner
@@ -197,6 +240,67 @@ pub async fn run(cx: &Ctx, action: CaptureAction) -> Result<()> {
 	Ok(())
 }
 
+/// Change or show the listening mode, then say what it means, and what still
+/// stops it from writing things down.
+async fn listen(cx: &Ctx, mode: Option<Mode>, keep_days: Option<u32>) -> Result<()> {
+	let owner = cx.owner().await?;
+	let mut config = owner.capture_config().await?;
+	if mode.is_some() || keep_days.is_some() {
+		if let Some(mode) = mode {
+			Listening::from(mode).write(&mut config);
+		}
+		if let Some(days) = keep_days {
+			config["rewind"]["keep_days"] = json!((days > 0).then_some(days));
+		}
+		config = owner.set_capture_config(&config).await?;
+	}
+	println!("{}", describe(&config));
+	let status = owner.status().await?;
+	if let Some(words) = status
+		.capture
+		.iter()
+		.find(|source| source.source == "words" && !source.running)
+	{
+		println!(
+			"Nothing is being written down yet: {}.",
+			words.detail.as_deref().unwrap_or("no reason given")
+		);
+	}
+	Ok(())
+}
+
+/// The listening mode in stored settings, in a sentence.
+fn describe(config: &Value) -> String {
+	match Listening::read(config) {
+		Listening::Off => "Off: whelmo doesn't listen.".to_owned(),
+		Listening::Calls => "Calls: whelmo listens only during calls, and saves them.".to_owned(),
+		Listening::Rewind => {
+			format!(
+				"Rewind: whelmo always listens and keeps nothing unless you save it. Sound \
+				 deletes itself after {} hours.",
+				config["rewind"]["hours"].as_u64().unwrap_or(24)
+			)
+		}
+		Listening::Words => {
+			format!(
+				"Words: whelmo always listens and writes down what is said. Sound is deleted \
+				 after about {} hours.",
+				config["rewind"]["words_sound_hours"].as_u64().unwrap_or(2)
+			)
+		}
+		Listening::Everything => {
+			let until = config["rewind"]["keep_days"].as_u64().map_or_else(
+				|| "until you delete it".to_owned(),
+				|days| format!("for {days} days"),
+			);
+			format!(
+				"Everything: whelmo always listens, writes down what is said, and keeps the sound \
+				 {until}."
+			)
+		}
+	}
+}
+
 #[cfg(target_os = "macos")]
 fn authorize_speech() -> Result<()> {
 	use std::io::IsTerminal;
@@ -213,4 +317,23 @@ fn authorize_speech() -> Result<()> {
 #[cfg(not(target_os = "macos"))]
 fn authorize_speech() -> Result<()> {
 	anyhow::bail!("Speech Recognition authorization is only available on macOS")
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn every_listening_mode_is_described_by_its_own_name() {
+		for mode in Mode::value_variants() {
+			let mut config = json!({});
+			Listening::from(*mode).write(&mut config);
+			let name = mode.to_possible_value().unwrap().get_name().to_owned();
+			let said = describe(&config).to_lowercase();
+			assert!(said.starts_with(&format!("{name}: ")), "{said}");
+		}
+		let mut config = json!({ "rewind": { "keep_days": 30 } });
+		Listening::Everything.write(&mut config);
+		assert!(describe(&config).ends_with("for 30 days."));
+	}
 }

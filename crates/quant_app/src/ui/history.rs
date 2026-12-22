@@ -71,6 +71,8 @@ pub struct HistoryPanel {
 	pub loading: bool,
 	/// A delete waiting for its second tap.
 	pub confirm: Option<Pending>,
+	/// The rows shown with all their words, by first id.
+	pub opened: Vec<String>,
 	/// Why the last fetch failed.
 	pub problem: Option<String>,
 }
@@ -96,6 +98,7 @@ pub fn load(state: &State, query: HistoryQuery) {
 		view,
 		loading: true,
 		confirm: None,
+		opened: Vec::new(),
 		problem: None,
 	});
 	state.send(Command::History(query));
@@ -807,15 +810,13 @@ fn row_card(state: &State, row: &HistoryRow, asked: bool, first: bool) -> Elemen
 				.child(head)
 				.children(actions),
 		)
-		.children(
-			row.text
-				.as_ref()
-				.map(|text| View().class("pt-1").child(kit::excerpt(text))),
-		);
+		.children(words(state, row, &id_first));
 	if asked {
 		let (yes, no) = (state.clone(), state.clone());
 		let ids = row.ids.clone();
-		let what = if row.ids.len() > 1 {
+		let what = if row.kind == HistoryKind::Speech {
+			"Delete this and its sound for good?".to_owned()
+		} else if row.ids.len() > 1 {
 			format!("Delete all {} for good?", row.ids.len())
 		} else {
 			"Delete this for good?".to_owned()
@@ -869,6 +870,45 @@ fn row_card(state: &State, row: &HistoryRow, asked: bool, first: bool) -> Elemen
 		menu.set(Some(id_first.clone()));
 		EventOutcome::Handled
 	})
+}
+
+/// A row's words: the start of them, or all of them once asked for.
+fn words(state: &State, row: &HistoryRow, id: &str) -> Option<Element> {
+	let text = row.text.as_ref()?;
+	let shown = View().class("pt-1 gap-1");
+	let Some(full) = &row.full else {
+		return Some(shown.child(kit::excerpt(text)));
+	};
+	let panel = state.history;
+	let open = panel
+		.get_untracked()
+		.opened
+		.iter()
+		.any(|opened| opened == id);
+	let more = {
+		let id = id.to_owned();
+		move || {
+			let mut next = panel.get_untracked();
+			if open {
+				next.opened.retain(|opened| *opened != id);
+			} else {
+				next.opened.push(id.clone());
+			}
+			panel.set(next);
+		}
+	};
+	let what = if open { "Show less" } else { "Show all" };
+	Some(
+		shown
+			.child(kit::excerpt(if open { full } else { text }))
+			.child(
+				Button(what)
+					.class(format!("self-start {}", kit::QUIET))
+					.accessibility_label(format!("{what} of what was said at {}", row.time))
+					.test_id(format!("history-more-{id}"))
+					.on_press(more),
+			),
+	)
 }
 
 /// What a row's note means, as a few words after its time: a recorded call
@@ -1269,6 +1309,7 @@ mod tests {
 			time: "14:05".into(),
 			duration: None,
 			text: None,
+			full: None,
 			source: None,
 			hour: 14,
 			play: None,
@@ -1281,6 +1322,54 @@ mod tests {
 		assert!(
 			keep.frame.x < delete.frame.x,
 			"Keep sits to the left of Delete"
+		);
+	}
+
+	#[test]
+	fn long_speech_opens_and_closes_in_place() {
+		let (state, sent) = state();
+		let row = HistoryRow {
+			ids: vec!["rec-1".into(), "rec-2".into()],
+			kind: HistoryKind::Speech,
+			title: "Speech".into(),
+			time: "14:02 – 14:11".into(),
+			duration: Some("9 min".into()),
+			text: Some("We could move it…".into()),
+			full: Some("We could move it to Friday.".into()),
+			source: Some("Microphone".into()),
+			hour: 14,
+			play: Some("sound:a/b".into()),
+			badge: None,
+		};
+		let mut panel = state.history.get_untracked();
+		panel.view = Some(quant_model::HistoryView {
+			rows: vec![row],
+			..quant_model::HistoryView::default()
+		});
+		state.history.set(panel);
+		let mut tester = WidgetTester::new(
+			move || {
+				let state = state.clone();
+				For(move || vec![state.history.get()], Clone::clone, {
+					let state = state.clone();
+					move |panel| rows(&state, &panel)
+				})
+			},
+			700.0,
+			480.0,
+		)
+		.unwrap();
+		tester.get_by_text("We could move it…").unwrap();
+		tester.tap(&Finder::test_id("history-more-rec-1")).unwrap();
+		tester.get_by_text("We could move it to Friday.").unwrap();
+		tester.tap(&Finder::test_id("history-more-rec-1")).unwrap();
+		tester.get_by_text("We could move it…").unwrap();
+		tester.tap(&Finder::test_id("history-play-rec-1")).unwrap();
+		assert_eq!(
+			sent.lock().unwrap().as_slice(),
+			[Command::Play {
+				id: "sound:a/b".into()
+			}]
 		);
 	}
 
