@@ -28,6 +28,7 @@ use quant_model::phone::StatsWindow;
 use super::LoadState;
 use super::State;
 use super::companion;
+use crate::palette::tint;
 use crate::slot;
 use crate::theme;
 
@@ -755,7 +756,7 @@ fn range_meta(
 	}
 	Some(
 		View()
-			.class("gap-1 pt-4 border-t border-[#2A2560]")
+			.class(tint!("gap-1 pt-4 border-t border-edge"))
 			.children(range.map(|text| {
 				Text(text)
 					.class(theme::MUTED)

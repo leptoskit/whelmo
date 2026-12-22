@@ -22,6 +22,7 @@ use super::kit::LABEL;
 use super::kit::MUTED;
 use super::kit::ROW_TITLE;
 use super::kit::SEGMENTS;
+use crate::palette::tint;
 
 /// How long [`Listening::Everything`] can keep sound.
 const KEEP: [(Option<u32>, &str); 4] = [
@@ -122,21 +123,27 @@ fn row(state: &State, choice: Listening, mode: Listening, settings: &CaptureSett
 	let state = state.clone();
 	let mark = View()
 		.class(if on {
-			"w-[18px] h-[18px] mt-px items-center justify-center rounded-[9px] border \
-			 border-[#9D90FF] bg-[#5B4BD6]"
+			tint!(
+				"w-[18px] h-[18px] mt-px items-center justify-center rounded-[9px] border \
+				 border-outline-hover bg-accent"
+			)
 		} else {
-			"w-[18px] h-[18px] mt-px items-center justify-center rounded-[9px] border \
-			 border-[#756BC2] bg-[#0E0C24]"
+			tint!(
+				"w-[18px] h-[18px] mt-px items-center justify-center rounded-[9px] border \
+				 border-outline bg-well"
+			)
 		})
 		.children(on.then(|| View().class("w-[8px] h-[8px] rounded-[4px] bg-white")));
 	Pressable(choice.label())
 		.role(Role::Radio)
 		.aria_checked(on)
 		.class(if on {
-			"flex-row items-start gap-3 px-3 py-2.5 rounded-lg bg-[#221E4F]"
+			tint!("flex-row items-start gap-3 px-3 py-2.5 rounded-lg bg-raised")
 		} else {
-			"flex-row items-start gap-3 px-3 py-2.5 rounded-lg hover:bg-[#221E4F] \
-			 active:bg-[#2C266B]"
+			tint!(
+				"flex-row items-start gap-3 px-3 py-2.5 rounded-lg hover:bg-control-hover \
+				 active:bg-control-press"
+			)
 		})
 		.test_id(format!("capture-listen-{}", name(choice)))
 		.on_press(move || {

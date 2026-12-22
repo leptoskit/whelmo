@@ -8,7 +8,7 @@
 use std::f32::consts::FRAC_PI_2;
 use std::f32::consts::TAU;
 
-use leptoskit::native::Color;
+use leptoskit::native::Paint;
 use leptoskit::native::PathData;
 use leptoskit::native::Stroke;
 use leptoskit::native::StrokeScaling;
@@ -33,7 +33,6 @@ use super::State;
 use super::Tab;
 use super::kit;
 use super::kit::CARD;
-use super::kit::LINK;
 use super::kit::LIST;
 use super::kit::LIST_FIRST;
 use super::kit::LIST_ROW;
@@ -42,22 +41,29 @@ use super::kit::MUTED;
 use super::kit::PRIMARY;
 use super::kit::ROW_TITLE;
 use super::kit::SECONDARY;
+use crate::palette::Hue;
+use crate::palette::tint;
 use crate::theme;
 use crate::theme::Icon;
 
-/// How far back each clip button reaches, in minutes, and how it reads.
-pub(super) const CLIPS: [(u8, &str, &str); 4] = [
-	(1, "1", "min"),
-	(5, "5", "min"),
-	(15, "15", "min"),
-	(60, "1", "hour"),
+/// How far back each clip button reaches, in minutes, how it reads, its
+/// colour, and its edge: warmer is closer to now.
+pub(super) const CLIPS: [(u8, &str, &str, Hue, &str); 4] = [
+	(1, "1", "min", Hue::Coral, tint!("border-coral-line")),
+	(5, "5", "min", Hue::Amber, tint!("border-amber-line")),
+	(15, "15", "min", Hue::Pink, tint!("border-pink-line")),
+	(60, "1", "hour", Hue::Violet, tint!("border-violet-line")),
 ];
+
+/// What the daemon says of Rewind while it records only during calls and
+/// there is none.
+pub(super) const WAITING: &str = "waiting for a call";
 
 /// How long a pause lasts, and what to call it. `None` waits for Resume.
 pub(super) const PAUSES: [(Option<u32>, &str); 3] = [
 	(Some(15), "Pause 15 min"),
 	(Some(60), "Pause 1 hour"),
-	(None, "Until I resume"),
+	(None, "Pause until I resume"),
 ];
 
 /// Where Now points when Rewind is paused or off: the daemon can still save
@@ -65,29 +71,33 @@ pub(super) const PAUSES: [(Option<u32>, &str); 3] = [
 const CLIPS_SAVE: &str = "Audio already recorded can still be saved from Clips.";
 
 /// The focal instrument surface on Now.
-const INSTRUMENT: &str = "gap-3 p-5 rounded-2xl border border-[#3E3785] bg-[#1D1947]";
-/// One precision save key on Now: recessed dark well with a crisp violet
-/// outline.
-const SAVE_KEY: &str = "flex-1 min-w-[104px] items-center justify-center gap-1.5 px-2.5 py-2.5 \
-                        rounded-xl border border-[#9688FA] bg-[#28215C] hover:bg-[#252059] \
-                        hover:border-[#9D90FF] active:bg-[#2C266B]";
+const INSTRUMENT: &str = tint!("gap-3 p-5 rounded-2xl border border-edge-strong bg-raised");
+/// One precision save key on Now. Each reach has its own colour.
+const SAVE_KEY: &str = tint!(
+	"flex-1 min-w-[104px] items-center justify-center gap-1.5 px-2.5 py-2.5 rounded-xl border \
+	 hover:border-outline-hover active:border-ink"
+);
 /// Compact save pill for the Clips tab's quiet save strip.
-const SAVE_COMPACT: &str = "flex-row items-center justify-center gap-1.5 min-h-[30px] px-2.5 py-1 \
-                            rounded-lg border border-[#756BC2] bg-[#17143A] hover:bg-[#252059] \
-                            hover:border-[#9D90FF] active:bg-[#2C266B]";
+const SAVE_COMPACT: &str = tint!(
+	"flex-row items-center justify-center gap-1.5 min-h-[30px] px-2.5 py-1 rounded-lg border \
+	 hover:border-outline-hover active:border-ink"
+);
 
 /// Quiet inline pause button inside the focal instrument.
-const PAUSE_KEY: &str = "min-h-[32px] px-3 py-1 rounded-lg border border-[#756BC2] bg-[#131033] \
-                         text-[#F4F1FF] text-xs font-medium hover:bg-[#252059] \
-                         hover:border-[#9D90FF] active:bg-[#2C266B]";
+const PAUSE_KEY: &str = tint!(
+	"min-h-[32px] px-3 py-1 rounded-lg border border-outline bg-control text-ink text-xs \
+	 font-medium hover:bg-control-hover hover:border-outline-hover active:bg-control-press"
+);
 /// Prominent Resume action while capture is paused.
-const RESUME_CTA: &str = "min-h-[36px] px-4 py-2 rounded-xl border border-[#A79BFF] bg-[#5B4BD6] \
-                          text-white text-[13px] font-semibold hover:bg-[#6656E0] \
-                          active:bg-[#4A3BB8]";
+const RESUME_CTA: &str = tint!(
+	"min-h-[36px] px-4 py-2 rounded-xl border border-outline-hover bg-accent text-white \
+	 text-[13px] font-semibold hover:bg-accent-hover active:bg-accent-press"
+);
 /// Distinct amber-edged button when a source is missing a system permission.
-const PERMISSION_ACTION: &str = "min-h-[32px] px-3 py-1 rounded-lg border border-[#C89643] \
-                                 bg-[#2D2236] text-[#FFD996] text-xs font-semibold \
-                                 hover:bg-[#3A2B45] active:bg-[#3A2B45]";
+const PERMISSION_ACTION: &str = tint!(
+	"min-h-[32px] px-3 py-1 rounded-lg border border-warn-edge bg-warn-soft text-warn text-xs \
+	 font-semibold hover:bg-warn-edge active:bg-warn-edge"
+);
 
 /// What the Now tab shows, as a region key.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -139,6 +149,7 @@ fn view(state: &State, part: &NowPart) -> Element {
 		return View()
 			.class("gap-4")
 			.child(kit::page(
+				Tab::Status,
 				"Now",
 				"whelmo records once this window can reach it.",
 				None,
@@ -150,6 +161,7 @@ fn view(state: &State, part: &NowPart) -> Element {
 	View()
 		.class("gap-4")
 		.child(kit::page(
+			Tab::Status,
 			"Now",
 			"Reach back into recent audio on this computer, or pause capture.",
 			None,
@@ -165,7 +177,7 @@ fn view(state: &State, part: &NowPart) -> Element {
 		.child(
 			View()
 				.class("flex-row items-center justify-center gap-2 pt-0.5")
-				.child(theme::icon(Icon::Shield, "w-3.5 h-3.5 text-[#9A93D0]"))
+				.child(theme::icon(Icon::Shield, tint!("w-3.5 h-3.5 text-meta")))
 				.child(
 					Text(
 						"Your vault is encrypted on this computer. Only agents you approve can \
@@ -196,7 +208,8 @@ fn rewind(sources: &[SourceRow], paused: bool) -> Result<(), String> {
 		return Err("Capture is paused. Resume to keep recording.".to_owned());
 	}
 	match sources.iter().find(|source| source.name == "rewind") {
-		Some(source) if source.running => Ok(()),
+		// Between calls there is earlier audio to save, as there is on Clips.
+		Some(source) if source.running || source.detail.as_deref() == Some(WAITING) => Ok(()),
 		Some(source) => {
 			Err(source
 				.detail
@@ -208,15 +221,10 @@ fn rewind(sources: &[SourceRow], paused: bool) -> Result<(), String> {
 	}
 }
 
-/// One value while Rewind is recording, another while it is off.
-fn either<T>(live: bool, on: T, off: T) -> T {
-	if live { on } else { off }
-}
-
 /// A path stroked as a vector drawing: round caps at the geometry's scale.
-fn stroked(data: PathData, color: Color, width: f32) -> VectorPath {
+fn stroked(data: PathData, width: f32) -> VectorPath {
 	VectorPath::new(data).stroke(
-		Stroke::new(color, width)
+		Stroke::new(Paint::CurrentColor, width)
 			.expect("a positive width")
 			.round()
 			.scaling(StrokeScaling::Drawing),
@@ -224,9 +232,9 @@ fn stroked(data: PathData, color: Color, width: f32) -> VectorPath {
 }
 
 /// A filled circle, the dial's unit of mark.
-fn dot(cx: f32, cy: f32, radius: f32, color: Color) -> VectorPath {
+fn dot(cx: f32, cy: f32, radius: f32) -> VectorPath {
 	let circle = PathData::circle(cx, cy, radius).expect("a positive radius");
-	VectorPath::new(circle).fill(color)
+	VectorPath::new(circle).fill(Paint::CurrentColor)
 }
 
 /// The counter-clockwise sweep from 12 o'clock, its sector fill, and its end.
@@ -244,121 +252,135 @@ fn sweep(minutes: u8) -> (String, String, f32, f32) {
 	(arc, wedge, end_x, end_y)
 }
 
+/// One colour of a drawing. A vector's `CurrentColor` is the one colour that
+/// follows the appearance, so each colour is a layer of its own.
+fn layer(
+	view_box: ViewBox,
+	ink: &'static str,
+	paths: impl IntoIterator<Item = VectorPath>,
+) -> Element {
+	paths
+		.into_iter()
+		.fold(Vector(view_box), Element::path)
+		.class("absolute inset-0")
+		.class(ink)
+		.aria_hidden(true)
+}
+
 /// A proportional 60-minute Rewind dial drawn in native vector primitives.
 ///
-/// Twelve 5-minute graduation dots form the bezel; a continuous violet arc
-/// sweeps counter-clockwise from 12 o'clock by the exact fraction of an hour;
-/// a coral index tip at 12 o'clock marks live "now".
-fn rewind_dial(minutes: u8, live: bool, size: &'static str) -> Element {
+/// Twelve 5-minute graduation dots form the bezel; a continuous arc in the
+/// key's own colour sweeps counter-clockwise from 12 o'clock by the exact
+/// fraction of an hour; a coral index tip at 12 o'clock marks live "now".
+fn rewind_dial(minutes: u8, hue: Hue, live: bool, size: &'static str) -> Element {
 	const CX: f32 = 24.0;
 	const CY: f32 = 24.0;
 	const R: f32 = 16.5;
 
-	let track = Color::rgba(0x81, 0x77, 0xC9, 0xFF);
-	let dim = Color::rgba(0x5B, 0x53, 0xA8, 0xFF);
-	let arc = theme::VIOLET;
-	let wedge = Color::rgba(0x9D, 0x90, 0xFF, 0x2A);
-	let lit = Color::rgba(0xDF, 0xDA, 0xFF, 0xFF);
-	let tip = if live {
-		theme::CORAL
-	} else {
-		Color::rgba(0x72, 0x6B, 0xAD, 0xFF)
-	};
-
 	let view_box = ViewBox::new(0.0, 0.0, 48.0, 48.0).expect("a positive size");
 	let bezel = PathData::circle(CX, CY, R).expect("a positive radius");
-	let mut drawing =
-		Vector(view_box)
-			.class(size)
-			.aria_hidden(true)
-			.path(stroked(bezel.clone(), track, 1.4));
+	let mut rest = vec![stroked(bezel.clone(), 1.4), dot(CX, CY, 1.5)];
+	let mut lit = Vec::new();
 	// Where a partial sweep ends. It sits right beside the coral tip at 12
 	// o'clock, so it is drawn after the tip to stay visible.
-	let mut endpoint = None;
+	let mut end = None;
 
-	if minutes >= 60 {
-		drawing = drawing
-			.path(VectorPath::new(bezel.clone()).fill(wedge))
-			.path(stroked(bezel, arc, 3.2));
+	let wedge = if minutes >= 60 {
+		lit.push(stroked(bezel.clone(), 3.2));
 		// Five subtle shrinking sampled dots echoing Quant's mark.
 		for step in 0..5u8 {
 			let angle = -FRAC_PI_2 + (f32::from(step) + 1.0) * (FRAC_PI_2 / 5.5);
-			drawing = drawing.path(dot(
+			lit.push(dot(
 				CX + 11.4 * angle.cos(),
 				CY + 11.4 * angle.sin(),
 				1.65 - f32::from(step) * 0.18,
-				arc,
 			));
 		}
+		bezel
 	} else {
-		let (arc_path, wedge_path, end_x, end_y) = sweep(minutes);
-		endpoint = Some((end_x, end_y));
-		drawing = drawing
-			.path(
-				VectorPath::new(PathData::parse(&wedge_path).expect("a valid wedge path"))
-					.fill(wedge),
-			)
-			.path(stroked(
-				PathData::parse(&arc_path).expect("a valid arc path"),
-				arc,
-				3.2,
-			));
-	}
+		let (arc, wedge, end_x, end_y) = sweep(minutes);
+		end = Some(dot(end_x, end_y, 2.4));
+		lit.push(stroked(
+			PathData::parse(&arc).expect("a valid arc path"),
+			3.2,
+		));
+		PathData::parse(&wedge).expect("a valid wedge path")
+	};
 
 	// Twelve 5-minute graduation dots around the dial (skipping 12 o'clock).
 	for step in 1..12u8 {
 		let angle = -FRAC_PI_2 - f32::from(step) * (TAU / 12.0);
-		drawing = drawing.path(dot(
+		let mark = dot(
 			CX + R * angle.cos(),
 			CY + R * angle.sin(),
 			if step % 3 == 0 { 1.45 } else { 1.0 },
-			if step * 5 <= minutes { lit } else { dim },
-		));
+		);
+		if step * 5 <= minutes {
+			lit.push(mark);
+		} else {
+			rest.push(mark);
+		}
 	}
 
-	// Center pivot, and the coral live tip leaving the circle like Quant's
-	// tail.
-	drawing = drawing.path(dot(CX, CY, 1.5, dim)).path(stroked(
+	let tip = stroked(
 		PathData::parse("M24 2.6L24 8.2").expect("a valid index tip"),
-		tip,
 		2.8,
-	));
-	// The lit end of a short sweep sits beside the coral tip, so it is the
-	// last mark drawn and a little larger than a graduation dot.
-	if let Some((end_x, end_y)) = endpoint {
-		drawing = drawing.path(dot(end_x, end_y, 2.2, lit));
-	}
-	drawing
+	);
+	let wedge = VectorPath::new(wedge).fill(Paint::CurrentColor);
+	View()
+		.class("relative")
+		.class(size)
+		.aria_hidden(true)
+		.child(layer(view_box, hue.ink(), [wedge]).opacity(0.18))
+		.child(layer(view_box, hue.ink(), rest).opacity(0.6))
+		.child(layer(view_box, hue.ink(), lit))
+		.child(layer(
+			view_box,
+			if live {
+				tint!("text-live")
+			} else {
+				tint!("text-outline")
+			},
+			[tip],
+		))
+		.children(end.map(|end| layer(view_box, hue.ink(), [end])))
 }
 
-/// Quiet directional time-mark in the instrument header: continuous violet
-/// hairline -> sampled dots -> live coral tip.
+/// Quiet directional time-mark in the instrument header: continuous hairline
+/// -> sampled dots -> live coral tip.
 fn rewind_rule(live: bool, paused: bool) -> Element {
-	let line = either(
-		live,
-		Color::rgba(0x75, 0x6B, 0xC2, 0xFF),
-		Color::rgba(0x46, 0x3F, 0x82, 0xFF),
-	);
-	let mark = either(live, theme::VIOLET, Color::rgba(0x5E, 0x56, 0x9C, 0xFF));
-	let tip = if live {
-		theme::CORAL
-	} else if paused {
-		Color::rgba(0xFF, 0xC4, 0x6B, 0xFF)
-	} else {
-		Color::rgba(0x6E, 0x67, 0xA8, 0xFF)
-	};
-
 	let view_box = ViewBox::new(0.0, 0.0, 84.0, 14.0).expect("a positive size");
 	let base =
 		PathData::parse("M2 7H50M10 4.5V9.5M22 5V9M34 4.5V9.5M46 5V9").expect("a valid rule path");
-	let mut drawing = Vector(view_box)
-		.class("w-[84px] h-[14px]")
+	let marks = [(57.0, 1.2), (63.5, 1.55), (70.5, 1.9)].map(|(x, radius)| dot(x, 7.0, radius));
+	View()
+		.class("relative w-[84px] h-[14px]")
 		.aria_hidden(true)
-		.path(stroked(base, line, 1.35));
-	for (x, radius) in [(57.0, 1.2), (63.5, 1.55), (70.5, 1.9)] {
-		drawing = drawing.path(dot(x, 7.0, radius, mark));
-	}
-	drawing.path(dot(79.0, 7.0, 2.7, tip))
+		.child(layer(
+			view_box,
+			tint!("text-outline"),
+			[stroked(base, 1.35)],
+		))
+		.child(layer(
+			view_box,
+			if live {
+				tint!("text-accent-ink")
+			} else {
+				tint!("text-outline")
+			},
+			marks,
+		))
+		.child(layer(
+			view_box,
+			if live {
+				tint!("text-live")
+			} else if paused {
+				tint!("text-warn")
+			} else {
+				tint!("text-outline")
+			},
+			[dot(79.0, 7.0, 2.7)],
+		))
 }
 
 /// The four save durations, as Now's precision keys or Clips' compact pills.
@@ -368,17 +390,17 @@ fn save_keys(state: &State, live: bool, compact: bool) -> Element {
 	let (key, label, amount, unit, dial) = if compact {
 		(
 			SAVE_COMPACT,
-			"flex-row items-center gap-0.5",
-			"text-[13px] font-bold text-[#F4F1FF]",
-			"text-xs font-medium text-[#CFCBF2]",
+			"flex-row items-center gap-1",
+			tint!("text-[13px] font-bold text-ink"),
+			tint!("text-xs font-medium text-body"),
 			"w-[18px] h-[18px]",
 		)
 	} else {
 		(
 			SAVE_KEY,
 			"flex-row items-center gap-1",
-			"text-[16px] leading-5 font-bold text-[#F4F1FF]",
-			"text-[12px] leading-5 font-medium text-[#CFCBF2]",
+			tint!("text-[16px] leading-5 font-bold text-ink"),
+			tint!("text-[12px] leading-5 font-medium text-body"),
 			"w-11 h-11",
 		)
 	};
@@ -388,26 +410,32 @@ fn save_keys(state: &State, live: bool, compact: bool) -> Element {
 		} else {
 			"flex-row flex-wrap gap-2.5"
 		})
-		.children(CLIPS.into_iter().map(|(minutes, amount_text, unit_text)| {
-			let state = state.clone();
-			Pressable(format!("Save the last {amount_text} {unit_text}"))
-				.class(key)
-				.enabled(live)
-				.opacity(if live { 1.0 } else { 0.6 })
-				.test_id(format!("save-{minutes}"))
-				.on_press(move || {
-					state.send(Command::Save {
-						minutes: u32::from(minutes),
-					});
-				})
-				.child(rewind_dial(minutes, live, dial))
-				.child(
-					View()
-						.class(label)
-						.child(Text(amount_text).class(amount))
-						.child(Text(unit_text).class(unit)),
-				)
-		}))
+		.children(
+			CLIPS
+				.into_iter()
+				.map(|(minutes, amount_text, unit_text, hue, edge)| {
+					let state = state.clone();
+					Pressable(format!("Save the last {amount_text} {unit_text}"))
+						.class(key)
+						.class(edge)
+						.class(hue.soft())
+						.enabled(live)
+						.opacity(if live { 1.0 } else { 0.6 })
+						.test_id(format!("save-{minutes}"))
+						.on_press(move || {
+							state.send(Command::Save {
+								minutes: u32::from(minutes),
+							});
+						})
+						.child(rewind_dial(minutes, hue, live, dial))
+						.child(
+							View()
+								.class(label)
+								.child(Text(amount_text).class(amount))
+								.child(Text(unit_text).class(unit)),
+						)
+				}),
+		)
 }
 
 /// Compact inline save buttons for the Clips tab, sharing Now's dial marks
@@ -428,40 +456,40 @@ fn instrument_card(
 	// Saving may fall back to the daemon when Rewind hasn't reported, but the
 	// instrument only calls itself live while Rewind is actually recording.
 	let live = !paused && rewind.is_some_and(|source| source.running);
-	let waiting = rewind.is_some_and(|s| s.detail.as_deref() == Some("waiting for a call"));
+	let waiting = rewind.is_some_and(|s| s.detail.as_deref() == Some(WAITING));
 	let (word, dot, ink, subtitle) = if paused {
 		(
 			"Paused",
-			"w-2.5 h-2.5 rounded-[5px] bg-[#FFC46B]",
-			"text-xs font-semibold text-[#FFC46B]",
+			tint!("w-2.5 h-2.5 rounded-[5px] bg-warn"),
+			tint!("text-xs font-semibold text-warn"),
 			"Capture paused across all sources",
 		)
 	} else if live {
 		(
 			"Live",
-			"w-2.5 h-2.5 rounded-[5px] bg-[#FF7A59] animate-pulse",
-			"text-xs font-semibold text-[#FF957A]",
+			tint!("w-2.5 h-2.5 rounded-[5px] bg-live animate-pulse"),
+			tint!("text-xs font-semibold text-coral"),
 			"Saved clips are transcribed on this computer.",
 		)
 	} else if waiting {
 		(
 			"Waiting",
-			"w-2.5 h-2.5 rounded-[5px] border border-[#8E86D8]",
-			"text-xs font-semibold text-[#B4AEE0]",
-			"Rewind starts when a call is detected",
+			tint!("w-2.5 h-2.5 rounded-[5px] border border-outline"),
+			tint!("text-xs font-semibold text-muted"),
+			"Only audio already recorded can be saved. Rewind starts again with your next call.",
 		)
 	} else if rewind.is_some() {
 		(
 			"Off",
-			"w-2.5 h-2.5 rounded-[5px] border border-[#8E86D8]",
-			"text-xs font-semibold text-[#B4AEE0]",
+			tint!("w-2.5 h-2.5 rounded-[5px] border border-outline"),
+			tint!("text-xs font-semibold text-muted"),
 			"Rewind is turned off",
 		)
 	} else {
 		(
 			"Waiting",
-			"w-2.5 h-2.5 rounded-[5px] border border-[#8E86D8]",
-			"text-xs font-semibold text-[#B4AEE0]",
+			tint!("w-2.5 h-2.5 rounded-[5px] border border-outline"),
+			tint!("text-xs font-semibold text-muted"),
 			"Rewind hasn't reported yet",
 		)
 	};
@@ -474,9 +502,9 @@ fn instrument_card(
 				.child(View().class(dot))
 				.child(
 					Text("Save the last")
-						.class("text-[15px] leading-5 font-semibold text-[#F4F1FF]"),
+						.class(tint!("text-[15px] leading-5 font-semibold text-ink")),
 				)
-				.child(Text("·").class("text-xs text-[#756BC2]"))
+				.child(Text("·").class(tint!("text-xs text-meta")))
 				.child(Text(word).class(ink)),
 		)
 		.child(rewind_rule(live, paused));
@@ -490,8 +518,6 @@ fn instrument_card(
 	if let Err(reason) = saving {
 		card = if paused {
 			card.child(paused_banner(state, &reason))
-		} else if waiting {
-			card.child(Text(subtitle).class(META))
 		} else {
 			card.child(View().test_id("save-blocked").child(kit::note(
 				"Rewind is inactive",
@@ -511,19 +537,19 @@ fn instrument_card(
 /// Why nothing can be saved while paused, with Resume front and center.
 fn paused_banner(state: &State, reason: &str) -> Element {
 	View()
-		.class(
-			"flex-row flex-wrap items-center gap-3 p-3 rounded-xl border border-[#7A5D28] \
-			 bg-[#261D36]",
-		)
-		.child(theme::icon(Icon::Clock, "w-5 h-5 text-[#FFC46B]"))
+		.class(tint!(
+			"flex-row flex-wrap items-center gap-3 p-3 rounded-xl border border-warn-edge \
+			 bg-warn-soft"
+		))
+		.child(theme::icon(Icon::Clock, tint!("w-5 h-5 text-warn")))
 		.child(
 			View()
 				.class("flex-1 min-w-[180px] gap-0.5")
 				.child(
 					Text("Rewind is inactive")
-						.class("text-[13px] leading-5 font-semibold text-[#FFC46B]"),
+						.class(tint!("text-[13px] leading-5 font-semibold text-warn")),
 				)
-				.child(Text(reason).class("text-xs leading-4 text-[#E4E0FA]"))
+				.child(Text(reason).class(tint!("text-xs leading-4 text-body")))
 				.child(Text(CLIPS_SAVE).class(META)),
 		)
 		.child(resume_button(state, RESUME_CTA, "resume"))
@@ -532,10 +558,10 @@ fn paused_banner(state: &State, reason: &str) -> Element {
 /// Quiet inline pause control at the base of the focal instrument.
 fn instrument_pause_bar(state: &State) -> Element {
 	View()
-		.class(
-			"flex-row flex-wrap items-center justify-between gap-2 pt-3 border-t border-[#312B6B]",
-		)
-		.child(Text("Off the record").class("text-xs font-medium text-[#B4AEE0]"))
+		.class(tint!(
+			"flex-row flex-wrap items-center justify-between gap-2 pt-3 border-t border-edge"
+		))
+		.child(Text("Off the record").class(tint!("text-xs font-medium text-muted")))
 		.child(pause_actions(state, "", PAUSE_KEY))
 }
 
@@ -552,7 +578,7 @@ fn recording_action(state: &State, command: Command) -> impl Fn() + Send + Sync 
 		{
 			state.send(command.clone());
 		} else {
-			state.unlocking.set(true);
+			state.ask_to_unlock();
 		}
 	}
 }
@@ -563,18 +589,13 @@ fn pause_actions(state: &State, prefix: &str, class: &'static str) -> Element {
 	View()
 		.class("flex-row flex-wrap items-center gap-2")
 		.children(PAUSES.into_iter().map(|(minutes, label)| {
-			let action = Button(label)
+			Button(label)
 				.class(class)
 				.test_id(match minutes {
 					Some(minutes) => format!("{prefix}pause-{minutes}"),
 					None => format!("{prefix}pause-off"),
 				})
-				.on_press(recording_action(state, Command::Pause { minutes }));
-			if minutes.is_none() {
-				action.accessibility_label("Pause until I resume")
-			} else {
-				action
-			}
+				.on_press(recording_action(state, Command::Pause { minutes }))
 		}))
 }
 
@@ -589,12 +610,16 @@ fn resume_button(state: &State, class: &'static str, test: impl Into<String>) ->
 fn recent(state: &State, moments: &[Moment], open: bool) -> Element {
 	let all = state.clone();
 	let group = kit::group(
-		"RECENT CLIPS",
+		"Recent clips",
 		Some(
-			Button("All clips")
-				.class(LINK)
+			Pressable("All clips")
+				.class("flex-row items-center gap-1 min-h-[32px]")
 				.test_id("all-clips")
-				.on_press(move || all.tab.set(Tab::Moments)),
+				.on_press(move || all.tab.set(Tab::Moments))
+				.child(
+					Text("All clips").class(tint!("text-[13px] leading-5 font-medium text-link")),
+				)
+				.child(theme::icon(Icon::Forward, tint!("w-3.5 h-3.5 text-link"))),
 		),
 	);
 	if moments.is_empty() {
@@ -640,27 +665,28 @@ pub(super) fn clip_row(
 			.child(
 				Pressable(format!("Play {}", moment.title))
 					.class(if moment.playable {
-						"flex-row items-center gap-1.5 min-h-[32px] px-3 rounded-lg border \
-						 border-[#756BC2] bg-[#1E1A4A] hover:bg-[#2A2466] active:bg-[#2A2466]"
+						tint!(
+							"flex-row items-center gap-1.5 min-h-[32px] px-3 rounded-lg border \
+							 border-outline bg-control hover:bg-control-hover \
+							 active:bg-control-hover"
+						)
 					} else {
-						"flex-row items-center gap-1.5 min-h-[32px] px-3 rounded-lg border \
-						 border-[#3A3380] opacity-50"
+						tint!(
+							"flex-row items-center gap-1.5 min-h-[32px] px-3 rounded-lg border \
+							 border-edge-strong opacity-50"
+						)
 					})
 					.enabled(moment.playable)
 					.test_id(format!("play-{id}"))
 					.on_press(move || play.send(Command::Play { id: id.clone() }))
-					.child(theme::icon(Icon::Play, "w-3.5 h-3.5 text-[#F4F1FF]"))
-					.child(Text("Play").class("text-[13px] font-medium text-[#F4F1FF]")),
+					.child(theme::icon(Icon::Play, tint!("w-3.5 h-3.5 text-ink")))
+					.child(Text("Play").class(tint!("text-[13px] font-medium text-ink"))),
 			)
 			.children(more)
 	});
 	View()
 		.class(if first { LIST_FIRST } else { LIST_ROW })
-		.child(if call {
-			theme::tile(Icon::Call)
-		} else {
-			theme::tile(Icon::Clip)
-		})
+		.child(theme::tile(if call { Icon::Call } else { Icon::Clip }))
 		.child(
 			View()
 				.class("flex-1 gap-1")
@@ -699,6 +725,13 @@ fn describe(name: &str) -> (&'static str, Icon) {
 fn source_tile(state: &State, source: &SourceRow, paused: bool) -> Element {
 	let (name, icon) = describe(&source.name);
 	let needs_permission = source.settings.is_some();
+	let hue = if needs_permission {
+		Hue::Amber
+	} else if source.name == "rewind" {
+		Tab::Status.hue()
+	} else {
+		icon.hue()
+	};
 	let running = source.running && !paused;
 	let state = state.clone();
 	// One word for what this source is doing, shared by the status pill and
@@ -709,7 +742,7 @@ fn source_tile(state: &State, source: &SourceRow, paused: bool) -> Element {
 		"Paused"
 	} else if running {
 		"On"
-	} else if source.detail.as_deref() == Some("waiting for a call") {
+	} else if source.detail.as_deref() == Some(WAITING) {
 		"Waiting"
 	} else {
 		"Off"
@@ -722,11 +755,14 @@ fn source_tile(state: &State, source: &SourceRow, paused: bool) -> Element {
 		None => "Off".to_owned(),
 	};
 	let frame = if needs_permission {
-		"flex-1 min-w-[210px] gap-1.5 px-4 py-3 rounded-xl border border-[#7A5D28] bg-[#1E1838]"
+		tint!(
+			"flex-1 min-w-[210px] gap-1.5 px-4 py-3 rounded-xl border border-warn-edge \
+			 bg-warn-soft"
+		)
 	} else if running {
-		"flex-1 min-w-[210px] gap-1.5 px-4 py-3 rounded-xl border border-[#2F2A6B] bg-[#17143A]"
+		tint!("flex-1 min-w-[210px] gap-1.5 px-4 py-3 rounded-xl border border-edge bg-card")
 	} else {
-		"flex-1 min-w-[210px] gap-1.5 px-4 py-3 rounded-xl border border-[#2A2560] bg-[#120F2E]"
+		tint!("flex-1 min-w-[210px] gap-1.5 px-4 py-3 rounded-xl border border-edge bg-sunken")
 	};
 	// A tile opens its settings in Capture, unless it needs a system
 	// permission.
@@ -735,39 +771,36 @@ fn source_tile(state: &State, source: &SourceRow, paused: bool) -> Element {
 	} else {
 		let open = state.clone();
 		Pressable(format!("{name} settings, {status}"))
-			.class(format!("{frame} hover:border-[#756BC2]"))
+			.class(frame)
+			.class(tint!("hover:border-outline"))
 			.test_id(format!("source-open-{}", source.name))
 			.on_press(move || open.tab.set(Tab::Capture))
 	};
 	let head = View()
 		.class("flex-row items-center gap-2")
-		.child(theme::icon(
-			icon,
-			if needs_permission {
-				"w-4 h-4 text-[#FFC46B]"
-			} else if running {
-				"w-4 h-4 text-[#B7AEFF]"
-			} else {
-				"w-4 h-4 text-[#9A93D0]"
-			},
-		))
-		.child(Text(name).class("flex-1 text-[13px] font-semibold text-[#F4F1FF]"))
+		.child(
+			View()
+				.class("w-7 h-7 items-center justify-center rounded-lg")
+				.class(hue.soft())
+				.child(theme::icon(icon, "w-4 h-4").class(hue.ink())),
+		)
+		.child(Text(name).class(tint!("flex-1 text-[13px] font-semibold text-ink")))
 		.child(if needs_permission {
 			View()
 				.class("flex-row items-center gap-1")
-				.child(theme::icon(Icon::Warn, "w-3.5 h-3.5 text-[#FFC46B]"))
-				.child(Text("Permission").class("text-xs font-semibold text-[#FFC46B]"))
+				.child(theme::icon(Icon::Warn, tint!("w-3.5 h-3.5 text-warn")))
+				.child(Text("Permission").class(tint!("text-xs font-semibold text-warn")))
 		} else {
 			kit::status(running, status)
 		})
 		.children(
-			(!needs_permission).then(|| theme::icon(Icon::Forward, "w-3.5 h-3.5 text-[#9A93D0]")),
+			(!needs_permission).then(|| theme::icon(Icon::Forward, tint!("w-3.5 h-3.5 text-meta"))),
 		);
 
 	tile = tile.child(head).child(
 		Text(detail)
 			.class(if needs_permission {
-				"text-xs leading-4 text-[#E4D7C5]"
+				tint!("text-xs leading-4 text-warn")
 			} else {
 				META
 			})
@@ -791,17 +824,17 @@ fn sources(state: &State, sources: &[SourceRow], paused: bool) -> Element {
 	let blocked = sources.iter().filter(|s| s.settings.is_some()).count();
 	let summary = match (sources.is_empty(), paused, blocked) {
 		(true, ..) => None,
-		(_, true, _) => Some(Text("All paused").class("text-xs font-medium text-[#FFC46B]")),
+		(_, true, _) => Some(Text("All paused").class(tint!("text-xs font-medium text-warn"))),
 		(_, _, 1) => {
 			Some(
 				Text(format!("{active} on · 1 needs permission"))
-					.class("text-xs font-medium text-[#FFC46B]"),
+					.class(tint!("text-xs font-medium text-warn")),
 			)
 		}
 		(_, _, blocked) if blocked > 1 => {
 			Some(
 				Text(format!("{active} on · {blocked} need permission"))
-					.class("text-xs font-medium text-[#FFC46B]"),
+					.class(tint!("text-xs font-medium text-warn")),
 			)
 		}
 		_ => Some(Text(format!("{active} of {} on", sources.len())).class(META)),
@@ -809,10 +842,10 @@ fn sources(state: &State, sources: &[SourceRow], paused: bool) -> Element {
 
 	let rows = sources.chunks(2).map(|pair| {
 		View()
-			.class("flex-row flex-wrap gap-2.5")
+			.class("flex-row flex-wrap gap-2")
 			.children(pair.iter().map(|source| source_tile(state, source, paused)))
 	});
-	kit::group("WHAT WHELMO RECORDS", summary)
+	kit::group("What whelmo records", summary)
 		.children(rows)
 		.children(
 			sources
@@ -827,7 +860,7 @@ pub(super) fn pause_row(state: &State, paused: bool, prefix: &str) -> Element {
 	if paused {
 		return View()
 			.class("flex-row flex-wrap items-center gap-3")
-			.child(theme::icon(Icon::Clock, "w-5 h-5 text-[#FFC46B]"))
+			.child(theme::icon(Icon::Clock, tint!("w-5 h-5 text-warn")))
 			.child(
 				View()
 					.class("flex-1 gap-0.5")
@@ -990,9 +1023,9 @@ mod tests {
 	#[test]
 	fn dials_parse_for_every_clip_duration_and_sweep_the_right_sector() {
 		assert_eq!(CLIPS.map(|(minutes, ..)| minutes), [1, 5, 15, 60]);
-		for (minutes, ..) in CLIPS {
-			let _ = rewind_dial(minutes, true, "w-9 h-9");
-			let _ = rewind_dial(minutes, false, "w-9 h-9");
+		for (minutes, _, _, hue, _) in CLIPS {
+			let _ = rewind_dial(minutes, hue, true, "w-9 h-9");
+			let _ = rewind_dial(minutes, hue, false, "w-9 h-9");
 			if minutes < 60 {
 				let (arc, wedge, x, y) = sweep(minutes);
 				assert!(PathData::parse(&arc).is_ok(), "arc for {minutes}m");

@@ -179,6 +179,7 @@ pub(crate) fn job_for(command: Command) -> Option<Job> {
 			return None;
 		}
 		Command::OpenAtLogin { enabled } => Job::OpenAtLogin(enabled),
+		Command::Appearance { choice } => Job::Appearance(choice),
 		Command::TouchIdChallenge => Job::TouchIdChallenge,
 		Command::UnlockWithDevice {
 			device,

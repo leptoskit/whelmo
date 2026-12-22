@@ -94,6 +94,8 @@ pub use rewind::Track;
 pub use speech_permission::authorize_speech;
 pub use transcribe::Transcribe;
 pub use transcribe::ready as transcriber_ready;
+#[cfg(target_os = "macos")]
+pub use transcribe::rehearse_speech;
 pub use transcribe::transcribe;
 #[cfg(windows)]
 use win as sys;

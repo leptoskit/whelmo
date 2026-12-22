@@ -84,8 +84,9 @@ pub enum CaptureAction {
 	/// `words` and `everything` listening modes.
 	/// Run this in a terminal in your Mac login session using the same
 	/// installed quant executable as the daemon. macOS prompts if it has no
-	/// decision yet. This action needs no vault or daemon connection and
-	/// records no audio.
+	/// decision yet. It then transcribes a sentence made by the Mac's own
+	/// voice, to show that it works. This action needs no vault or daemon
+	/// connection and records no audio.
 	AuthorizeSpeech,
 }
 
@@ -311,6 +312,11 @@ fn authorize_speech() -> Result<()> {
 	);
 	quant_capture_macos::authorize_speech().map_err(anyhow::Error::msg)?;
 	println!("macOS reports Speech Recognition is authorized for this invocation.");
+	println!("Trying it on a sentence made by this Mac's own voice…");
+	let heard = quant_capture_macos::rehearse_speech()
+		.map_err(anyhow::Error::msg)
+		.context("macOS allows it, but no transcript came back")?;
+	println!("It works. whelmo wrote down: \"{heard}\"");
 	Ok(())
 }
 

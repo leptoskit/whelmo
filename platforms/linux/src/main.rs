@@ -24,10 +24,13 @@ mod application {
 
 	use leptoskit::gtk::GtkBackend;
 	use leptoskit::gtk::gtk;
+	use leptoskit::gtk::gtk::gio;
 	use leptoskit::gtk::gtk::prelude::*;
+	use leptoskit::native::Appearance;
 	use leptoskit::native::RiveEnvironment;
 	use leptoskit::wasm::WasmHost;
 	use leptoskit_bridge_ffi::app::PluginHost;
+	use quant_service::appearance::Opening;
 
 	use super::runtime;
 
@@ -38,6 +41,12 @@ mod application {
 	const INITIAL_HEIGHT: i32 = 860;
 	/// How often a development session checks for a rebuilt guest.
 	const DEVELOPMENT_POLL: std::time::Duration = std::time::Duration::from_millis(100);
+	/// How often a new window checks that its guest has heard the kept choice
+	/// of light or dark.
+	const APPEARANCE_POLL: Duration = Duration::from_millis(100);
+	/// The portal's names for the desktop's light or dark setting.
+	const APPEARANCE: &str = "org.freedesktop.appearance";
+	const COLOR_SCHEME: &str = "color-scheme";
 
 	pub(super) fn run() -> runtime::AppResult<()> {
 		gtk::init()?;
@@ -56,6 +65,9 @@ mod application {
 			&mut host,
 			quant_service::window::plugin(&context.cache_dir)?,
 		)?;
+		let portal = settings_portal();
+		let opening = Opening::new(system_is_dark(portal.as_ref()));
+		host.set_dark_mode(opening.dark());
 		host.start(INITIAL_WIDTH as f32, INITIAL_HEIGHT as f32)?;
 
 		let host = Rc::new(RefCell::new(host));
@@ -85,6 +97,7 @@ mod application {
 		install_events(&host, &window, &failure, &frames, &wake);
 
 		install_viewport(&host, &window, &frames, &wake);
+		install_appearance(&host, portal.as_ref(), opening);
 		let (settings, motion_listener) = install_rive_environment(&window, &frames);
 		install_development(&host, &plugins, &wasm, &context.cache_dir, &frames, &wake);
 
@@ -412,6 +425,102 @@ mod application {
 			});
 			self.callback.replace(Some(callback));
 		}
+	}
+
+	/// The settings portal GNOME, KDE and other desktops share. `None` where
+	/// there is no session bus.
+	fn settings_portal() -> Option<gio::DBusProxy> {
+		gio::DBusProxy::for_bus_sync(
+			gio::BusType::Session,
+			gio::DBusProxyFlags::DO_NOT_LOAD_PROPERTIES,
+			None,
+			"org.freedesktop.portal.Desktop",
+			"/org/freedesktop/portal/desktop",
+			"org.freedesktop.portal.Settings",
+			gio::Cancellable::NONE,
+		)
+		.ok()
+	}
+
+	/// The portal's colour scheme: dark, light, or no preference.
+	fn scheme(value: &gtk::glib::Variant) -> Option<bool> {
+		let mut value = value.clone();
+		while let Some(inner) = value.as_variant() {
+			value = inner;
+		}
+		match value.get::<u32>() {
+			Some(1) => Some(true),
+			Some(2) => Some(false),
+			_ => None,
+		}
+	}
+
+	/// Whether the desktop is set to dark, or its theme is a dark one.
+	fn system_is_dark(portal: Option<&gio::DBusProxy>) -> bool {
+		const WAIT_MS: i32 = 500;
+		let asked = portal.and_then(|portal| {
+			let reply = portal
+				.call_sync(
+					"Read",
+					Some(&(APPEARANCE, COLOR_SCHEME).to_variant()),
+					gio::DBusCallFlags::NONE,
+					WAIT_MS,
+					gio::Cancellable::NONE,
+				)
+				.ok()?;
+			scheme(&reply.try_child_value(0)?)
+		});
+		asked.unwrap_or_else(|| {
+			gtk::Settings::default().is_some_and(|settings| {
+				settings.is_gtk_application_prefer_dark_theme()
+					|| settings
+						.gtk_theme_name()
+						.is_some_and(|name| name.to_ascii_lowercase().ends_with("-dark"))
+			})
+		})
+	}
+
+	/// Follows the desktop's setting as it changes. The person's own choice in
+	/// the window wins over it, and the surface keeps the two apart.
+	fn install_appearance(host: &Host, portal: Option<&gio::DBusProxy>, opening: Opening) {
+		if let Some(portal) = portal {
+			let weak = Rc::downgrade(host);
+			portal.connect_local("g-signal", false, move |values| {
+				let signal = values.get(2)?.get::<String>().ok()?;
+				let change = values.get(3)?.get::<gtk::glib::Variant>().ok()?;
+				let named = |at, name| {
+					change
+						.try_child_value(at)
+						.is_some_and(|value| value.str() == Some(name))
+				};
+				if signal == "SettingChanged"
+					&& named(0, APPEARANCE)
+					&& named(1, COLOR_SCHEME)
+					&& let Some(host) = weak.upgrade()
+				{
+					let dark = change.try_child_value(2).and_then(|value| scheme(&value));
+					host.borrow_mut().set_dark_mode(dark.unwrap_or(false));
+				}
+				None
+			});
+		}
+
+		if opening.follows_system() {
+			return;
+		}
+		// The first frames borrowed the system's place for the kept choice.
+		// Give it back once the guest shows that choice itself.
+		let weak = Rc::downgrade(host);
+		gtk::glib::timeout_add_local(APPEARANCE_POLL, move || {
+			let Some(host) = weak.upgrade() else {
+				return gtk::glib::ControlFlow::Break;
+			};
+			if host.borrow().surface().appearance() == Appearance::System {
+				return gtk::glib::ControlFlow::Continue;
+			}
+			host.borrow_mut().set_dark_mode(opening.system());
+			gtk::glib::ControlFlow::Break
+		});
 	}
 
 	fn install_rive_environment(

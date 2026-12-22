@@ -212,6 +212,8 @@ pub enum Job {
 	PhoneLink,
 	/// Register or unregister opening Quant at login off the UI thread.
 	OpenAtLogin(bool),
+	/// Show the window light, dark, or as the computer is set.
+	Appearance(quant_model::Appearance),
 	/// Look through what was captured.
 	History(HistoryQuery),
 	/// Recent calls for the owner.
@@ -538,6 +540,7 @@ impl Worker {
 			job,
 			Job::TouchIdChallenge
 				| Job::OpenAtLogin(_)
+				| Job::Appearance(_)
 				| Job::PhoneLink
 				| Job::History(_)
 				| Job::Calls
@@ -721,6 +724,13 @@ impl Worker {
 			Job::OpenAtLogin(enabled) => {
 				let now = crate::autostart::set_registered(enabled);
 				self.shared.update(|s| s.opens_at_login = now);
+				Ok(Done::Quiet)
+			}
+			Job::Appearance(choice) => {
+				self.shared.update(|s| s.appearance = choice);
+				let path = crate::appearance::path(&self.config.identity);
+				crate::appearance::store(&path, choice)
+					.map_err(|error| format!("This choice won't be remembered: {error}"))?;
 				Ok(Done::Quiet)
 			}
 			Job::History(query) => self.history(query).await,

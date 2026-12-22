@@ -55,6 +55,9 @@ mod other {
 			Vec::new()
 		}
 
+		/// The window's runner sets its own appearance.
+		pub fn dress(&mut self, _: quant_model::Appearance) {}
+
 		/// Nothing to show.
 		pub fn show(&mut self, _: &quant_model::Snapshot) {}
 
@@ -122,7 +125,11 @@ mod macos {
 	use leptoskit_plugin_tray::TrayId;
 	use objc2::MainThreadMarker;
 	use objc2::sel;
+	use objc2_app_kit::NSAppearance;
+	use objc2_app_kit::NSAppearanceNameAqua;
+	use objc2_app_kit::NSAppearanceNameDarkAqua;
 	use objc2_app_kit::NSApplication;
+	use quant_model::Appearance;
 	use quant_model::Link;
 	use quant_model::Snapshot;
 
@@ -150,6 +157,7 @@ mod macos {
 	pub struct Desktop {
 		tray: Option<Tray>,
 		looked_until: Option<Instant>,
+		appearance: Option<Appearance>,
 	}
 
 	struct Tray {
@@ -175,6 +183,7 @@ mod macos {
 			Self {
 				tray,
 				looked_until: None,
+				appearance: None,
 			}
 		}
 
@@ -205,8 +214,34 @@ mod macos {
 			actions
 		}
 
+		/// Show the app's windows light, dark, or as the Mac is set. This
+		/// reaches the title bar and system controls as well as the guest,
+		/// which follows its window. The Mac's own setting stays as it is.
+		#[allow(
+			unused_unsafe,
+			reason = "some objc2 releases mark these constants safe"
+		)]
+		pub fn dress(&mut self, choice: Appearance) {
+			if self.appearance == Some(choice) {
+				return;
+			}
+			let Some(main) = MainThreadMarker::new() else {
+				return;
+			};
+			// SAFETY: both are constant strings AppKit sets up as it loads.
+			let name = match choice {
+				Appearance::System => None,
+				Appearance::Light => Some(unsafe { NSAppearanceNameAqua }),
+				Appearance::Dark => Some(unsafe { NSAppearanceNameDarkAqua }),
+			};
+			let appearance = name.and_then(NSAppearance::appearanceNamed);
+			NSApplication::sharedApplication(main).setAppearance(appearance.as_deref());
+			self.appearance = Some(choice);
+		}
+
 		/// Bring the menu in step with a snapshot.
 		pub fn show(&mut self, snapshot: &Snapshot) {
+			self.dress(snapshot.appearance);
 			if let Some(tray) = &mut self.tray
 				&& let Err(error) = tray.show(snapshot)
 			{

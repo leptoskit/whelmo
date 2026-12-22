@@ -58,9 +58,15 @@ pub fn start(config: Config) -> std::io::Result<Handle> {
 		return Ok(handle);
 	}
 	let shared = Arc::new(Shared::default());
-	shared.update(|s| s.opens_at_login = crate::autostart::is_registered());
+	let appearance = crate::appearance::load(&crate::appearance::path(&config.identity));
+	shared.update(|s| {
+		s.opens_at_login = crate::autostart::is_registered();
+		s.appearance = appearance;
+	});
 	shared.set_notify(Arc::new(crate::desktop::poll_soon));
-	let desktop = Desktop::install(Arc::clone(&shared));
+	let mut desktop = Desktop::install(Arc::clone(&shared));
+	// Before the window can open, so its first frame is the right one.
+	desktop.dress(appearance);
 	let (jobs, worker) = daemon::spawn(config, Arc::clone(&shared))?;
 	let handle = Handle { shared, jobs };
 	CORE.with_borrow_mut(|core| {

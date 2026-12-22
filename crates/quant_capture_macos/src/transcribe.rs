@@ -298,6 +298,35 @@ fn heard_nothing(error: &objc2_foundation::NSError) -> bool {
 	error.code() == 1110 && error.domain().to_string() == "kAFAssistantErrorDomain"
 }
 
+/// Have the system's voice say a sentence into a file and transcribe that,
+/// the way the daemon transcribes: on a thread of its own, with nothing
+/// running the main queue. Records nothing and plays nothing.
+#[cfg(target_os = "macos")]
+pub fn rehearse_speech() -> Result<String, String> {
+	let temp = tempfile::Builder::new()
+		.prefix("quant-clip-")
+		.suffix(".m4a")
+		.tempfile()
+		.map_err(|e| e.to_string())?;
+	let spoken = std::process::Command::new("/usr/bin/say")
+		.args(["--data-format=aac", "-o"])
+		.arg(temp.path())
+		.arg("We agreed to ship on Friday.")
+		.status()
+		.map_err(|e| format!("could not make a test sentence: {e}"))?;
+	if !spoken.success() {
+		return Err("could not make a test sentence with `say`".to_owned());
+	}
+	let clip = std::fs::read(temp.path()).map_err(|e| e.to_string())?;
+	let heard = std::thread::spawn(move || apple(&clip))
+		.join()
+		.map_err(|_| "the speech recognizer crashed".to_owned())??;
+	if heard.is_empty() {
+		return Err("the recognizer heard nothing in a test sentence".to_owned());
+	}
+	Ok(heard)
+}
+
 /// Apple's recognizer is only available on macOS.
 #[cfg(not(capture))]
 fn apple(m4a: &[u8]) -> Result<String, String> {

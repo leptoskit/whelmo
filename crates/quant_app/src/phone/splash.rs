@@ -1,4 +1,5 @@
-//! The first frame matches the system launch image. The sun then rises a
+//! The first frame matches the system launch image, which is night whether the
+//! app is light or dark. The sun then rises a
 //! little above the wave and settles as the wordmark appears.
 
 use leptoskit::native::Transform;
@@ -16,7 +17,8 @@ use crate::theme;
 /// [`crate::phone::State::splash`] clears.
 pub fn splash() -> Element {
 	View()
-		.class("absolute inset-0 items-center justify-center bg-[#0E0C24]")
+		.class("absolute inset-0 items-center justify-center")
+		.class(theme::NIGHT)
 		.test_id("splash")
 		.exiting(Presence::fade().scale(1.04).duration(360.0))
 		.child(
@@ -39,7 +41,7 @@ pub fn splash() -> Element {
 				)
 				.child(
 					Text("Your life, measured. Yours alone.")
-						.class(theme::MUTED)
+						.class("text-sm leading-5 text-[#C2B9F0]")
 						.entering(
 							Presence::fade()
 								.slide_by(0.0, 14.0)

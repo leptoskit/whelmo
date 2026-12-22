@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- whelmo is dark whatever the phone is set to: the window and its bars
-         are the app's own night before the first screen draws. -->
+    <!-- The launch screen is night whether whelmo is light or dark, so the
+         window and its bars are too until the first screen draws. Leptoskit
+         then colours the bars to match the screen. -->
     <color name="night">#0E0C24</color>
     <style name="LeptosKitTheme" parent="android:style/Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/night</item>
