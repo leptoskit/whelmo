@@ -12,7 +12,7 @@
 //! [`crate::ui`] checks what the window draws.
 
 /// `(name, light, dark)`.
-pub const COLOURS: [(&str, &str, &str); 85] = [
+pub const COLOURS: [(&str, &str, &str); 87] = [
 	// The window and the phone screen, behind everything.
 	("window", "#F7F4FF", "#120B33"),
 	// The desktop sidebar.
@@ -131,6 +131,8 @@ pub const COLOURS: [(&str, &str, &str); 85] = [
 	("amber-line", "#B07A12", "#A8803A"),
 	("pink-line", "#C84FA5", "#BE5CB4"),
 	("violet-line", "#8572D6", "#8A7AE6"),
+	("blue-line", "#4A80DC", "#5C8FE0"),
+	("cyan-line", "#2A8BA8", "#3F97B5"),
 ];
 
 /// Room for the longest class string once its colours are written out.
@@ -531,7 +533,14 @@ mod tests {
 		for surface in ["card", "raised", "bad-soft"] {
 			check("danger-edge", surface, 3.0);
 		}
-		for line in ["coral-line", "amber-line", "pink-line", "violet-line"] {
+		for line in [
+			"coral-line",
+			"amber-line",
+			"pink-line",
+			"violet-line",
+			"blue-line",
+			"cyan-line",
+		] {
 			check(line, "pink-wash", 3.0);
 			check(line, "violet-wash", 3.0);
 		}

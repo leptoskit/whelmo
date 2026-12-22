@@ -1,6 +1,6 @@
-//! The [`AppService`] the host polls on the UI thread while the window's
-//! guest runs. It routes the guest's calls to the core's worker and answers
-//! them as results arrive.
+//! The [`AppService`] the host polls on the UI thread while a view's guest
+//! runs. It routes the guest's calls to the core's worker and answers them as
+//! results arrive. The window and the panel each have one, over the same core.
 
 use std::collections::HashMap;
 use std::task::Context;
@@ -19,6 +19,7 @@ use leptoskit_wasm::WasmHost;
 use quant_model::Command;
 use quant_model::Reply;
 use quant_model::Snapshot;
+use quant_model::Surface;
 use zeroize::Zeroizing;
 
 use crate::daemon::Config;
@@ -39,23 +40,27 @@ pub fn start(
 	}
 	let core = crate::resident::start(config).map_err(|_| Error::Native)?;
 	Ok(Box::new(Service {
+		view: core.shared.view(),
+		surface: crate::resident::take_surface(),
 		core,
 		plugin,
 		watchers: Vec::new(),
 		commands: HashMap::new(),
-		next_ticket: 0,
 		snapshot: Snapshot::default(),
 	}))
 }
 
 struct Service {
 	core: Handle,
+	/// This view's waker in the core.
+	view: u64,
+	/// Which view the guest draws.
+	surface: Surface,
 	plugin: PluginId,
 	/// Watch calls, with the version each has seen.
 	watchers: Vec<(CallId, u64)>,
 	/// Command calls waiting for the worker, by ticket.
 	commands: HashMap<u64, CallId>,
-	next_ticket: u64,
 	snapshot: Snapshot,
 }
 
@@ -70,7 +75,14 @@ impl Service {
 		while let Some(call) = host.plugins().next_cancelled() {
 			let before = self.watchers.len() + self.commands.len();
 			self.watchers.retain(|(id, _)| *id != call);
-			self.commands.retain(|_, id| *id != call);
+			let shared = &self.core.shared;
+			self.commands.retain(|ticket, id| {
+				let kept = *id != call;
+				if !kept {
+					shared.abandon(*ticket);
+				}
+				kept
+			});
 			if before == self.watchers.len() + self.commands.len() {
 				work.cancelled.push(call);
 			}
@@ -105,9 +117,9 @@ impl Service {
 					return Ok(true);
 				};
 				if let Some(job) = job_for(command) {
-					self.next_ticket += 1;
-					self.commands.insert(self.next_ticket, call.id);
-					self.core.send(job, Some(self.next_ticket));
+					let ticket = self.core.shared.ticket();
+					self.commands.insert(ticket, call.id);
+					self.core.send(job, Some(ticket));
 					Ok(false)
 				} else {
 					reply(
@@ -152,6 +164,18 @@ impl Service {
 /// The worker's job for a command, or `None` when it is done here.
 pub(crate) fn job_for(command: Command) -> Option<Job> {
 	Some(match command {
+		Command::OpenWindow => {
+			crate::desktop::ask(crate::desktop::Request::Open);
+			Job::Refresh { moments: true }
+		}
+		Command::ClosePanel => {
+			crate::desktop::ask(crate::desktop::Request::ClosePanel);
+			return None;
+		}
+		Command::Quit => {
+			crate::desktop::ask(crate::desktop::Request::Quit);
+			return None;
+		}
 		Command::Unlock { passphrase } => Job::Unlock(Zeroizing::new(passphrase)),
 		Command::Lock => Job::Lock,
 		Command::Pause { minutes } => Job::Pause(minutes),
@@ -218,12 +242,15 @@ impl AppService for Service {
 		host: &mut WasmHost<HeadlessBackend>,
 		context: &mut Context<'_>,
 	) -> Result<ServiceWork, Error> {
-		self.core.shared.set_waker(context.waker());
-		// Hosts without a menu bar have no other owner to poll the core.
-		crate::resident::poll();
+		self.core.shared.set_waker(self.view, context.waker());
 		let mut work = ServiceWork::default();
 		let mut answered = self.admit(host, &mut work)?;
-		for (ticket, answer) in self.core.shared.take_replies() {
+		let mine = &self.commands;
+		let answers = self
+			.core
+			.shared
+			.take_replies(|ticket| mine.contains_key(&ticket));
+		for (ticket, answer) in answers {
 			if let Some(call) = self.commands.remove(&ticket) {
 				reply(host, call, &answer)?;
 				answered = true;
@@ -231,6 +258,7 @@ impl AppService for Service {
 		}
 		if let Some(snapshot) = self.core.shared.snapshot_since(self.snapshot.version) {
 			self.snapshot = snapshot;
+			self.snapshot.surface = self.surface;
 		}
 		answered |= self.answer_watchers(host)?;
 
@@ -246,8 +274,11 @@ impl AppService for Service {
 	}
 
 	fn close(self: Box<Self>) -> ServiceClose {
-		// The core outlives the window; it stops when the app quits.
-		self.core.shared.clear_waker();
+		// The core outlives the view; it stops when the app quits.
+		self.core.shared.clear_waker(self.view);
+		for ticket in self.commands.keys() {
+			self.core.shared.abandon(*ticket);
+		}
 		Box::pin(std::future::ready(Ok(())))
 	}
 }

@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+use leptoskit::prelude::Element;
 use leptoskit::prelude::GetUntracked;
 use leptoskit::prelude::RwSignal;
 use leptoskit::prelude::Set;
@@ -34,6 +35,19 @@ use crate::ui::HistoryPanel;
 use crate::ui::PhonePanel;
 use crate::ui::State;
 
+/// A guest narrower than this is the quick panel; the window never is.
+const PANEL_WIDTH: f32 = 400.0;
+
+/// The view to draw. No service runs here to say which it is, and the size
+/// the host gives the guest tells the two apart.
+pub(crate) fn view(state: &State) -> Element {
+	if leptoskit::guest::viewport().is_some_and(|(width, _)| width > 0.0 && width < PANEL_WIDTH) {
+		crate::ui::Panel(state.clone())
+	} else {
+		crate::ui::Screen(state.clone())
+	}
+}
+
 pub(crate) fn state() -> State {
 	let data = snapshot();
 	let owner = data.owner.clone();
@@ -44,6 +58,7 @@ pub(crate) fn state() -> State {
 	let rows = RwSignal::new(crate::ui::sample::history_rows());
 	let capture = RwSignal::new(CapturePanel::default());
 	let settings = RwSignal::new(capture_settings());
+	let quick = crate::ui::Quick::new();
 	let mut state = State::new(Arc::new(move |command| {
 		if let Command::ChangeCapture(change) = &command {
 			settings.update(|settings| change_settings(settings, change));
@@ -162,7 +177,7 @@ pub(crate) fn state() -> State {
 				}
 				Command::Resume => {
 					data.paused = false;
-					data.headline = "Recording · 3 sources".into();
+					data.headline = "Recording · 4 sources".into();
 				}
 				Command::Lock => data.owner = None,
 				Command::Unlock { .. } => data.owner.clone_from(&owner),
@@ -176,6 +191,7 @@ pub(crate) fn state() -> State {
 			Command::Play { .. } => "The preview uses sample transcripts without audio.".to_owned(),
 			Command::Save { minutes: 60 } => "Saved the last hour. It's in Clips.".to_owned(),
 			Command::Save { minutes: 1 } => "Saved the last minute. It's in Clips.".to_owned(),
+			Command::Save { minutes: 180 } => "Saved the last 3 hours. It's in Clips.".to_owned(),
 			Command::Save { minutes } => {
 				format!("Saved the last {minutes} minutes. It's in Clips.")
 			}
@@ -200,12 +216,16 @@ pub(crate) fn state() -> State {
 		signal.update(|data| {
 			data.notice = Some(Notice { text, error: false });
 		});
+		if let Command::Save { minutes } = command {
+			crate::ui::finish_save(quick, minutes);
+		}
 	}));
 	state.snapshot = signal;
 	state.phone = phone;
 	state.calls = calls;
 	state.history = history;
 	state.capture = capture;
+	state.quick = quick;
 	state
 }
 
@@ -218,7 +238,7 @@ fn capture_settings() -> CaptureSettings {
 		}
 	};
 	CaptureSettings {
-		listening: Listening::Calls,
+		listening: Listening::Rewind,
 		rewind_hours: 24,
 		rewind_mic: true,
 		rewind_system: true,
@@ -384,14 +404,14 @@ fn history_view(query: &HistoryQuery, rows: &[HistoryRow]) -> HistoryView {
 fn snapshot() -> Snapshot {
 	Snapshot {
 		version: 1,
-		headline: "Recording · 3 sources".into(),
+		headline: "Recording · 4 sources".into(),
 		link: Link::Ready,
 		daemon: Some("0.1.0".into()),
 		opens_at_login: Some(false),
-		listening: Some(Listening::Calls),
+		listening: Some(Listening::Rewind),
 		appearance: quant_model::Appearance::System,
 		sources: [
-			("rewind", "waiting for a call"),
+			("rewind", "Buffering audio"),
 			("calls", "Notices Zoom, Meet and FaceTime calls"),
 			("apps", "Which app is in front, and for how long"),
 			("screen", "Text on screen, read when it changes"),
@@ -400,7 +420,7 @@ fn snapshot() -> Snapshot {
 		.map(|(name, detail)| {
 			SourceRow {
 				name: name.into(),
-				running: name != "rewind",
+				running: true,
 				detail: Some(detail.into()),
 				settings: None,
 			}

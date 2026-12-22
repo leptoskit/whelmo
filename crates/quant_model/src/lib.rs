@@ -99,6 +99,27 @@ mod desktop {
 		/// Whether the window is light, dark, or as the computer is set.
 		#[serde(default)]
 		pub appearance: Appearance,
+		/// Which view this answer is for. The service fills it in for each
+		/// guest it answers, so one guest binary can draw either.
+		#[serde(default)]
+		pub surface: Surface,
+		/// Whether the panel is dropped down from the menu bar.
+		#[serde(default)]
+		pub panel_open: bool,
+	}
+
+	/// The spans the menu bar offers to save, in minutes.
+	pub const QUICK_SAVES: [u32; 6] = [5, 15, 30, 60, 100, 180];
+
+	/// Which of the app's views a guest draws.
+	#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+	#[serde(rename_all = "snake_case")]
+	pub enum Surface {
+		/// The "Open whelmo" window.
+		#[default]
+		Window,
+		/// The panel that drops down from the menu bar or the tray.
+		Panel,
 	}
 
 	/// Touch ID on this Mac: a hardware key in the Secure Enclave that signs
@@ -451,6 +472,12 @@ mod desktop {
 			/// Which.
 			choice: Appearance,
 		},
+		/// Show the "Open whelmo" window. The panel sends this.
+		OpenWindow,
+		/// Put the panel away.
+		ClosePanel,
+		/// Quit whelmo. The daemon keeps recording.
+		Quit,
 		/// Fetch a challenge for this Mac's Touch ID key to sign. Answers a
 		/// [`Reply`] whose data carries the challenge and the message.
 		TouchIdChallenge,

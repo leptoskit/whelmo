@@ -2,11 +2,12 @@
 //!
 //! It owns the signed [`Client`], the owner session, and a small Tokio
 //! runtime. It waits on a channel of [`Job`]s with a timeout, so it sleeps
-//! between polls rather than spinning: every 10 seconds while the menu or
+//! between polls rather than spinning: every 10 seconds while the panel or
 //! the window is open, every 60 seconds otherwise. Each result lands in
 //! [`Shared`], which wakes the UI thread.
 
 use std::collections::HashMap;
+use std::collections::HashSet;
 use std::net::IpAddr;
 use std::path::PathBuf;
 use std::process::Child;
@@ -85,7 +86,7 @@ use crate::history;
 use crate::settings;
 use crate::words;
 
-/// How often to look while the menu or window is open.
+/// How often to look while the panel, the menu or the window is open.
 pub const FAST: Duration = Duration::from_secs(10);
 /// How often to look otherwise.
 pub const SLOW: Duration = Duration::from_secs(60);
@@ -272,23 +273,40 @@ pub struct Request {
 	pub ticket: Option<u64>,
 }
 
+/// A change of the shared state, told to whoever listens. It runs on the
+/// thread that made the change, so it only enqueues.
+type Listener = Arc<dyn Fn() + Send + Sync>;
+
 /// What the worker and the UI thread share.
 #[derive(Default)]
 pub struct Shared {
 	inner: Mutex<Inner>,
-	/// Whether the menu or the window is open.
+	/// Whether the panel, the menu or the window is open.
 	pub fast: AtomicBool,
 }
 
 #[derive(Default)]
 struct Inner {
 	snapshot: Snapshot,
+	/// Answers no view has collected yet, by ticket.
 	replies: Vec<(u64, Reply)>,
+	/// Tickets a view still waits for. A view that closes gives its tickets
+	/// up, so an answer that comes later is dropped, not kept for ever.
+	waiting: HashSet<u64>,
+	/// The last number given to a ticket or a view.
+	last: u64,
 	open_window: bool,
-	/// The window's service, while the window's guest runs.
-	waker: Option<Waker>,
-	/// The menu-bar core.
-	notify: Option<Arc<dyn Fn() + Send + Sync>>,
+	/// The service of each view's guest, while that guest runs.
+	wakers: Vec<(u64, Waker)>,
+	/// The menu-bar core, and the views of the Linux and Windows hosts.
+	listeners: Vec<(u64, Listener)>,
+}
+
+impl Inner {
+	fn next(&mut self) -> u64 {
+		self.last += 1;
+		self.last
+	}
 }
 
 impl Shared {
@@ -298,35 +316,60 @@ impl Shared {
 			.unwrap_or_else(std::sync::PoisonError::into_inner)
 	}
 
-	/// Wake the window's service with this waker on the next change.
-	pub fn set_waker(&self, waker: &Waker) {
+	/// A number that tells one view's waker from another's.
+	pub fn view(&self) -> u64 {
+		self.lock().next()
+	}
+
+	/// Wake this view's service with this waker on the next change.
+	pub fn set_waker(&self, view: u64, waker: &Waker) {
 		let mut inner = self.lock();
-		if !inner.waker.as_ref().is_some_and(|w| w.will_wake(waker)) {
-			inner.waker = Some(waker.clone());
+		if let Some((_, kept)) = inner.wakers.iter_mut().find(|(id, _)| *id == view) {
+			kept.clone_from(waker);
+		} else {
+			inner.wakers.push((view, waker.clone()));
 		}
 	}
 
-	/// Stop waking the window's service.
-	pub fn clear_waker(&self) {
-		self.lock().waker = None;
+	/// Stop waking this view's service.
+	pub fn clear_waker(&self, view: u64) {
+		self.lock().wakers.retain(|(id, _)| *id != view);
 	}
 
-	/// Call `notify` on every change, to poll the menu-bar core.
-	pub fn set_notify(&self, notify: Arc<dyn Fn() + Send + Sync>) {
-		self.lock().notify = Some(notify);
+	/// Call `listener` on every change. The number takes it off again.
+	pub fn listen(&self, listener: Listener) -> u64 {
+		let mut inner = self.lock();
+		let id = inner.next();
+		inner.listeners.push((id, listener));
+		id
+	}
+
+	/// Stop calling a listener.
+	#[cfg_attr(
+		target_os = "macos",
+		allow(dead_code, reason = "only the Linux and Windows views come and go")
+	)]
+	pub fn unlisten(&self, listener: u64) {
+		self.lock().listeners.retain(|(id, _)| *id != listener);
 	}
 
 	/// Wake the UI thread's owners, from any thread. Each only enqueues.
 	pub fn wake(&self) {
-		let (waker, notify) = {
+		let (wakers, listeners) = {
 			let inner = self.lock();
-			(inner.waker.clone(), inner.notify.clone())
+			let wakers: Vec<Waker> = inner.wakers.iter().map(|(_, w)| w.clone()).collect();
+			let listeners: Vec<Listener> = inner
+				.listeners
+				.iter()
+				.map(|(_, listener)| Arc::clone(listener))
+				.collect();
+			(wakers, listeners)
 		};
-		if let Some(waker) = waker {
+		for waker in wakers {
 			waker.wake();
 		}
-		if let Some(notify) = notify {
-			notify();
+		for listener in listeners {
+			listener();
 		}
 	}
 
@@ -336,14 +379,39 @@ impl Shared {
 		(inner.snapshot.version != seen).then(|| inner.snapshot.clone())
 	}
 
-	/// Answers for the window's calls.
-	pub fn take_replies(&self) -> Vec<(u64, Reply)> {
-		std::mem::take(&mut self.lock().replies)
+	/// A ticket for a call that waits for the worker.
+	pub fn ticket(&self) -> u64 {
+		let mut inner = self.lock();
+		let ticket = inner.next();
+		inner.waiting.insert(ticket);
+		ticket
+	}
+
+	/// Give a ticket up: its answer is dropped, whether it is here already or
+	/// still to come.
+	pub fn abandon(&self, ticket: u64) {
+		let mut inner = self.lock();
+		inner.waiting.remove(&ticket);
+		inner.replies.retain(|(id, _)| *id != ticket);
+	}
+
+	/// The answers whose tickets are `mine`. Another view's stay for it.
+	pub fn take_replies(&self, mine: impl Fn(u64) -> bool) -> Vec<(u64, Reply)> {
+		self.lock()
+			.replies
+			.extract_if(.., |(ticket, _)| mine(*ticket))
+			.collect()
 	}
 
 	/// Whether the window should open, to ask for the passphrase.
 	pub fn take_open_window(&self) -> bool {
 		std::mem::take(&mut self.lock().open_window)
+	}
+
+	/// Answer a ticket, as the worker does.
+	#[cfg(all(test, any(target_os = "linux", windows)))]
+	pub fn answer(&self, ticket: Option<u64>, reply: Reply) {
+		self.finish(ticket, reply, false);
 	}
 
 	/// Change the snapshot, bumping its version if anything changed.
@@ -368,7 +436,7 @@ impl Shared {
 	fn finish(&self, ticket: Option<u64>, reply: Reply, open_window: bool) {
 		{
 			let mut inner = self.lock();
-			if let Some(ticket) = ticket {
+			if let Some(ticket) = ticket.filter(|ticket| inner.waiting.remove(ticket)) {
 				inner.replies.push((ticket, reply));
 			}
 			inner.open_window |= open_window;

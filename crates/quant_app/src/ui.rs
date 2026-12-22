@@ -54,6 +54,7 @@ use quant_model::Reply;
 use quant_model::ReplyData;
 use quant_model::ScopeChoice;
 use quant_model::Snapshot;
+use quant_model::Surface;
 
 mod calls;
 mod capture;
@@ -63,6 +64,7 @@ mod history;
 mod kit;
 mod listening;
 mod now;
+mod panel;
 pub(crate) mod sample;
 
 pub use capture::CapturePanel;
@@ -70,6 +72,9 @@ pub use capture::finish as finish_capture;
 pub use history::HistoryPanel;
 pub use history::finish as finish_history;
 use leptoskit::native::Role;
+pub use panel::Panel;
+pub use panel::Quick;
+pub use panel::finish_save;
 
 use crate::palette::Hue;
 use crate::palette::tint;
@@ -220,6 +225,8 @@ pub struct State {
 	pub capture: RwSignal<CapturePanel>,
 	/// Whether the owner asked to unlock from the sidebar.
 	pub unlocking: RwSignal<bool>,
+	/// Whether a passphrase is being checked, until the service answers.
+	pub checking: RwSignal<bool>,
 	/// How often the owner pressed an Unlock that only leads to the way in,
 	/// and how many of those have moved the keyboard there.
 	unlock_asks: RwSignal<u32>,
@@ -230,6 +237,8 @@ pub struct State {
 	pub confirming: RwSignal<Option<String>>,
 	/// The row whose menu is open.
 	pub menu: RwSignal<Option<String>>,
+	/// What the quick panel keeps for itself.
+	pub quick: Quick,
 	phone_generation: Arc<AtomicU64>,
 	send: Send,
 }
@@ -254,11 +263,13 @@ impl State {
 			date: RwSignal::new(String::new()),
 			capture: RwSignal::new(CapturePanel::default()),
 			unlocking: RwSignal::new(false),
+			checking: RwSignal::new(false),
 			unlock_asks: RwSignal::new(0),
 			unlock_answered: RwSignal::new(0),
 			dismissed: RwSignal::new(None),
 			confirming: RwSignal::new(None),
 			menu: RwSignal::new(None),
+			quick: Quick::new(),
 			phone_generation: Arc::new(AtomicU64::new(0)),
 			send,
 		}
@@ -318,6 +329,7 @@ impl State {
 	/// service confirms a newly saved clip; a notice that cleared or changed
 	/// has replaced it, so if those words come back they are a new notice.
 	pub fn apply_snapshot(&self, snapshot: Snapshot) {
+		panel::follow(self, &snapshot);
 		let dismissed = self.dismissed;
 		// Saving another minute repeats the same confirmation. A leading
 		// clip whose id was not in the list before is the fresh one; the
@@ -428,6 +440,23 @@ const PHONE_FALLBACK: &str = "If the camera can't open quant:// links, select th
                               copy it into the whelmo app on your phone.";
 const PHONE_APPROVE: &str =
 	"When the phone appears under Agents, check its pairing code matches, then approve it.";
+
+/// Whichever view the service says this guest is, once it has said so. Until
+/// then nothing shows: a panel must not open as a squeezed window.
+#[component]
+pub fn Root(state: State) -> Element {
+	let snapshot = state.snapshot;
+	View().class("flex-1").child(For(
+		move || snapshot.with(|s| Vec::from_iter((s.version > 0).then_some(s.surface))),
+		|surface| *surface,
+		move |surface| {
+			match surface {
+				Surface::Window => Screen(state.clone()),
+				Surface::Panel => Panel(state.clone()),
+			}
+		},
+	))
+}
 
 /// The whole window: the sidebar, and the open page beside it.
 #[component]
@@ -2628,7 +2657,14 @@ pub(crate) mod touch_id {
 #[cfg(not(feature = "ui-preview"))]
 fn start_unlock_touch_id(state: &State) {
 	#[cfg(all(target_arch = "wasm32", feature = "macos"))]
-	leptoskit::guest::spawn(touch_id::unlock(state.clone()));
+	{
+		let state = state.clone();
+		state.quick.touching.set(true);
+		leptoskit::guest::spawn(async move {
+			touch_id::unlock(state.clone()).await;
+			panel::touched(&state);
+		});
+	}
 	#[cfg(not(all(target_arch = "wasm32", feature = "macos")))]
 	let _ = state;
 }
@@ -2938,6 +2974,7 @@ fn submit_passphrase(state: &State, passphrase: String) {
 		return;
 	}
 	state.passphrase.set(String::new());
+	state.checking.set(true);
 	state.send(Command::Unlock { passphrase });
 }
 
@@ -2945,6 +2982,7 @@ fn submit_passphrase(state: &State, passphrase: String) {
 fn unlock_form(state: &State) -> Element {
 	let snapshot = state.snapshot;
 	let passphrase = state.passphrase;
+	let checking = state.checking;
 	let (submit, enter) = (state.clone(), state.clone());
 	let asks = state.unlock_asks;
 	let touch = state.clone();
@@ -3003,6 +3041,9 @@ fn unlock_form(state: &State) -> Element {
 		))
 		.child(
 			Text(move || {
+				if checking.get() {
+					return "Unlocking…".to_owned();
+				}
 				snapshot.with(|s| {
 					s.unlock_reason.clone().unwrap_or_else(|| {
 						"Your passphrase is kept for this session only, never stored.".to_owned()
@@ -3392,6 +3433,10 @@ mod tests {
 		assert_eq!(shown(&tester, "passphrase"), "correct horse");
 		tester.tap(&Finder::test_id("unlock")).unwrap();
 		assert_eq!(shown(&tester, "passphrase"), "", "the button clears it too");
+		tester.get_by_text("Unlocking…").unwrap();
+		state.checking.set(false);
+		tester.pump();
+		assert!(tester.query_by_text("Unlocking…").unwrap().is_none());
 		// A refusal leaves the page up with an empty field, so pressing the
 		// button again cannot send the old passphrase or an empty one.
 		state.problem.set(Some("Wrong passphrase.".into()));
