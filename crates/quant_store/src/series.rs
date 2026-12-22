@@ -75,6 +75,18 @@ pub struct SeriesBucket {
 	pub channels: BTreeMap<String, ChannelStats>,
 }
 
+/// How long a stretch of an amount, such as steps, is taken from one source.
+/// Short enough to follow a phone left at home for part of a walk, and longer
+/// than most sources take to report one.
+const ONE_SOURCE_US: i64 = 15 * 60 * 1_000_000;
+
+/// What one source counted in one stretch of time.
+#[derive(Default)]
+struct Counted {
+	total: f64,
+	buckets: BTreeMap<i64, BTreeMap<String, ChannelStats>>,
+}
+
 const F32: u8 = 1;
 const F64: u8 = 2;
 
@@ -462,7 +474,9 @@ impl Store {
 		Ok(out)
 	}
 
-	/// Statistics of `stream` in `range`, in buckets of `bucket` width. A
+	/// Statistics of `stream` in `range`, in buckets of `bucket` width.
+	/// Amounts several sources count at once, such as steps, are counted once
+	/// ([`StreamId::adds_up`]). A
 	/// batch that falls wholly inside one bucket is summarised from its stored
 	/// statistics without fetching or decoding its sample blob.
 	pub fn series_summary(
@@ -472,6 +486,9 @@ impl Store {
 		bucket: SignedDuration,
 	) -> Result<Vec<SeriesBucket>> {
 		let width = micros_of(bucket).max(1_000_000);
+		if stream.adds_up() {
+			return self.amounts_summary(stream, range, width);
+		}
 		let origin = micros(range.start);
 		let range_end = micros(range.end);
 		let (lo, hi) = crate::stream_prefix_bounds(stream.as_str());
@@ -530,6 +547,65 @@ impl Store {
 			.map(|(i, channels)| {
 				Ok(SeriesBucket {
 					start: from_micros(origin + i * width)?,
+					channels,
+				})
+			})
+			.collect()
+	}
+
+	/// [`Self::series_summary`] for a stream that several sources count at
+	/// once. A phone and a watch on the same walk each count its steps, so
+	/// each stretch of [`ONE_SOURCE_US`] is taken from the source that counted
+	/// the most in it, rather than from all of them together.
+	fn amounts_summary(
+		&self,
+		stream: &StreamId,
+		range: TimeRange,
+		width: i64,
+	) -> Result<Vec<SeriesBucket>> {
+		let origin = micros(range.start);
+		let mut stretches: BTreeMap<i64, BTreeMap<(StreamId, DeviceId), Counted>> = BTreeMap::new();
+		for batch in self.series(stream, range, usize::MAX)? {
+			let start = micros(batch.start) - origin;
+			let source = (batch.stream.clone(), batch.device);
+			for (offset, row) in batch
+				.offsets_ms
+				.iter()
+				.zip(batch.values.chunks_exact(batch.channels.len()))
+			{
+				let at = start + i64::from(*offset) * 1_000;
+				let counted = stretches
+					.entry(at.div_euclid(ONE_SOURCE_US))
+					.or_default()
+					.entry(source.clone())
+					.or_default();
+				let slot = counted.buckets.entry(at.div_euclid(width)).or_default();
+				for (name, value) in batch.channels.iter().zip(row) {
+					if value.is_finite() {
+						counted.total += value;
+						slot.entry(name.clone()).or_default().push(*value);
+					}
+				}
+			}
+		}
+
+		let mut buckets: BTreeMap<i64, BTreeMap<String, ChannelStats>> = BTreeMap::new();
+		for sources in stretches.into_values() {
+			let busiest = sources
+				.into_values()
+				.max_by(|a, b| a.total.total_cmp(&b.total));
+			for (index, channels) in busiest.into_iter().flat_map(|counted| counted.buckets) {
+				let slot = buckets.entry(index).or_default();
+				for (name, stats) in channels {
+					slot.entry(name).or_default().merge(&stats);
+				}
+			}
+		}
+		buckets
+			.into_iter()
+			.map(|(index, channels)| {
+				Ok(SeriesBucket {
+					start: from_micros(origin + index * width)?,
 					channels,
 				})
 			})
@@ -636,6 +712,64 @@ mod tests {
 		let second = &buckets[1].channels["bpm"];
 		assert_eq!((second.count, second.min), (1, 100.0));
 		assert_eq!(buckets[1].start, at(60));
+	}
+
+	fn steps(stream: &str, device: u128, counts: &[(i64, f64)]) -> SeriesBatch {
+		SeriesBatch {
+			stream: stream.parse().unwrap(),
+			device: DeviceId(Uuid::from_u128(device)),
+			start: at(0),
+			channels: vec!["steps".into()],
+			offsets_ms: counts
+				.iter()
+				.map(|(second, _)| u32::try_from(second * 1000).unwrap())
+				.collect(),
+			values: counts.iter().map(|(_, count)| *count).collect(),
+		}
+	}
+
+	#[test]
+	fn a_walk_counted_by_several_sources_is_counted_once() {
+		let store = store();
+		// The phone stays on a desk for the second quarter of an hour.
+		for batch in [
+			steps(
+				"health.steps.phone",
+				1,
+				&[(60, 500.0), (600, 480.0), (2000, 300.0)],
+			),
+			steps(
+				"health.steps.watch",
+				1,
+				&[(0, 600.0), (610, 500.0), (1000, 200.0), (2100, 250.0)],
+			),
+			steps("health.steps", 2, &[(30, 550.0)]),
+		] {
+			store.insert_series(&batch).unwrap();
+		}
+		let summary = |bucket| {
+			let range = TimeRange::new(at(0), at(3600)).unwrap();
+			store
+				.series_summary(&"health.steps".parse().unwrap(), range, bucket)
+				.unwrap()
+				.into_iter()
+				.map(|bucket| (bucket.start, bucket.channels["steps"].sum))
+				.collect::<Vec<_>>()
+		};
+		assert_eq!(
+			summary(SignedDuration::from_hours(1)),
+			[(at(0), 1100.0 + 200.0 + 300.0)]
+		);
+		// Narrower buckets keep to the same source, so they add up to the same.
+		assert_eq!(
+			summary(SignedDuration::from_mins(5)),
+			[
+				(at(0), 600.0),
+				(at(600), 500.0),
+				(at(900), 200.0),
+				(at(1800), 300.0)
+			]
+		);
 	}
 
 	#[test]

@@ -103,6 +103,11 @@ pub(crate) async fn delivered(daemon: &Daemon, worker: &mut WorkerHarness) -> (u
 		}
 	}
 	assert_eq!(worker.snapshot().waiting, 0);
+	in_vault(daemon)
+}
+
+/// How many step samples the vault holds, and their sum.
+pub(crate) fn in_vault(daemon: &Daemon) -> (usize, f64) {
 	let range = TimeRange {
 		start: Timestamp::UNIX_EPOCH,
 		end: Timestamp::now() + SignedDuration::from_hours(1),

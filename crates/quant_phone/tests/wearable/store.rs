@@ -5,6 +5,7 @@ use std::task::Context;
 use std::task::Waker;
 
 use leptoskit_bridge::Bytes;
+use leptoskit_bridge::CallId;
 use leptoskit_bridge::Error;
 use leptoskit_bridge::MethodId;
 use leptoskit_bridge::PluginId;
@@ -18,11 +19,14 @@ use leptoskit_wasm::WasmHost;
 use super::health::DAY_MS;
 use super::health::Steps;
 use super::health::delivered;
+use super::health::in_vault;
 use super::health::paired;
 use super::health::samples;
 use super::*;
 
 const ABSENT: [u8; 4] = [0xFF; 4];
+/// The method the health plugin has in SDK releases after 0.5.1.
+const WAIT_FOR_CHANGE: MethodId = MethodId(7);
 
 #[tokio::test]
 #[ignore = "requires the compiled phone guest at QUANT_PHONE_TEST_WASM"]
@@ -118,6 +122,44 @@ async fn the_phone_screen_reads_a_store_that_keeps_no_list_of_changes() {
 	assert_eq!(delivered(&daemon, &mut worker).await, (2, 60.0));
 }
 
+#[tokio::test]
+#[ignore = "requires the compiled phone guest at QUANT_PHONE_TEST_WASM"]
+async fn the_phone_screen_delivers_what_the_store_announces() {
+	let wasm = std::fs::read(std::env::var_os("QUANT_PHONE_TEST_WASM").unwrap()).unwrap();
+	let daemon = daemon().await;
+	let (mut worker, key) = paired(&daemon).await;
+	worker.stop();
+	let data = worker.dir.path().join("data");
+
+	let mut store = Store::new(Vec::new());
+	store.announces = true;
+	let mut phone = Phone::open(&wasm, &data, &key, store);
+	phone.settle().await;
+	for (round, count) in [(1, 40), (2, 70)] {
+		assert!(phone.waiting.is_some(), "round {round} waits for the store");
+		phone.store.write(Timestamp::now().as_millisecond(), count);
+		// No tick and no reopening: the next regular read is minutes away.
+		tokio::time::timeout(Duration::from_secs(20), async {
+			while in_vault(&daemon).0 < round {
+				phone.pump();
+				tokio::time::sleep(Duration::from_millis(3)).await;
+			}
+		})
+		.await
+		.expect("announced steps reach the vault by themselves");
+		phone.settle().await;
+	}
+	assert_eq!(in_vault(&daemon), (2, 110.0));
+	phone.close().await;
+}
+
+/// A call waiting for the store to be written to, and the size of the store
+/// it already knows about.
+struct Wait {
+	call: CallId,
+	written: usize,
+}
+
 /// A health store shaped like Health Connect, holding steps and no sleep.
 struct Store {
 	steps: Steps,
@@ -129,6 +171,8 @@ struct Store {
 	history: bool,
 	/// Whether the store hands out tokens at all.
 	tokens: bool,
+	/// Whether the store says when it is written to, as `HealthKit` does.
+	announces: bool,
 	expired: bool,
 	/// The read, counting from now, that fails once.
 	failing_read: Option<usize>,
@@ -146,6 +190,7 @@ impl Store {
 			seen: 0,
 			history: false,
 			tokens: true,
+			announces: false,
 			expired: false,
 			failing_read: None,
 			reads: Vec::new(),
@@ -254,6 +299,10 @@ struct Phone {
 	store: Store,
 	/// How many calls the health store answered.
 	answered: usize,
+	/// The app's outstanding wait for the store to be written to.
+	waiting: Option<Wait>,
+	/// How much was written when the last wait was answered.
+	announced: Option<usize>,
 }
 
 impl Phone {
@@ -268,7 +317,11 @@ impl Phone {
 			}
 			id
 		};
-		let health = plugin(health::NAME, health::METHODS);
+		let mut methods = health::METHODS.to_vec();
+		if store.announces && !methods.contains(&WAIT_FOR_CHANGE) {
+			methods.push(WAIT_FOR_CHANGE);
+		}
+		let health = plugin(health::NAME, &methods);
 		let secure_store = plugin("secure-store", &[MethodId(0), MethodId(1)]);
 		host.enable_timers().unwrap();
 		host.start(390.0, 2600.0).unwrap();
@@ -281,6 +334,8 @@ impl Phone {
 			key: key.to_owned(),
 			store,
 			answered: 0,
+			waiting: None,
+			announced: None,
 		}
 	}
 
@@ -325,7 +380,19 @@ impl Phone {
 			if self.host.serve(&request) {
 				continue;
 			}
-			let reply = if request.plugin == self.health {
+			let reply = if request.plugin == self.health && request.method == WAIT_FOR_CHANGE {
+				assert!(self.waiting.is_none(), "one wait at a time");
+				if self.store.announces {
+					// The first answers at once: anything may have happened.
+					let written = self.announced.unwrap_or(usize::MAX);
+					self.waiting = Some(Wait {
+						call: request.id,
+						written,
+					});
+					continue;
+				}
+				Err(Error::Unavailable)
+			} else if request.plugin == self.health {
 				self.answered += 1;
 				self.store
 					.answer(request.method, &request.payload)
@@ -338,6 +405,16 @@ impl Phone {
 				Ok(Bytes::from(found))
 			};
 			self.host.plugins().complete(request.id, reply).unwrap();
+		}
+		let written = self.store.changes.len();
+		if let Some(wait) = self.waiting.take_if(|wait| wait.written != written) {
+			self.announced = Some(written);
+			let steps = DataTypes::of(&[DataType::Steps]).bits();
+			let reply = [steps.to_le_bytes(), [0; 4]].concat();
+			self.host
+				.plugins()
+				.complete(wait.call, Ok(Bytes::from(reply)))
+				.unwrap();
 		}
 		self.host.poll_due_timers().unwrap();
 		self.host.wake_plugins().unwrap();

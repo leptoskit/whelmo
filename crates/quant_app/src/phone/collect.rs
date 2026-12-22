@@ -34,7 +34,6 @@ use leptoskit::prelude::Set;
 use leptoskit::prelude::Update;
 use leptoskit::prelude::WithUntracked;
 use leptoskit_bridge::Error;
-#[cfg(any(feature = "android", feature = "ios"))]
 use leptoskit_bridge::MethodId;
 use leptoskit_bridge::guest::Client;
 use leptoskit_plugin_app_usage as app_usage;
@@ -120,6 +119,13 @@ const POWER_POLL: Duration = Duration::from_mins(5);
 /// Samples in one page from the health store. Fixed, so that reading a stretch
 /// again gives the same pages and the vault keeps one copy.
 const HEALTH_PAGE: u32 = 200;
+/// The health plugin's method that waits until the store is written to.
+/// `HealthKit` announces that, and SDK releases after 0.5.1 pass it on; every
+/// other host answers an error, and the regular reads are all there is.
+const HEALTH_WAIT: MethodId = MethodId(7);
+/// How many seconds a change read from the health store gets to be delivered
+/// before the app waits for the next, which lets iOS suspend it again.
+const HEALTH_DELIVERY_SECONDS: u32 = 15;
 /// How long older health data waits for deliveries to catch up.
 #[cfg(not(feature = "watch"))]
 const DELIVERY_PAUSE: Duration = Duration::from_secs(10);
@@ -158,8 +164,9 @@ struct Running {
 	/// Whether a health-store read is under way.
 	health: Cell<bool>,
 	/// What the health store last let this app read.
-	#[cfg(not(feature = "watch"))]
 	health_access: Cell<Option<HealthAccess>>,
+	/// Whether the health store was asked to announce what is written to it.
+	listening: Cell<bool>,
 	/// Whether older health data is being read.
 	#[cfg(not(feature = "watch"))]
 	importing: Cell<bool>,
@@ -199,8 +206,8 @@ impl Running {
 			generation: Cell::new(0),
 			usage: Cell::new(false),
 			health: Cell::new(false),
-			#[cfg(not(feature = "watch"))]
 			health_access: Cell::new(None),
+			listening: Cell::new(false),
 			#[cfg(not(feature = "watch"))]
 			importing: Cell::new(false),
 			#[cfg(feature = "watch")]
@@ -1490,8 +1497,14 @@ async fn toggle_live_workout(state: &State) {
 		));
 		return;
 	}
+	// Passive monitoring already counts steps and the like, workout or not.
+	let sensors = if RUN.with(|run| run.wearable.get()) {
+		without_amounts(caps.sensors)
+	} else {
+		caps.sensors
+	};
 	let options = wearable::LiveOptions {
-		sensors: caps.sensors,
+		sensors,
 		interval_ms: 1_000,
 		workout_activity: 0,
 	};
@@ -1506,6 +1519,20 @@ async fn toggle_live_workout(state: &State) {
 				"Could not start live workout session: {error}"
 			)));
 		}
+	}
+}
+
+/// The sensors whose readings don't add up over time, or all of them when
+/// there are no such ones to follow.
+#[cfg(feature = "watch")]
+fn without_amounts(sensors: wearable::SensorMask) -> wearable::SensorMask {
+	let amounts = wearable::SensorMask::STEPS
+		.union(wearable::SensorMask::FLOORS)
+		.union(wearable::SensorMask::CALORIES)
+		.union(wearable::SensorMask::DISTANCE);
+	match wearable::SensorMask::from_bits(sensors.bits() & !amounts.bits()) {
+		Ok(rest) if !rest.is_empty() => rest,
+		_ => sensors,
 	}
 }
 
@@ -1616,11 +1643,58 @@ async fn health_sync_once(state: &State) -> Result<(), Error> {
 	}
 	let client = Client::new(health::NAME)?;
 	follow_health(state, plugin, &client, access.types).await?;
+	RUN.with(|run| run.health_access.set(Some(access)));
+	listen_for_health(state);
 	// A watch keeps only a few days, and its phone reads the same store.
 	#[cfg(not(feature = "watch"))]
-	{
-		RUN.with(|run| run.health_access.set(Some(access)));
-		import_health(state);
+	import_health(state);
+	Ok(())
+}
+
+/// Read the health store as soon as something is written to it, rather than
+/// at the next regular read. iOS wakes the app in the background for this.
+fn listen_for_health(state: &State) {
+	if RUN.with(|run| run.listening.replace(true)) {
+		return;
+	}
+	let state = state.clone();
+	spawn(async move {
+		// It ends where the store announces nothing, and is not tried again.
+		let _ = read_announced_health(&state).await;
+	});
+}
+
+async fn read_announced_health(state: &State) -> Result<(), Error> {
+	const MOMENT: Duration = Duration::from_secs(1);
+	let client = Client::new(health::NAME)?;
+	while let Some(access) = RUN.with(|run| run.health_access.get()) {
+		let request = health::types_request(access.types, 0)?;
+		match client.call(HEALTH_WAIT, &request)?.await {
+			Ok(_) => {}
+			Err(error @ (Error::Unavailable | Error::PermissionDenied)) => return Err(error),
+			Err(_) => {
+				sleep(RETRY).await?;
+				continue;
+			}
+		}
+		// A read already under way may have passed what was just written.
+		while RUN.with(|run| run.health.get()) {
+			sleep(MOMENT).await?;
+		}
+		read_health(state);
+		while RUN.with(|run| run.health.get()) {
+			sleep(MOMENT).await?;
+		}
+		bridge::send(&Command::Tick).await;
+		for _ in 0..HEALTH_DELIVERY_SECONDS {
+			let delivering = state
+				.snapshot
+				.with_untracked(|s| s.link == Link::Ready && s.waiting > 0);
+			if !delivering {
+				break;
+			}
+			sleep(MOMENT).await?;
+		}
 	}
 	Ok(())
 }
