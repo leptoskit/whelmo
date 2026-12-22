@@ -6,13 +6,25 @@ It is meant to cost nothing while it sits in the menu bar: no Dock icon, no wind
 
 ## What it does
 
-The menu-bar menu:
+Click whelmo in the menu bar and a small panel slides down from it. The window stays closed, and what you were doing stays in front. In the panel:
 
-- A status line, such as "Recording · 4 sources", "Paused until 15:30", or "Waiting for approval · K7QD-M2XA".
+- What whelmo is doing, such as "Recording · 4 sources" or "Paused until 15:30", with a **Recording** switch.
+- **Save the last 5, 15, 30 or 60 minutes, 100 minutes, or 3 hours** of the rolling audio buffer, with one press. When nothing was recorded in that window, it says so.
+- **Pause for 15, 30 or 60 minutes**. Pausing and resuming need an owner session, so a locked vault asks for its passphrase right there.
 - A warning for each macOS permission a source is waiting for, which opens the right pane of System Settings.
-- **Save the last 5, 15, 30, or 60 minutes** of the rolling audio buffer. When nothing was recorded in that window, it says so.
-- **Pause for 30 minutes**, **1 hour**, or **until resumed**; or **Resume**.
-- **Open whelmo…** and **Quit whelmo**.
+- The latest three clips, to play.
+- **Open whelmo** and **Quit**.
+
+A second click, a click anywhere else, Escape, or going to another app or Space puts it away. Its interface starts with the first click and is kept, so later openings are immediate.
+
+A right click opens a plain menu instead, with the same saves, **Pause for 30 minutes**, **1 hour** or **until resumed**, **Resume**, **Open whelmo…** and **Quit whelmo**.
+
+### On Windows and Linux
+
+whelmo also has a tray icon there, with the same panel and menu. The window can be closed and whelmo stays in the tray; opening it again brings back the same copy. "Open whelmo at login" starts it in the tray, with no window.
+
+- **Windows.** A click opens the panel above the taskbar, beside the icon. A right click opens the menu.
+- **Linux.** The desktop draws the icon and its menu, and decides where the panel opens. A desktop without a tray, such as GNOME without the [AppIndicator extension](https://extensions.gnome.org/extension/615/appindicator-support/), has no icon to click. There, closing the window quits whelmo as before. `quant --panel` shows the panel from anywhere, so you can give it a keyboard shortcut in the desktop's settings.
 
 The window has ten sections: **Now** (the daemon's version and each capture source), **Capture** (what this Mac records, and what it never does), **History** (everything captured, a day at a time, and deleting any of it), **Calls** (notes and transcripts), **Clips** (play and rename saved moments), **Agents** (approve a pending pairing with the scopes and lookback you choose, deny it, or revoke a grant), **Questions** (what agents asked and answered), **Devices** (set up Touch ID and manage the owner devices that can unlock), **Settings** (light or dark, and opening at login), and **Audit** (the last 50 entries and whether the hash chain verifies).
 
@@ -96,13 +108,13 @@ The same is available from a terminal: `quant history --from -2h` lists items wi
 
 | Path                   | What it is                                                                                                                                                  |
 | ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `quant_service`        | Native Rust: the worker thread with the signed `quant_client` and the owner session, the menu-bar item (`leptoskit_plugin_tray`), and the window's service. |
-| `quant_app`            | The window, a leptoskit Wasm guest written with builder calls. It only talks to `quant_service`.                                                            |
+| `quant_service`        | Native Rust: the worker thread with the signed `quant_client` and the owner session, the menu-bar item (`leptoskit_plugin_tray`), and the service both views talk to. |
+| `quant_app`            | The window and the panel, a leptoskit Wasm guest written with builder calls. It only talks to `quant_service`.                                              |
 | `quant_model`          | What the window and the service say to each other.                                                                                                          |
 | `platforms/macos/`     | The shared AppKit host and the build hook that generates each target's Info.plist before signing.                                                          |
 | `assets/tray/icon.png` | The menu-bar icon: the whelmo mark as a black-on-transparent template image, 36 × 36 pixels (18 points at 2×), drawn from `assets/brand/mono.svg`.         |
 
-The desktop host launches as an AppKit accessory and starts the resident core in `quant_service`, which owns the status item and the daemon worker thread. The window's guest is created the first time the window opens and reaches the core through a leptoskit app service (`rust-service-factory`), so an app that stays in the menu bar never loads it.
+The desktop host launches as an AppKit accessory and starts the resident core in `quant_service`, which owns the status item and the daemon worker thread. The window's guest is created the first time the window opens and reaches the core through a leptoskit app service (`rust-service-factory`), so an app that stays in the menu bar never loads it. The panel is a second guest of the same module, created the first time the panel opens. The service tells each guest which of the two to draw.
 
 ## Build and run
 
@@ -246,7 +258,7 @@ recovery.
 
 ### Snapshots
 
-Setting `QUANT_SNAPSHOT=<directory>` makes the app draw its own menu-bar menu and window into PNGs there, without needing Screen Recording permission. `QUANT_SNAPSHOT_STEPS` scripts what it does first (see `Snapshots` in `platforms/macos/App.swift`). It is a development aid and does nothing unless set.
+Setting `QUANT_SNAPSHOT=<directory>` makes the app draw its own menu-bar menu, panel and window into PNGs there, without needing Screen Recording permission. `QUANT_SNAPSHOT_STEPS` scripts what it does first (see `Snapshots` in `platforms/macos/App.swift`). It is a development aid and does nothing unless set.
 
 For screenshots with disconnected sample data, follow the [UI preview guide](ui-preview.md).
 

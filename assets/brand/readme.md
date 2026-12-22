@@ -10,6 +10,7 @@ Always write whelmo in lowercase, even at the start of a sentence. The hand-draw
 | `lockup.svg` | Mark and the "helmo" lettering beside it; read together they say whelmo. Light and dark colours for use on paper or night. |
 | `wordmark.svg` | Full "whelmo" lettering alone, for use without the mark. Set `color` on the inline SVG to choose its ink. |
 | `mono.svg` | Single-colour symbol in `currentColor`. Source for the 36 × 36 RGBA tray template. |
+| `tray.png` | The 64 × 64 icon for the Windows and Linux trays, where the taskbar may be light or dark. The mark on its own tile, from `icon.svg`. |
 | `icon.svg` | macOS icon with an 824 × 824 rounded tile inside the 1024 grid. |
 | `icon-square.svg` | Opaque, full-bleed app icon for platforms that apply their own mask. |
 | `splash.svg` | Transparent 1024 launch image. The 512 symbol sits in the middle, so a 200 px launch image lines up with the 100 px app drawing. |

@@ -54,6 +54,7 @@ use quant_model::Reply;
 use quant_model::ReplyData;
 use quant_model::ScopeChoice;
 use quant_model::Snapshot;
+use quant_model::Surface;
 
 mod calls;
 mod capture;
@@ -62,6 +63,7 @@ pub use calls::finish as finish_calls;
 mod history;
 mod kit;
 mod now;
+mod panel;
 pub(crate) mod sample;
 
 pub use capture::CapturePanel;
@@ -69,6 +71,9 @@ pub use capture::finish as finish_capture;
 pub use history::HistoryPanel;
 pub use history::finish as finish_history;
 use leptoskit::native::Role;
+pub use panel::Panel;
+pub use panel::Quick;
+pub use panel::finish_save;
 
 use crate::palette::Hue;
 use crate::palette::tint;
@@ -229,6 +234,8 @@ pub struct State {
 	pub confirming: RwSignal<Option<String>>,
 	/// The row whose menu is open.
 	pub menu: RwSignal<Option<String>>,
+	/// What the quick panel keeps for itself.
+	pub quick: Quick,
 	phone_generation: Arc<AtomicU64>,
 	send: Send,
 }
@@ -258,6 +265,7 @@ impl State {
 			dismissed: RwSignal::new(None),
 			confirming: RwSignal::new(None),
 			menu: RwSignal::new(None),
+			quick: Quick::new(),
 			phone_generation: Arc::new(AtomicU64::new(0)),
 			send,
 		}
@@ -317,6 +325,7 @@ impl State {
 	/// service confirms a newly saved clip; a notice that cleared or changed
 	/// has replaced it, so if those words come back they are a new notice.
 	pub fn apply_snapshot(&self, snapshot: Snapshot) {
+		panel::follow(self, &snapshot);
 		let dismissed = self.dismissed;
 		// Saving another minute repeats the same confirmation. A leading
 		// clip whose id was not in the list before is the fresh one; the
@@ -427,6 +436,23 @@ const PHONE_FALLBACK: &str = "If the camera can't open quant:// links, select th
                               copy it into the whelmo app on your phone.";
 const PHONE_APPROVE: &str =
 	"When the phone appears under Agents, check its pairing code matches, then approve it.";
+
+/// Whichever view the service says this guest is, once it has said so. Until
+/// then nothing shows: a panel must not open as a squeezed window.
+#[component]
+pub fn Root(state: State) -> Element {
+	let snapshot = state.snapshot;
+	View().class("flex-1").child(For(
+		move || snapshot.with(|s| Vec::from_iter((s.version > 0).then_some(s.surface))),
+		|surface| *surface,
+		move |surface| {
+			match surface {
+				Surface::Window => Screen(state.clone()),
+				Surface::Panel => Panel(state.clone()),
+			}
+		},
+	))
+}
 
 /// The whole window: the sidebar, and the open page beside it.
 #[component]
@@ -2627,7 +2653,14 @@ pub(crate) mod touch_id {
 #[cfg(not(feature = "ui-preview"))]
 fn start_unlock_touch_id(state: &State) {
 	#[cfg(all(target_arch = "wasm32", feature = "macos"))]
-	leptoskit::guest::spawn(touch_id::unlock(state.clone()));
+	{
+		let state = state.clone();
+		state.quick.touching.set(true);
+		leptoskit::guest::spawn(async move {
+			touch_id::unlock(state.clone()).await;
+			panel::touched(&state);
+		});
+	}
 	#[cfg(not(all(target_arch = "wasm32", feature = "macos")))]
 	let _ = state;
 }

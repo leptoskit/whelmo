@@ -1,12 +1,18 @@
-//! Decodes the menu-bar icon at build time: the tray takes raw RGBA and never
-//! decodes images at run time.
+//! Decodes the tray icon at build time: the tray takes raw RGBA and never
+//! decodes images at run time. The Mac's menu bar gets a template image, which
+//! macOS tints itself; the Windows and Linux trays get the app's own icon.
 
 use std::path::PathBuf;
 
 fn main() {
-	let source = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets/app/tray/icon.png");
+	let macos = std::env::var("CARGO_CFG_TARGET_OS").is_ok_and(|os| os == "macos");
+	let source = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(if macos {
+		"../../assets/app/tray/icon.png"
+	} else {
+		"../../assets/brand/tray.png"
+	});
 	println!("cargo::rerun-if-changed={}", source.display());
-	let file = std::fs::File::open(&source).expect("assets/tray/icon.png exists");
+	let file = std::fs::File::open(&source).expect("the tray icon exists");
 	let mut decoder = png::Decoder::new(std::io::BufReader::new(file));
 	decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::ALPHA);
 	let mut reader = decoder.read_info().expect("the tray icon is a PNG");

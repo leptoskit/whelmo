@@ -76,6 +76,11 @@ scripts/build-linux.sh linux
 .leptoskit/linux/app/quant
 ```
 
+It stays in the tray when you close its window. Click the icon to
+[save the last few minutes](desktop.md#on-windows-and-linux) without opening it.
+On a desktop without a tray, `.leptoskit/linux/app/quant --panel` shows the
+same panel, for a keyboard shortcut.
+
 `scripts/build-linux.sh linux-preview` builds the same window with
 illustrative data and no vault, to look at the design.
 
@@ -114,6 +119,9 @@ the pinned release as above:
 scripts\build-windows.ps1 windows
 .leptoskit\windows\app\quant.exe
 ```
+
+It stays in the tray, by the clock, when you close its window. Click the icon
+to [save the last few minutes](desktop.md#on-windows-and-linux) without opening it.
 
 `scripts\build-windows.ps1 windows-preview` builds it with illustrative data.
 Transcripts come from whisper.cpp's `whisper-cli.exe` on your `PATH`, then

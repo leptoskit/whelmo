@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+use leptoskit::prelude::Element;
 use leptoskit::prelude::GetUntracked;
 use leptoskit::prelude::RwSignal;
 use leptoskit::prelude::Set;
@@ -32,6 +33,19 @@ use crate::ui::CapturePanel;
 use crate::ui::HistoryPanel;
 use crate::ui::PhonePanel;
 use crate::ui::State;
+
+/// A guest narrower than this is the quick panel; the window never is.
+const PANEL_WIDTH: f32 = 400.0;
+
+/// The view to draw. No service runs here to say which it is, and the size
+/// the host gives the guest tells the two apart.
+pub(crate) fn view(state: &State) -> Element {
+	if leptoskit::guest::viewport().is_some_and(|(width, _)| width > 0.0 && width < PANEL_WIDTH) {
+		crate::ui::Panel(state.clone())
+	} else {
+		crate::ui::Screen(state.clone())
+	}
+}
 
 pub(crate) fn state() -> State {
 	let data = snapshot();

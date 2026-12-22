@@ -6,11 +6,18 @@ import LeptosKitBridge
 private func quantDesktopStart(_ cache: UnsafePointer<CChar>?) -> Int32
 @_silgen_name("quant_desktop_stop")
 private func quantDesktopStop()
+/// The next guest to start draws the panel.
+@_silgen_name("quant_desktop_next_is_panel")
+private func quantDesktopNextIsPanel()
+/// Whether the panel is down.
+@_silgen_name("quant_desktop_panel")
+private func quantDesktopPanel(_ open: Bool)
 
-/// Quant lives in the menu bar. The status item and everything that talks to
-/// the daemon are native Rust, started here at launch. The "Open Quant"
-/// window shows the leptoskit guest, created the first time it opens, so an
-/// app that stays in the menu bar never loads it.
+/// whelmo lives in the menu bar. The status item and everything that talks to
+/// the daemon are native Rust, started here at launch. The "Open whelmo"
+/// window and the panel that drops down from the item each show a leptoskit
+/// guest, created the first time it opens, so an app that stays in the menu
+/// bar never loads one.
 @main
 @MainActor
 final class MacApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
@@ -18,10 +25,14 @@ final class MacApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     fileprivate static let windowTitle = isPreview ? "whelmo Preview" : "whelmo"
     private var window: NSWindow?
     private var controller: LeptosKitMacViewController?
+    private lazy var quick = QuickPanel { [weak self] in
+        quantDesktopNextIsPanel()
+        return self?.makeGuest()
+    }
     private var terminating = false
     private static let windowSize = NSSize(width: 860, height: 780)
     /// `window` in crates/quant_app/src/palette.rs.
-    private static let windowColor = NSColor(name: nil) { appearance in
+    fileprivate static let windowColor = NSColor(name: nil) { appearance in
         appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
             ? NSColor(srgbRed: 0x12 / 255, green: 0x0B / 255, blue: 0x33 / 255, alpha: 1)
             : NSColor(srgbRed: 0xF7 / 255, green: 0xF4 / 255, blue: 0xFF / 255, alpha: 1)
@@ -53,28 +64,64 @@ final class MacApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         Snapshots.startIfAsked(self)
     }
 
+    /// Drops the panel down from the menu-bar item, or puts it away. The core
+    /// sends this when the item is clicked.
+    @objc func togglePanel(_ sender: Any?) { quick.toggle() }
+
+    /// Puts the panel away.
+    @objc func closePanel(_ sender: Any?) { quick.close() }
+
+    /// The mouse let go of the item, which clears its highlight. The item stays
+    /// lit while the panel is down, as the system's own do.
+    @objc func settlePanel(_ sender: Any?) { StatusItem.highlight(quick.isOpen) }
+
+    /// Shows the core's menu under the item, for a right-click. The menu is the
+    /// sender. It runs from the run loop, not from the main queue the core sent
+    /// this on: a menu holds the thread while it shows, and the queue has to
+    /// keep moving for its entries to stay current.
+    @objc func showQuantMenu(_ sender: Any?) {
+        guard let menu = sender as? NSMenu else { return }
+        quick.close()
+        RunLoop.main.perform {
+            MainActor.assumeIsolated {
+                let item = StatusItem.frame
+                let below = item.map { NSPoint(x: $0.minX, y: $0.minY - 4) } ?? NSEvent.mouseLocation
+                StatusItem.highlight(true)
+                menu.popUp(positioning: nil, at: below, in: nil)
+                StatusItem.highlight(false)
+            }
+        }
+    }
+
     /// Shows the window, creating it and its guest the first time. The core
-    /// sends this action when "Open Quant…" is chosen, or to ask for the
+    /// sends this action when "Open whelmo…" is chosen, or to ask for the
     /// passphrase.
     @objc func openQuant(_ sender: Any?) {
+        quick.close()
         guard let window = window ?? makeWindow() else { return }
         if !window.isVisible { window.center() }
         window.makeKeyAndOrderFront(nil)
         NSApp.activate()
     }
 
-    private func makeWindow() -> NSWindow? {
+    /// A view of the app, with a guest of its own.
+    private func makeGuest() -> LeptosKitMacViewController? {
         do {
             guard let url = Bundle.main.url(forResource: "app", withExtension: "wasm") else {
                 throw CocoaError(.fileNoSuchFile)
             }
-            controller = try LeptosKitMacViewController(
+            return try LeptosKitMacViewController(
                 wasm: Data(contentsOf: url), register: GeneratedPlugins.register
             )
         } catch {
             fail(error, title: "whelmo couldn't open its window")
             return nil
         }
+    }
+
+    private func makeWindow() -> NSWindow? {
+        guard let controller = makeGuest() else { return nil }
+        self.controller = controller
         let window = NSWindow(
             contentRect: NSRect(origin: .zero, size: Self.windowSize),
             styleMask: [.titled, .closable, .miniaturizable, .resizable],
@@ -120,15 +167,16 @@ final class MacApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         Self.isPreview
     }
 
-    /// Quitting closes the window's guest, then the core, which ends the owner
-    /// session.
+    /// Quitting closes the guests, then the core, which ends the owner session.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard !terminating else { return .terminateNow }
         terminating = true
-        let controller = self.controller
+        let guests = [controller, quick.controller].compactMap { $0 }
         Task { @MainActor in
-            do { try await controller?.closeAndWait() } catch {
-                NSLog("quant: closing: %@", error.localizedDescription)
+            for guest in guests {
+                do { try await guest.closeAndWait() } catch {
+                    NSLog("quant: closing: %@", error.localizedDescription)
+                }
             }
             if !Self.isPreview { quantDesktopStop() }
             NSApp.reply(toApplicationShouldTerminate: true)
@@ -146,6 +194,7 @@ final class MacApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let app = NSMenu()
         app.addItem(withTitle: "Close Window", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
         if Self.isPreview {
+            app.addItem(withTitle: "Quick Panel", action: #selector(togglePanel(_:)), keyEquivalent: "p")
             app.addItem(withTitle: "Quit whelmo Preview", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         }
         appItem.submenu = app
@@ -166,6 +215,291 @@ final class MacApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 }
 
+/// The item in the menu bar, which the core owns. AppKit gives each item a
+/// window of its own, and that window says where the item is.
+@MainActor
+enum StatusItem {
+    static var window: NSWindow? {
+        let items = NSApp.windows.filter { String(describing: type(of: $0)).contains("StatusBarWindow") }
+        // With several displays there may be one on each. The one in use is
+        // under the pointer.
+        return items.first { $0.frame.contains(NSEvent.mouseLocation) } ?? items.first
+    }
+
+    static var frame: NSRect? { window?.frame }
+
+    static func highlight(_ on: Bool) {
+        guard let root = window?.contentView else { return }
+        button(in: root)?.highlight(on)
+    }
+
+    private static func button(in view: NSView) -> NSButton? {
+        (view as? NSButton) ?? view.subviews.lazy.compactMap(button).first
+    }
+}
+
+/// The quick panel: a small view of the app that slides down from the menu bar
+/// and goes away with the next click elsewhere. It takes the keyboard without
+/// bringing the app forward, so the app in use stays in use.
+@MainActor
+final class QuickPanel {
+    private static let size = NSSize(width: 360, height: 540)
+    /// From the menu bar to the panel's top edge, and from the screen's side.
+    private static let gap: CGFloat = 6
+    private static let margin: CGFloat = 8
+    private static let radius: CGFloat = 16
+    private static let down: TimeInterval = 0.24
+    private static let away: TimeInterval = 0.14
+
+    private let makeGuest: () -> LeptosKitMacViewController?
+    private(set) var controller: LeptosKitMacViewController?
+    private(set) var isOpen = false
+    private var panel: DropPanel?
+    private var watches: [Any] = []
+    private var observers: [NSObjectProtocol] = []
+
+    init(makeGuest: @escaping () -> LeptosKitMacViewController?) {
+        self.makeGuest = makeGuest
+    }
+
+    func toggle() {
+        if isOpen { close() } else { open() }
+    }
+
+    private func open() {
+        guard let panel = panel ?? makePanel() else { return }
+        let frame = Self.frame()
+        isOpen = true
+        quantDesktopPanel(true)
+        // Rolled up against the menu bar, it unrolls to its full height. What
+        // it holds hangs from its lower edge, so it slides out from under the
+        // bar rather than being uncovered in place.
+        let still = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        if !panel.isVisible {
+            panel.alphaValue = 0
+            panel.setFrame(still ? frame : Self.rolledUp(frame), display: true)
+        }
+        panel.makeKeyAndOrderFront(nil)
+        panel.makeFirstResponder(nil)
+        StatusItem.highlight(true)
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = still ? Self.away : Self.down
+            context.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0.9, 0.3, 1)
+            panel.animator().alphaValue = 1
+            panel.animator().setFrame(frame, display: true)
+        } completionHandler: {
+            MainActor.assumeIsolated { panel.invalidateShadow() }
+        }
+        watch()
+    }
+
+    func close() {
+        guard isOpen, let panel else { return }
+        isOpen = false
+        unwatch()
+        quantDesktopPanel(false)
+        StatusItem.highlight(false)
+        let still = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = Self.away
+            context.timingFunction = CAMediaTimingFunction(name: .easeIn)
+            panel.animator().alphaValue = 0
+            if !still { panel.animator().setFrame(Self.rolledUp(panel.frame), display: true) }
+        } completionHandler: { [weak self] in
+            MainActor.assumeIsolated {
+                // It may have been opened again meanwhile.
+                if self?.isOpen == false { panel.orderOut(nil) }
+            }
+        }
+    }
+
+    /// Under the item and inside its screen, or in the screen's corner when
+    /// there is no item to hang from.
+    private static func frame() -> NSRect {
+        let item = StatusItem.frame
+        let screen = item.flatMap { item in NSScreen.screens.first { $0.frame.intersects(item) } }
+            ?? NSScreen.main
+        let room = screen?.visibleFrame ?? NSRect(origin: .zero, size: size)
+        let top = item?.minY ?? room.maxY
+        let height = min(size.height + gap, top - room.minY - margin)
+        let left = (item?.midX ?? room.maxX) - size.width / 2
+        let x = max(room.minX + margin, min(left, room.maxX - size.width - margin))
+        return NSRect(x: x.rounded(), y: top - height, width: size.width, height: height)
+    }
+
+    private static func rolledUp(_ frame: NSRect) -> NSRect {
+        let height = frame.height / 3
+        return NSRect(x: frame.minX, y: frame.maxY - height, width: frame.width, height: height)
+    }
+
+    private func makePanel() -> DropPanel? {
+        guard let controller = makeGuest() else { return nil }
+        self.controller = controller
+        let frame = Self.frame()
+        let panel = DropPanel(
+            contentRect: frame, styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered, defer: true
+        )
+        panel.title = "whelmo quick panel"
+        panel.level = .popUpMenu
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle, .transient]
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = true
+        panel.hidesOnDeactivate = false
+        panel.isReleasedWhenClosed = false
+        panel.animationBehavior = .none
+        panel.dismiss = { [weak self] in self?.close() }
+
+        let size = NSSize(width: frame.width, height: frame.height - Self.gap)
+        let sheet = NSView(frame: NSRect(origin: .zero, size: size))
+        sheet.wantsLayer = true
+        sheet.layer?.cornerRadius = Self.radius
+        sheet.layer?.cornerCurve = .continuous
+        sheet.layer?.masksToBounds = true
+        let glass = NSVisualEffectView()
+        glass.material = .popover
+        glass.blendingMode = .behindWindow
+        glass.state = .active
+        glass.maskImage = Self.rounded(Self.radius)
+        let guest = controller.view
+        for view in [glass, PanelTint(radius: Self.radius), guest] {
+            view.frame = sheet.bounds
+            view.autoresizingMask = [.width, .height]
+            sheet.addSubview(view)
+        }
+        guest.layer?.backgroundColor = .clear
+        let root = NSView(frame: NSRect(origin: .zero, size: frame.size))
+        // The sheet keeps its size and its place above the lower edge while
+        // the window unrolls.
+        sheet.autoresizingMask = [.width, .maxYMargin]
+        root.addSubview(sheet)
+        panel.contentView = root
+        self.panel = panel
+        return panel
+    }
+
+    /// A stretchable rounded box, which cuts the material and the shadow.
+    private static func rounded(_ radius: CGFloat) -> NSImage {
+        let side = radius * 2 + 1
+        let image = NSImage(size: NSSize(width: side, height: side), flipped: false) { box in
+            NSColor.black.setFill()
+            NSBezierPath(roundedRect: box, xRadius: radius, yRadius: radius).fill()
+            return true
+        }
+        image.capInsets = NSEdgeInsets(top: radius, left: radius, bottom: radius, right: radius)
+        image.resizingMode = .stretch
+        return image
+    }
+
+    /// Goes away with a click anywhere else, Escape, another app or another
+    /// Space. A click on the item is left to the item, which closes it.
+    private func watch() {
+        unwatch()
+        let clicks: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
+        let elsewhere = NSEvent.addGlobalMonitorForEvents(matching: clicks) { [weak self] _ in
+            MainActor.assumeIsolated { self?.close() }
+        }
+        let here = NSEvent.addLocalMonitorForEvents(matching: clicks) { [weak self] event in
+            MainActor.assumeIsolated {
+                guard let self, let window = event.window else { return }
+                if window !== self.panel, window !== StatusItem.window, window.parent !== self.panel {
+                    self.close()
+                }
+            }
+            return event
+        }
+        watches = [elsewhere, here].compactMap { $0 }
+
+        let workspace = NSWorkspace.shared.notificationCenter
+        observers = [
+            workspace.addObserver(
+                forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main
+            ) { [weak self] _ in MainActor.assumeIsolated { self?.close() } },
+            workspace.addObserver(
+                forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
+            ) { [weak self] notification in
+                // The Touch ID sheet is an app too, but not one in the Dock.
+                let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+                guard app?.activationPolicy == .regular else { return }
+                MainActor.assumeIsolated { self?.close() }
+            }
+        ]
+    }
+
+    private func unwatch() {
+        watches.forEach(NSEvent.removeMonitor)
+        watches = []
+        observers.forEach(NSWorkspace.shared.notificationCenter.removeObserver)
+        observers = []
+    }
+}
+
+/// A borderless panel that can still be typed in.
+@MainActor
+final class DropPanel: NSPanel {
+    var dismiss: (() -> Void)?
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { false }
+
+    /// Escape reaches the panel only when nothing in it wants the key.
+    override func cancelOperation(_ sender: Any?) { dismiss?() }
+
+    override func keyDown(with event: NSEvent) {
+        if event.keyCode == Self.escape { dismiss?() } else { super.keyDown(with: event) }
+    }
+
+    /// The usual editing keys. A menu normally carries them, and an app that
+    /// has only opened its panel has none.
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if super.performKeyEquivalent(with: event) { return true }
+        guard event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command else { return false }
+        switch event.charactersIgnoringModifiers {
+        case "x": return NSApp.sendAction(#selector(NSText.cut(_:)), to: nil, from: self)
+        case "c": return NSApp.sendAction(#selector(NSText.copy(_:)), to: nil, from: self)
+        case "v": return NSApp.sendAction(#selector(NSText.paste(_:)), to: nil, from: self)
+        case "a": return NSApp.sendAction(#selector(NSText.selectAll(_:)), to: nil, from: self)
+        case "w":
+            dismiss?()
+            return true
+        default: return false
+        }
+    }
+
+    private static let escape: UInt16 = 53
+}
+
+/// whelmo's own colour over the panel's material: thin enough to feel like
+/// part of the menu bar, and dense enough to read on over any wallpaper.
+@MainActor
+final class PanelTint: NSView {
+    private static let density: CGFloat = 0.84
+    private let radius: CGFloat
+
+    init(radius: CGFloat) {
+        self.radius = radius
+        super.init(frame: .zero)
+        wantsLayer = true
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override var wantsUpdateLayer: Bool { true }
+
+    override func updateLayer() {
+        // A material under the text lowers its contrast, so the panel is solid
+        // for anyone who asked for that.
+        let solid = NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            layer?.backgroundColor = MacApp.windowColor.withAlphaComponent(solid ? 1 : Self.density).cgColor
+            layer?.borderColor = NSColor.separatorColor.cgColor
+        }
+        layer?.borderWidth = 1
+        layer?.cornerRadius = radius
+        layer?.cornerCurve = .continuous
+    }
+}
+
 /// A development aid: with `QUANT_SNAPSHOT=<directory>` set, the app draws
 /// its own windows into PNGs there: the menu-bar menu, then the "Open Quant"
 /// window on each section. It draws in-process, so it needs no Screen
@@ -173,7 +507,7 @@ final class MacApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
 ///
 /// `QUANT_SNAPSHOT_STEPS` replaces the default walk with `;`-separated steps:
 /// `press:<button>`, `capture:<name>`, `menu` (open and draw the menu-bar
-/// menu), and `unlock` (type `QUANT_SNAPSHOT_UNLOCK`, a scratch vault's
+/// menu), `panel` (drop the quick panel down, or put it away), and `unlock` (type `QUANT_SNAPSHOT_UNLOCK`, a scratch vault's
 /// passphrase, and press Unlock).
 @MainActor
 enum Snapshots {
@@ -215,6 +549,7 @@ enum Snapshots {
             case "press": return { press(argument) }
             case "capture": return { capture(argument) }
             case "menu": return { openMenu() }
+            case "panel": return { NSApp.sendAction(#selector(MacApp.togglePanel(_:)), to: nil, from: nil) }
             case "unlock":
                 return {
                     enter(environment["QUANT_SNAPSHOT_UNLOCK"] ?? "")
@@ -260,7 +595,7 @@ enum Snapshots {
         )
     }
 
-    /// Clicks the status item, captures the menu while it tracks, then closes it.
+    /// Right-clicks the status item, captures the menu while it tracks, then closes it.
     private static func openMenu() {
         guard let statusWindow = NSApp.windows.first(where: {
             String(describing: type(of: $0)).contains("StatusBarWindow")
@@ -288,7 +623,7 @@ enum Snapshots {
         RunLoop.main.add(timer, forMode: .common)
         let point = NSPoint(x: button.bounds.midX, y: button.bounds.midY)
         let location = button.convert(point, to: nil)
-        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+        for type in [NSEvent.EventType.rightMouseDown, .rightMouseUp] {
             if let event = NSEvent.mouseEvent(
                 with: type, location: location, modifierFlags: [], timestamp: 0,
                 windowNumber: statusWindow.windowNumber, context: nil, eventNumber: 0,
