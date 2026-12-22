@@ -67,7 +67,35 @@ pub fn range(span: Span, now: Timestamp, tz: &TimeZone) -> Option<(Timestamp, Ti
 	}
 }
 
-/// "Today", "Yesterday", or "Monday 30 November".
+/// The day a typed date names, as days back from today: `2019-05-20`,
+/// `20 May 2019`, `May 2019` (its first day) or `2019`.
+pub fn find_day(typed: &str, now: Timestamp, tz: &TimeZone) -> Result<u32, String> {
+	let typed = typed.replace(',', " ");
+	let words: Vec<&str> = typed.split_whitespace().collect();
+	let year = |word: &str| word.len() == 4 && word.bytes().all(|b| b.is_ascii_digit());
+	// A month or a year alone starts on its first day.
+	let day = match words.as_slice() {
+		[only] if year(only) => format!("{only}-01-01"),
+		[month, of] if year(of) => format!("1 {month} {of}"),
+		_ => words.join(" "),
+	};
+	let date = ["%Y-%m-%d", "%d %B %Y", "%d %b %Y", "%B %d %Y", "%b %d %Y"]
+		.into_iter()
+		.find_map(|form| Date::strptime(form, &day).ok())
+		// Nobody means the year 19.
+		.filter(|date| date.year() >= 1900);
+	let date = date.ok_or("Type a date such as 2019-05-20 or 20 May 2019")?;
+	let back = now
+		.to_zoned(tz.clone())
+		.date()
+		.duration_since(date)
+		.as_hours()
+		/ 24;
+	u32::try_from(back).map_err(|_| "That day hasn't come yet".to_owned())
+}
+
+/// "Today", "Yesterday", "Monday 30 November", or "Monday 20 May 2019" in
+/// another year.
 pub fn day_label(days: u32, now: Timestamp, tz: &TimeZone) -> String {
 	match days {
 		0 => "Today".to_owned(),
@@ -75,7 +103,15 @@ pub fn day_label(days: u32, now: Timestamp, tz: &TimeZone) -> String {
 		_ => {
 			day_range(days, now, tz).map_or_else(
 				|| format!("{days} days ago"),
-				|(_, _, date)| date.strftime("%A %-d %B").to_string(),
+				|(_, _, date)| {
+					let this_year = date.year() == now.to_zoned(tz.clone()).year();
+					let form = if this_year {
+						"%A %-d %B"
+					} else {
+						"%A %-d %B %Y"
+					};
+					date.strftime(form).to_string()
+				},
 			)
 		}
 	}
@@ -191,6 +227,7 @@ fn source(record: &ServedRecord, devices: &[HistoryDevice]) -> Option<String> {
 			match source.as_str() {
 				"screenpipe" => "Screenpipe".to_owned(),
 				"activitywatch" => "ActivityWatch".to_owned(),
+				"google-maps" => "Google Maps".to_owned(),
 				_ => source,
 			}
 		})
@@ -227,6 +264,7 @@ fn title(record: &ServedRecord, kind: HistoryKind) -> String {
 		HistoryKind::Moment => string(record, "title").unwrap_or_else(|| "Saved moment".to_owned()),
 		HistoryKind::Screen => app.unwrap_or_else(|| "Screen".to_owned()),
 		HistoryKind::App => app.unwrap_or_else(|| "An app".to_owned()),
+		HistoryKind::Place if record.stream.as_str() == "location.trip" => trip(record),
 		HistoryKind::Place => {
 			string(record, "name")
 				.or_else(|| string(record, "place"))
@@ -242,6 +280,35 @@ fn title(record: &ServedRecord, kind: HistoryKind) -> String {
 			}
 		}
 		HistoryKind::Reading => reading_title(record.stream.as_str()),
+	}
+}
+
+/// "Walked 2.2 km", "Travelled by train 41 km".
+fn trip(record: &ServedRecord) -> String {
+	let mode = string(record, "mode").unwrap_or_default();
+	let how = match mode.as_str() {
+		"" | "unknown" => "Travelled".to_owned(),
+		"walking" => "Walked".to_owned(),
+		"running" => "Ran".to_owned(),
+		"cycling" => "Cycled".to_owned(),
+		"plane" => "Flew".to_owned(),
+		// Skiing, sailing, swimming.
+		doing if doing.ends_with("ing") => {
+			let mut letters = doing.chars();
+			letters.next().map_or_else(String::new, |first| {
+				first.to_uppercase().chain(letters).collect()
+			})
+		}
+		vehicle => format!("Travelled by {vehicle}"),
+	};
+	match record
+		.data
+		.get("distance_m")
+		.and_then(serde_json::Value::as_f64)
+		.filter(|metres| *metres >= 1.0)
+	{
+		Some(metres) => format!("{how} {}", words::distance(metres)),
+		None => how,
 	}
 }
 
@@ -265,6 +332,12 @@ fn text(record: &ServedRecord, kind: HistoryKind) -> Option<String> {
 			.or_else(|| string(record, "url"));
 	}
 	if kind == HistoryKind::Place {
+		if let Some(line) = string(record, "line") {
+			return Some(format!("Line {line}"));
+		}
+		if let Some(address) = string(record, "address") {
+			return words::snippet(&address, TEXT);
+		}
 		let lat = record.data.get("lat").and_then(serde_json::Value::as_f64);
 		let lon = record.data.get("lon").and_then(serde_json::Value::as_f64);
 		if let (Some(lat), Some(lon)) = (lat, lon) {
@@ -604,6 +677,113 @@ mod tests {
 		assert_eq!(view.rows[1].title, "Location");
 		assert_eq!(view.rows[1].text.as_deref(), Some("51.5000, -0.1200"));
 		assert_eq!(view.rows[1].source.as_deref(), Some("Phone"));
+	}
+
+	#[test]
+	fn imported_visits_and_trips_read_as_places() {
+		let now = at("2026-12-02T18:00");
+		let imported = |stream: &str, fields: &[(&str, serde_json::Value)]| {
+			let mut record = record(stream, "2019-05-20T09:00", None, None);
+			record.end = Some(at("2019-05-20T10:30"));
+			record.data.insert("source".into(), "google-maps".into());
+			for (key, value) in fields {
+				record.data.insert((*key).to_owned(), value.clone());
+			}
+			record
+		};
+		let page = history(vec![
+			imported(
+				"location.visit",
+				&[
+					("place", "National Gallery".into()),
+					("address", "Trafalgar Square, London".into()),
+					("lat", 51.5.into()),
+					("lon", (-0.12).into()),
+				],
+			),
+			imported(
+				"location.visit",
+				&[
+					("place", "Unnamed place 3f9a1c".into()),
+					("lat", 51.5.into()),
+					("lon", (-0.12).into()),
+				],
+			),
+			imported(
+				"location.trip",
+				&[("mode", "walking".into()), ("distance_m", 2160.0.into())],
+			),
+			imported(
+				"location.trip",
+				&[
+					("mode", "bus".into()),
+					("distance_m", 12_400.0.into()),
+					("line", "176".into()),
+				],
+			),
+			imported("location.trip", &[("mode", "sailing".into())]),
+			imported("location.trip", &[("mode", "unknown".into())]),
+		]);
+		let day = find_day("20 May 2019", now, &tz()).unwrap();
+		let query = HistoryQuery {
+			day,
+			..HistoryQuery::default()
+		};
+		let view = view(query, &page, now, &tz());
+		assert_eq!(view.day_label, "Monday 20 May 2019");
+		let rows: Vec<_> = view
+			.rows
+			.iter()
+			.map(|row| (row.title.as_str(), row.text.as_deref()))
+			.collect();
+		assert_eq!(
+			rows,
+			[
+				("National Gallery", Some("Trafalgar Square, London")),
+				("Unnamed place 3f9a1c", Some("51.5000, -0.1200")),
+				("Walked 2.2 km", None),
+				("Travelled by bus 12 km", Some("Line 176")),
+				("Sailing", None),
+				("Travelled", None),
+			]
+		);
+		for row in &view.rows {
+			assert_eq!(row.kind, HistoryKind::Place);
+			assert_eq!(row.source.as_deref(), Some("Google Maps"));
+			assert_eq!(row.duration.as_deref(), Some("1 h 30 min"));
+		}
+	}
+
+	#[test]
+	fn a_typed_date_finds_its_day() {
+		let now = at("2026-12-02T18:00");
+		let find = |typed: &str| find_day(typed, now, &tz());
+		assert_eq!(find("2026-12-02"), Ok(0));
+		assert_eq!(find("1 December 2026"), Ok(1));
+		for typed in [
+			"2019-05-20",
+			"20 May 2019",
+			" 20  may 2019 ",
+			"May 20, 2019",
+		] {
+			let day = find(typed).unwrap();
+			assert_eq!(day_label(day, now, &tz()), "Monday 20 May 2019", "{typed}");
+		}
+		assert_eq!(find("May 2019"), find("2019-05-01"));
+		assert_eq!(find("Sep 2019"), find("2019-09-01"));
+		assert_eq!(find("2019"), find("2019-01-01"));
+		assert_eq!(find("2026-12-03").unwrap_err(), "That day hasn't come yet");
+		for typed in [
+			"",
+			"soon",
+			"20 May",
+			"20 May 19",
+			"20/05/2019",
+			"2019-13-01",
+			"32 May 2019",
+		] {
+			assert!(find(typed).unwrap_err().contains("2019-05-20"), "{typed}");
+		}
 	}
 
 	#[test]

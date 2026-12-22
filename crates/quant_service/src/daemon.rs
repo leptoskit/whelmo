@@ -796,9 +796,12 @@ impl Worker {
 		})))
 	}
 
-	async fn history(&self, query: HistoryQuery) -> Result<Done, String> {
+	async fn history(&self, mut query: HistoryQuery) -> Result<Done, String> {
 		let owner = self.owner.as_ref().ok_or("Unlock first")?;
 		let now = Timestamp::now();
+		if let Some(typed) = &query.date {
+			query.day = history::find_day(typed, now, &self.config.tz)?;
+		}
 		let span = Span::Day {
 			day: query.day,
 			hour: query.hour,

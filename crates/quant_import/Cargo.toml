@@ -1,6 +1,6 @@
 [package]
 name = "quant_import"
-description = "Imports existing history from Screenpipe and ActivityWatch into a whelmo vault, once or continuously."
+description = "Imports existing history from Screenpipe, ActivityWatch and Google Maps into a whelmo vault."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -21,13 +21,15 @@ quant_api = { workspace = true }
 quant_capture_macos = { workspace = true }
 quant_client = { workspace = true }
 quant_core = { workspace = true }
+quant_timeline = { workspace = true }
 rusqlite = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 tempfile = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true }
-uuid = { workspace = true }
+# Google Takeout arrives as a zip.
+zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [target.'cfg(not(target_os = "watchos"))'.dependencies]
 rusqlite = { workspace = true, features = ["bundled-sqlcipher-vendored-openssl"] }

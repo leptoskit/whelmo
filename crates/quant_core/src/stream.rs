@@ -490,6 +490,13 @@ pub fn builtin_streams() -> Vec<StreamSpec> {
 			StreamSpec::event("location.visit", "A stay at one place.")
 				.summarise_by(&["place"])
 				.sensitive(&[Class::Location]),
+			StreamSpec::event(
+				"location.trip",
+				"A journey between two places: how (walking, cycling, car, train, plane), and how \
+				 far in metres.",
+			)
+			.summarise_by(&["mode"])
+			.sensitive(&[Class::Location]),
 			StreamSpec::series(
 				"device.battery",
 				&[("level", "%")],
@@ -643,7 +650,7 @@ mod tests {
 		] {
 			assert_eq!(classes(health), vec![Class::Health], "{health}");
 		}
-		for location in ["location.fix", "location.visit"] {
+		for location in ["location.fix", "location.visit", "location.trip"] {
 			assert_eq!(classes(location), vec![Class::Location], "{location}");
 		}
 		for others in [

@@ -515,6 +515,11 @@ quant series device.battery --from -6h
   upload keystore described in the Leptoskit
   [Android guide](https://leptoskit.dev/docs/platforms/android.html).
 
+- **The app does not import Google Maps history itself.** The Leptoskit file
+  picker hands over at most 4 MiB, and a few years of Timeline are larger.
+  Export it on the phone and run `quant import google-maps` on the computer
+  ([steps](../readme.md#google-maps-location-history)).
+
 ## iOS limits
 
 - **Collection stops when whelmo is swiped away or the iPhone restarts**,

@@ -209,6 +209,8 @@ pub struct State {
 	call_view: calls::Review,
 	/// The History tab.
 	pub history: RwSignal<HistoryPanel>,
+	/// The date being typed on the History tab.
+	pub date: RwSignal<String>,
 	/// The Capture tab.
 	pub capture: RwSignal<CapturePanel>,
 	/// Whether the owner asked to unlock from the sidebar.
@@ -244,6 +246,7 @@ impl State {
 			calls: RwSignal::new(CallPanel::default()),
 			call_view: calls::Review::new(),
 			history: RwSignal::new(HistoryPanel::default()),
+			date: RwSignal::new(String::new()),
 			capture: RwSignal::new(CapturePanel::default()),
 			unlocking: RwSignal::new(false),
 			unlock_asks: RwSignal::new(0),
@@ -4177,6 +4180,96 @@ mod tests {
 				Command::History(quant_model::HistoryQuery { day: 1, ..calls }),
 			]
 		);
+	}
+
+	#[test]
+	fn history_goes_to_a_typed_date() {
+		let (mut tester, state, sent) = harness(unlocked());
+		tester.tap(&Finder::test_id("tab-History")).unwrap();
+		answer(&state);
+		tester.pump();
+		tester.tap(&Finder::test_id("history-hour-13")).unwrap();
+		answer(&state);
+		tester.pump();
+		sent.lock().unwrap().clear();
+
+		// Nothing typed asks for nothing.
+		tester.tap(&Finder::test_id("history-date-go")).unwrap();
+		assert!(sent.lock().unwrap().is_empty());
+
+		let asked = quant_model::HistoryQuery {
+			date: Some("20 May 2019".into()),
+			..Default::default()
+		};
+		tester
+			.enter_text(&Finder::test_id("history-date"), " 20 May 2019 ")
+			.unwrap();
+		tester.tap(&Finder::test_id("history-date-go")).unwrap();
+		assert_eq!(
+			sent.lock().unwrap().as_slice(),
+			[Command::History(asked.clone())]
+		);
+
+		// An answer to an earlier question is not the one asked for.
+		finish_history(
+			state.history,
+			Reply {
+				ok: true,
+				error: None,
+				data: Some(ReplyData::History(history_view(
+					quant_model::HistoryQuery::default(),
+				))),
+			},
+		);
+		assert!(state.history.get_untracked().loading);
+
+		// The service found the day; the arrows step on from there.
+		let found = quant_model::HistoryQuery {
+			day: 2753,
+			..asked.clone()
+		};
+		let mut view = history_view(found);
+		view.day_label = "Monday 20 May 2019".into();
+		finish_history(
+			state.history,
+			Reply {
+				ok: true,
+				error: None,
+				data: Some(ReplyData::History(view)),
+			},
+		);
+		tester.pump();
+		tester.get_by_text("Monday 20 May 2019").unwrap();
+		sent.lock().unwrap().clear();
+		tester.tap(&Finder::test_id("history-older")).unwrap();
+		let older = quant_model::HistoryQuery {
+			day: 2754,
+			..Default::default()
+		};
+		assert_eq!(
+			sent.lock().unwrap().as_slice(),
+			[Command::History(older.clone())]
+		);
+		answer(&state);
+
+		// A date nobody can read says so and leaves the day as it was.
+		tester
+			.enter_text(&Finder::test_id("history-date"), "soon")
+			.unwrap();
+		tester.tap(&Finder::test_id("history-date-go")).unwrap();
+		finish_history(
+			state.history,
+			Reply {
+				ok: false,
+				error: Some("Type a date such as 2019-05-20 or 20 May 2019".into()),
+				data: None,
+			},
+		);
+		tester.pump();
+		tester
+			.get_by_text("Type a date such as 2019-05-20 or 20 May 2019")
+			.unwrap();
+		assert_eq!(state.history.get_untracked().query, older);
 	}
 
 	#[test]
