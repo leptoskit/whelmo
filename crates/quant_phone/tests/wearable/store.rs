@@ -107,7 +107,7 @@ async fn the_phone_screen_reads_a_store_that_keeps_no_list_of_changes() {
 	let now_ms = Timestamp::now().as_millisecond();
 	let mut store = Store::new(vec![(now_ms - 3 * DAY_MS, 10)]);
 	store.history = true;
-	store.tokens = false;
+	store.updates = Updates::Unlisted;
 	let mut phone = Phone::open(&wasm, &data, &key, store);
 	phone.settle().await;
 	assert!(phone.shows("All older data read"));
@@ -132,7 +132,7 @@ async fn the_phone_screen_delivers_what_the_store_announces() {
 	let data = worker.dir.path().join("data");
 
 	let mut store = Store::new(Vec::new());
-	store.announces = true;
+	store.updates = Updates::Announced;
 	let mut phone = Phone::open(&wasm, &data, &key, store);
 	phone.settle().await;
 	// No tick and no reopening: the next regular read is minutes away.
@@ -157,6 +157,17 @@ struct Wait {
 	written: usize,
 }
 
+/// How an app learns what a health store was given.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Updates {
+	/// It keeps no list of changes, so there are no tokens for one.
+	Unlisted,
+	/// It lists changes for apps that ask, as Health Connect does.
+	Listed,
+	/// It also says when it is written to, as `HealthKit` does.
+	Announced,
+}
+
 /// A health store shaped like Health Connect, holding steps and no sleep.
 struct Store {
 	steps: Steps,
@@ -166,10 +177,7 @@ struct Store {
 	seen: usize,
 	/// Whether data older than 30 days shows.
 	history: bool,
-	/// Whether the store hands out tokens at all.
-	tokens: bool,
-	/// Whether the store says when it is written to, as `HealthKit` does.
-	announces: bool,
+	updates: Updates,
 	expired: bool,
 	/// The read, counting from now, that fails once.
 	failing_read: Option<usize>,
@@ -186,8 +194,7 @@ impl Store {
 			changes: Vec::new(),
 			seen: 0,
 			history: false,
-			tokens: true,
-			announces: false,
+			updates: Updates::Listed,
 			expired: false,
 			failing_read: None,
 			reads: Vec::new(),
@@ -209,7 +216,7 @@ impl Store {
 			health::FEATURES => Ok(mask(0b11)),
 			health::GRANTED | health::REQUEST => Ok(mask(0b101 | u32::from(self.history) << 1)),
 			health::READ => self.read(payload),
-			health::CHANGES_TOKEN if !self.tokens => Err(Error::Unavailable),
+			health::CHANGES_TOKEN if self.updates == Updates::Unlisted => Err(Error::Unavailable),
 			health::CHANGES_TOKEN => {
 				self.expired = false;
 				Ok(string(&self.changes.len().to_string()))
@@ -315,7 +322,7 @@ impl Phone {
 			id
 		};
 		let mut methods = health::METHODS.to_vec();
-		if store.announces && !methods.contains(&WAIT_FOR_CHANGE) {
+		if store.updates == Updates::Announced && !methods.contains(&WAIT_FOR_CHANGE) {
 			methods.push(WAIT_FOR_CHANGE);
 		}
 		let health = plugin(health::NAME, &methods);
@@ -391,7 +398,7 @@ impl Phone {
 			}
 			let reply = if request.plugin == self.health && request.method == WAIT_FOR_CHANGE {
 				assert!(self.waiting.is_none(), "one wait at a time");
-				if self.store.announces {
+				if self.store.updates == Updates::Announced {
 					// The first answers at once: anything may have happened.
 					let written = self.announced.unwrap_or(usize::MAX);
 					self.waiting = Some(Wait {
