@@ -1756,8 +1756,7 @@ pub fn Screen(state: State) -> Element {
 		// The splash must be a direct child: `Show` would wrap it in a
 		// zero-height region, and its `absolute inset-0` would then cover
 		// that wrapper instead of the screen.
-		.children(splash.get().then(splash::night))
-		.children(splash.get().then(splash::mark))
+		.children(splash.get().then(splash::splash))
 }
 
 #[cfg(companion_ui)]

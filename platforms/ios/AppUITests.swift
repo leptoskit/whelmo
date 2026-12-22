@@ -40,7 +40,7 @@ final class AppUITests: XCTestCase {
         XCTAssertFalse(app.buttons["Phone tab"].exists)
         XCTAssertFalse(app.buttons["Vault tab"].exists)
         XCTAssertFalse(app.buttons["Ask tab"].exists)
-        XCTAssertFalse(app.switches["Collect on this phone"].exists)
+        XCTAssertFalse(app.buttons["Collect on this phone"].exists)
         XCTAssertFalse(app.staticTexts["View stats on this phone"].exists)
         XCTAssertFalse(app.staticTexts["Ask your approved agents"].exists)
         XCTAssertFalse(app.buttons["Allow location"].exists)
@@ -113,7 +113,7 @@ final class AppUITests: XCTestCase {
             "The phone did not reach the out-of-reach screen"
         )
         XCTAssertTrue(app.staticTexts["Your vault is out of reach"].exists)
-        XCTAssertTrue(app.switches["Collect on this phone"].exists)
+        XCTAssertTrue(app.buttons["Collect on this phone"].exists)
         XCTAssertFalse(app.buttons["Explore sample vault"].exists)
         XCTAssertFalse(app.staticTexts["SAMPLE DATA"].exists)
 
@@ -124,7 +124,7 @@ final class AppUITests: XCTestCase {
             app.staticTexts["View stats on this phone"].waitForExistence(timeout: Self.stepTimeout)
         )
         XCTAssertTrue(app.buttons["Request access"].exists)
-        XCTAssertTrue(app.switches["Select stats access"].exists)
+        XCTAssertTrue(app.buttons["Select stats access"].exists)
         XCTAssertFalse(app.buttons["24 hours"].exists)
         XCTAssertFalse(app.buttons["Allow location"].exists)
 
@@ -133,14 +133,14 @@ final class AppUITests: XCTestCase {
             app.staticTexts["Ask your approved agents"].waitForExistence(timeout: Self.stepTimeout)
         )
         XCTAssertTrue(app.buttons["Request access"].exists)
-        XCTAssertTrue(app.switches["Select Ask agents"].exists)
+        XCTAssertTrue(app.buttons["Select Ask agents"].exists)
         XCTAssertFalse(app.textFields["Question for selected agent"].exists)
         XCTAssertFalse(app.buttons["Allow location"].exists)
 
         // Returning to Collect leaves collection and its controls in place.
         app.buttons["Phone tab"].tap()
         XCTAssertTrue(
-            app.switches["Collect on this phone"].waitForExistence(timeout: Self.stepTimeout)
+            app.buttons["Collect on this phone"].waitForExistence(timeout: Self.stepTimeout)
         )
         XCTAssertTrue(app.staticTexts["What this phone records"].exists)
 
@@ -184,6 +184,7 @@ final class AppUITests: XCTestCase {
         )
         waitForLaunchAnimation(app)
         XCTAssertTrue(app.buttons["Explore sample vault"].exists)
+        keepPicture("Welcome")
         app.buttons["Explore sample vault"].tap()
 
         XCTAssertTrue(
@@ -200,7 +201,7 @@ final class AppUITests: XCTestCase {
         XCTAssertFalse(app.buttons["Phone tab"].exists)
         XCTAssertFalse(app.buttons["Vault tab"].exists)
         XCTAssertFalse(app.buttons["Ask tab"].exists)
-        XCTAssertFalse(app.switches["Collect on this phone"].exists)
+        XCTAssertFalse(app.buttons["Collect on this phone"].exists)
         XCTAssertFalse(app.buttons["Allow location"].exists)
         XCTAssertFalse(app.buttons["Manage access"].exists)
         XCTAssertFalse(app.buttons["Refresh"].exists)
@@ -209,6 +210,7 @@ final class AppUITests: XCTestCase {
         // completely offline.
         XCTAssertTrue(app.staticTexts["Heart rate"].waitForExistence(timeout: Self.stepTimeout))
         XCTAssertTrue(app.staticTexts["Range: Sample day 08:00 – Sample day 20:00"].exists)
+        keepPicture("Sample vault")
         app.buttons["Show past 7 days"].tap()
         XCTAssertTrue(
             app.staticTexts["Range: Sample Mon 08:00 – Sample Sun 20:00"]
@@ -219,6 +221,7 @@ final class AppUITests: XCTestCase {
             app.staticTexts["Mean 66 bpm · Min 52 bpm · Max 124 bpm"]
                 .waitForExistence(timeout: Self.stepTimeout)
         )
+        keepPicture("Sample heart rate")
         app.buttons["All streams"].tap()
         XCTAssertTrue(app.staticTexts["Focus"].waitForExistence(timeout: Self.stepTimeout))
 
@@ -234,6 +237,7 @@ final class AppUITests: XCTestCase {
         )
         XCTAssertFalse(app.textFields["Question for selected agent"].exists)
         XCTAssertFalse(app.buttons["Send question"].exists)
+        keepPicture("Sample Ask")
 
         // Exiting Sample vault returns directly to the actual unpaired Welcome
         // screen.
@@ -289,6 +293,8 @@ final class AppUITests: XCTestCase {
         app.buttons["Connect to the vault in the link"].tap()
         XCTAssertTrue(app.buttons["Phone tab"].waitForExistence(timeout: 60))
 
+        // The choice outlives the app on a phone, so an earlier run can leave one.
+        choose("Auto", in: app)
         let phoneIsLight = screenIsLight()
         for choice in ["Dark", "Light"] {
             choose(choice, in: app)
