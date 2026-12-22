@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources xmlns:tools="http://schemas.android.com/tools">
+<resources>
     <!-- The launch screen is night whether whelmo is light or dark, so the
          window and its bars are too until the first screen draws. Leptoskit
          then colours the bars to match the screen. -->
@@ -10,8 +10,5 @@
         <item name="android:windowLightNavigationBar">false</item>
         <item name="android:statusBarColor">@color/night</item>
         <item name="android:navigationBarColor">@color/night</item>
-        <!-- Android otherwise puts a scrim in the phone's own light or dark
-             behind the three-button bar, which may not be whelmo's. -->
-        <item name="android:enforceNavigationBarContrast" tools:targetApi="29">false</item>
     </style>
 </resources>
