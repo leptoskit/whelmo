@@ -44,6 +44,7 @@ impl Pinned {
 	}
 
 	/// Where the person last left it.
+	#[cfg(any(windows, test))]
 	pub(crate) const fn place(&self) -> Option<(i32, i32)> {
 		self.kept.place
 	}
@@ -57,6 +58,7 @@ impl Pinned {
 	}
 
 	/// The person moved the panel here.
+	#[cfg(any(windows, test))]
 	pub(crate) fn moved(&mut self, place: (i32, i32)) {
 		self.keep(Kept {
 			place: Some(place),
