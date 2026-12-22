@@ -19,6 +19,7 @@ use leptoskit_plugin_home_widgets::layout::TextNode;
 use leptoskit_plugin_home_widgets::layout::TextStyle;
 use leptoskit_plugin_home_widgets::layout::Widget;
 use quant_model::Link;
+use quant_model::Listening;
 use quant_model::Notice;
 use quant_model::QUICK_SAVES;
 use quant_model::Snapshot;
@@ -116,19 +117,16 @@ fn small(snapshot: &Snapshot, status: &Status<'_>, notice: Option<&Notice>) -> S
 		.child(Spacer());
 	if snapshot.paused {
 		content.child(main("resume", Icon::Play, "Resume"))
-	} else {
+	} else if listens(snapshot) {
 		content.child(main("save.5", Icon::Save, "Save 5 min").spoken("Save the last 5 minutes"))
+	} else {
+		content.child(main("open", Icon::Forward, "Open whelmo"))
 	}
 }
 
 fn medium(snapshot: &Snapshot, status: &Status<'_>, notice: Option<&Notice>) -> Stack {
-	let saves = Row().gap(6).children(FEW_SAVES.map(save));
-	let content = Column()
-		.gap(6)
-		.child(top(status))
-		.child(result(notice))
-		.child(saves)
-		.child(Spacer());
+	let content = Column().gap(6).child(top(status));
+	let content = saves(content, snapshot, notice, &[&FEW_SAVES]).child(Spacer());
 	if snapshot.paused {
 		return content.child(main("resume", Icon::Play, "Resume"));
 	}
@@ -142,13 +140,8 @@ fn medium(snapshot: &Snapshot, status: &Status<'_>, notice: Option<&Notice>) -> 
 
 fn large(snapshot: &Snapshot, status: &Status<'_>, notice: Option<&Notice>) -> Stack {
 	let (first, second) = QUICK_SAVES.split_at(QUICK_SAVES.len() / 2);
-	let saves = |minutes: &[u32]| Row().gap(6).children(minutes.iter().copied().map(save));
-	let content = Column()
-		.gap(8)
-		.child(top(status))
-		.child(result(notice))
-		.child(saves(first))
-		.child(saves(second));
+	let content = Column().gap(8).child(top(status));
+	let content = saves(content, snapshot, notice, &[first, second]);
 	let content = if snapshot.paused {
 		content.child(main("resume", Icon::Play, "Resume"))
 	} else {
@@ -182,9 +175,23 @@ fn line(status: &Status<'_>, notice: Option<&Notice>) -> Option<TextNode> {
 		.or_else(|| status.detail().map(|detail| quiet(fit(detail)).lines(2)))
 }
 
-/// Above the save buttons: what came of the last press, or what they do.
-fn result(notice: Option<&Notice>) -> TextNode {
-	notice.map_or_else(|| quiet("Save the last"), told)
+/// Whether there is sound to save. Assumed until the daemon says.
+fn listens(snapshot: &Snapshot) -> bool {
+	snapshot.listening != Some(Listening::Off)
+}
+
+/// Adds the save buttons, in rows, under what came of the last press or what
+/// they do.
+fn saves(content: Stack, snapshot: &Snapshot, notice: Option<&Notice>, rows: &[&[u32]]) -> Stack {
+	if !listens(snapshot) {
+		let why = "Listening is off, so there is nothing to save.";
+		let line = notice.map_or_else(|| quiet(why).lines(2), told);
+		return content.child(line).child(other("open", "Open whelmo"));
+	}
+	let line = notice.map_or_else(|| quiet("Save the last"), told);
+	rows.iter().fold(content.child(line), |content, row| {
+		content.child(Row().gap(6).children(row.iter().copied().map(save)))
+	})
 }
 
 fn told(notice: &Notice) -> TextNode {
@@ -367,6 +374,20 @@ mod tests {
 			assert!(drawn.contains("button resume \"Resume\""));
 			assert!(!drawn.contains("button pause."));
 			assert_eq!(drawn.contains("button save."), size != Size::Small);
+		}
+	}
+
+	#[test]
+	fn nothing_is_saved_while_listening_is_off() {
+		let off = Snapshot {
+			listening: Some(Listening::Off),
+			..recording()
+		};
+		for size in [Size::Small, Size::Medium, Size::Large] {
+			let drawn = drawn(size, &off);
+			assert!(!drawn.contains("button save."));
+			assert!(drawn.contains("button open \"Open whelmo\""));
+			assert_eq!(drawn.contains("button pause."), size != Size::Small);
 		}
 	}
 

@@ -347,7 +347,7 @@ plugins = [
 
 # The storage the app shares with its widget. Store builds leave the widget
 # out until the App Group exists in the developer account; see
-# docs/deployment-plan.md, section 9.
+# docs/deployment-plan.md, section 10.
 [targets.ios.native.ios]
 app-group = "group.dev.leptoskit.quant"
 

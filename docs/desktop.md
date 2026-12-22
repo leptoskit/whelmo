@@ -27,7 +27,7 @@ On macOS 14 or later, whelmo has a widget for the desktop and Notification Cente
 - **Medium** saves the last 5, 15, 60 or 100 minutes and pauses for 30 minutes or an hour.
 - **Large** saves every span the panel does, pauses until you resume, and lists the sources and which of them need a permission.
 
-While paused, each size offers **Resume** instead. What came of a press, such as "Saved the last 5 minutes", shows in the widget for two minutes. A locked vault asks for its passphrase in the window when you pause or resume.
+While paused, each size offers **Resume** instead of pausing, and with [listening](#listening-modes) off there are no save buttons. What came of a press, such as "Saved the last 5 minutes", shows in the widget for two minutes. A locked vault asks for its passphrase in the window when you pause or resume.
 
 macOS draws the widget from the last picture whelmo gave it, so it says when that picture is too old to trust: "whelmo is closed" once you quit, and "Not up to date" after two to three hours without word, as after a crash. It never shows clips, transcripts or a pairing code, because anyone who sees the desktop sees the widget. Pressing a button is the same as choosing that entry in the menu, and needs whelmo running.
 
