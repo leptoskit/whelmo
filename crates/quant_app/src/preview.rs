@@ -177,7 +177,7 @@ pub(crate) fn state() -> State {
 				}
 				Command::Resume => {
 					data.paused = false;
-					data.headline = "Recording · 3 sources".into();
+					data.headline = "Recording · 4 sources".into();
 				}
 				Command::Lock => data.owner = None,
 				Command::Unlock { .. } => data.owner.clone_from(&owner),
@@ -238,7 +238,7 @@ fn capture_settings() -> CaptureSettings {
 		}
 	};
 	CaptureSettings {
-		listening: Listening::Calls,
+		listening: Listening::Rewind,
 		rewind_hours: 24,
 		rewind_mic: true,
 		rewind_system: true,
@@ -404,14 +404,14 @@ fn history_view(query: &HistoryQuery, rows: &[HistoryRow]) -> HistoryView {
 fn snapshot() -> Snapshot {
 	Snapshot {
 		version: 1,
-		headline: "Recording · 3 sources".into(),
+		headline: "Recording · 4 sources".into(),
 		link: Link::Ready,
 		daemon: Some("0.1.0".into()),
 		opens_at_login: Some(false),
-		listening: Some(Listening::Calls),
+		listening: Some(Listening::Rewind),
 		appearance: quant_model::Appearance::System,
 		sources: [
-			("rewind", "waiting for a call"),
+			("rewind", "Buffering audio"),
 			("calls", "Notices Zoom, Meet and FaceTime calls"),
 			("apps", "Which app is in front, and for how long"),
 			("screen", "Text on screen, read when it changes"),
@@ -420,7 +420,7 @@ fn snapshot() -> Snapshot {
 		.map(|(name, detail)| {
 			SourceRow {
 				name: name.into(),
-				running: name != "rewind",
+				running: true,
 				detail: Some(detail.into()),
 				settings: None,
 			}

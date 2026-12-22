@@ -11,8 +11,9 @@ Click whelmo in the menu bar and a small panel slides down from it. The window s
 - What whelmo is doing, such as "Recording · 4 sources" or "Paused until 15:30", with a **Recording** switch.
 - **Save the last 5, 15, 30 or 60 minutes, 100 minutes, or 3 hours** of the rolling audio buffer, with one press. When nothing was recorded in that window, it says so.
 - **Pause for 15, 30 or 60 minutes**. Pausing and resuming need an owner session, so a locked vault asks for its passphrase right there.
+- **Rewind**, **Words only** or **Everything**: how much whelmo keeps of what it hears from now on ([listening modes](#listening-modes)). This also needs an owner session. **Only during calls** and **Off** are in the window's Capture page; while one of them is on, the panel says so.
 - A warning for each macOS permission a source is waiting for, which opens the right pane of System Settings.
-- The latest three clips, to play.
+- The latest two clips, to play.
 - **Open whelmo** and **Quit**.
 
 A second click, a click anywhere else, Escape, or going to another app or Space puts it away. Its interface starts with the first click and is kept, so later openings are immediate.
