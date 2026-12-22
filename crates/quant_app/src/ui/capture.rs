@@ -567,7 +567,7 @@ fn add_app(state: &State) -> Element {
 			View()
 				.class("gap-1")
 				.child(Text("Exclude another app").class(ROW_TITLE))
-				.child(Text("Not listed above? Type it here.").class(MUTED)),
+				.child(Text(ADD_APP).class(MUTED)),
 		)
 		.child(
 			View()
@@ -623,13 +623,20 @@ fn exclude(state: &State, typed: &str) {
 	change(state, CaptureChange::Exclude { app });
 }
 
-/// An example app id, in this platform's own form.
+/// What names an app on this platform, and an example that fits the field in
+/// the narrowest window.
 #[cfg(feature = "linux")]
-const APP_HINT: &str = "App id, like org.gnome.TextEditor";
+const ADD_APP: &str = "Not listed above? Type its app id.";
+#[cfg(feature = "linux")]
+const APP_HINT: &str = "Like org.gnome.Maps";
 #[cfg(feature = "windows")]
-const APP_HINT: &str = "App name, like notepad.exe";
+const ADD_APP: &str = "Not listed above? Type its file name.";
+#[cfg(feature = "windows")]
+const APP_HINT: &str = "Like notepad.exe";
 #[cfg(not(any(feature = "linux", feature = "windows")))]
-const APP_HINT: &str = "Bundle id, like com.apple.Notes";
+const ADD_APP: &str = "Not listed above? Type its bundle id.";
+#[cfg(not(any(feature = "linux", feature = "windows")))]
+const APP_HINT: &str = "Like com.apple.Notes";
 
 #[cfg(test)]
 mod tests {

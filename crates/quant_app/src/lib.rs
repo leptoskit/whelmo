@@ -77,6 +77,12 @@ pub async fn follow(state: State) {
 mod entry {
 	#[cfg(any(feature = "phone", not(feature = "ui-preview")))]
 	use std::sync::Arc;
+	#[cfg(companion_ui)]
+	use std::sync::OnceLock;
+
+	/// The phone's state, for the entry points that act on it.
+	#[cfg(companion_ui)]
+	static PHONE: OnceLock<super::phone::State> = OnceLock::new();
 
 	/// Mounts the screen and starts following the service.
 	#[unsafe(no_mangle)]
@@ -118,6 +124,8 @@ mod entry {
 		leptoskit::guest::mount(move || super::watch::WatchScreen(state.clone()));
 		#[cfg(not(feature = "watch"))]
 		{
+			#[cfg(companion_ui)]
+			let _ = PHONE.set(state.clone());
 			state.splash.set(true);
 			let splash = state.splash;
 			leptoskit::guest::spawn(async move {
@@ -248,6 +256,13 @@ mod entry {
 	#[unsafe(no_mangle)]
 	pub extern "C" fn leptoskit_viewport(width: f32, height: f32) {
 		leptoskit::guest::set_viewport(width, height);
+	}
+
+	/// Answers Android's Back: 1 when the screen went back, 0 to leave.
+	#[cfg(companion_ui)]
+	#[unsafe(no_mangle)]
+	pub extern "C" fn leptoskit_system_back() -> i32 {
+		PHONE.get().is_some_and(super::phone::State::go_back).into()
 	}
 
 	/// Settles the values application state bound, after a turn.
