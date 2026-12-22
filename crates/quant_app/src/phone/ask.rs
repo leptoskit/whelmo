@@ -140,7 +140,6 @@ pub(crate) fn ask_segment(state: &State) -> Element {
 	let snapshot = state.snapshot;
 	let state_for_body = state.clone();
 	View()
-		.class("gap-5")
 		.child(companion::access_card(
 			state,
 			CompanionCapability::AskAgents,
@@ -158,7 +157,7 @@ fn ask_ready_view(state: &State) -> Element {
 	let ask_ui = state.ask_ui;
 	let retry_state = state.clone();
 	let mut header_card = View()
-		.class("gap-2.5 p-4 rounded-3xl border border-[#2A2560] bg-[#17143A]")
+		.class(theme::CARD)
 		.child(Text(if sample { "Sample Ask" } else { "Ask an agent" }).class(theme::HEADING))
 		.child(
 			Text(if sample {
@@ -176,64 +175,77 @@ fn ask_ready_view(state: &State) -> Element {
 	} else {
 		let refresh = state.clone();
 		let manage = state.clone();
-		header_card = header_card
-			.child(
-				View()
-					.class("flex-row items-center justify-between gap-2")
-					.child(
-						Button("Refresh")
-							.class(theme::COMPACT)
-							.test_id("ask-refresh")
-							.on_press(move || refresh.reload_ask()),
-					)
-					.child(
-						Button("Manage access")
-							.class(theme::QUIET)
-							.test_id("ask-manage-access")
-							.on_press(move || {
-								let now = !manage.manage_access.get_untracked();
-								if now {
-									manage.sync_capability_toggles(CompanionCapability::AskAgents);
-								}
-								manage.manage_access.set(now);
-							}),
-					),
-			)
-			.child(slot::dyn_keyed(move || {
-				ask_ui.with(|ui| {
-					ui.fetched
-						.as_deref()
-						.map(|when| (1, Text(format!("Updated {when}")).class(theme::CAPTION)))
-				})
-			}));
-	}
-	View()
-		.class("gap-3")
-		.child(header_card)
-		.child(slot::dyn_keyed(move || {
-			ask_ui.with(|ui| {
-				let error = ui.load_error.as_ref()?;
-				let retry = retry_state.clone();
-				Some((
-					1,
+		header_card = header_card.child(
+			View()
+				.child(
 					View()
-						.class(theme::CARD)
-						.child(Text("Could not reach your vault").class(theme::HEADING))
+						.class("flex-row items-center justify-between gap-2")
 						.child(
-							Text(error.clone())
-								.class(theme::PROBLEM)
-								.test_id("ask-load-error"),
+							Button("Refresh")
+								.class(theme::COMPACT)
+								.test_id("ask-refresh")
+								.on_press(move || refresh.reload_ask()),
 						)
 						.child(
-							Button("Try again")
-								.class(theme::SECONDARY)
-								.test_id("ask-retry-load")
-								.on_press(move || retry.reload_ask()),
+							Button("Manage access")
+								.class(theme::QUIET)
+								.test_id("ask-manage-access")
+								.on_press(move || {
+									let now = !manage.manage_access.get_untracked();
+									if now {
+										manage.sync_capability_toggles(
+											CompanionCapability::AskAgents,
+										);
+									}
+									manage.manage_access.set(now);
+								}),
 						),
-				))
-			})
-		}))
-		.child(agent_directory_card(state))
+				)
+				.child(slot::dyn_keyed(move || {
+					ask_ui.with(|ui| {
+						ui.fetched.as_deref().map(|when| {
+							(
+								1,
+								Text(format!("Updated {when}"))
+									.class(theme::CAPTION)
+									.class("mt-3"),
+							)
+						})
+					})
+				})),
+		);
+	}
+	View()
+		.class(theme::STACK)
+		.child(header_card)
+		.child(
+			View()
+				.child(slot::dyn_keyed(move || {
+					ask_ui.with(|ui| {
+						let error = ui.load_error.as_ref()?;
+						let retry = retry_state.clone();
+						Some((
+							1,
+							View()
+								.class(theme::CARD)
+								.class("mb-4")
+								.child(Text("Could not reach your vault").class(theme::HEADING))
+								.child(
+									Text(error.clone())
+										.class(theme::PROBLEM)
+										.test_id("ask-load-error"),
+								)
+								.child(
+									Button("Try again")
+										.class(theme::SECONDARY)
+										.test_id("ask-retry-load")
+										.on_press(move || retry.reload_ask()),
+								),
+						))
+					})
+				}))
+				.child(agent_directory_card(state)),
+		)
 		.child(composer_card(state))
 		.child(messages_card(state))
 }
@@ -279,7 +291,7 @@ fn agent_directory_card(state: &State) -> Element {
 
 			for agent in &ui.agents {
 				let trailing = if sample {
-					Text("SAMPLE").class(theme::BADGE_MUTED)
+					theme::pill(theme::Pill::Muted, "SAMPLE")
 				} else {
 					let selected = ui.recipient_id.as_deref() == Some(agent.id.as_str());
 					let choose = state.clone();
@@ -355,52 +367,59 @@ fn composer_card(state: &State) -> Element {
 			.class(theme::LABEL)
 			.test_id("ask-recipient"),
 		)
-		.child(slot::dyn_keyed(move || {
-			// Key exclusively on `draft_clear_epoch` (bumped only when cleared
-			// after sending or reset) and read `draft_question` untracked so
-			// live typing never tears down or refocuses the TextInput.
-			let epoch = ask_ui.with(|ui| ui.draft_clear_epoch);
-			let initial = ask_ui.with_untracked(|ui| ui.draft_question.clone());
-			let typing = typing.clone();
-			Some((
-				epoch,
-				TextInput()
-					.class(theme::INPUT)
-					.value(initial)
-					.placeholder("Ask this agent about your vault…")
-					.accessibility_label("Question for selected agent")
-					.test_id("ask-question")
-					.on_change(move |text: &str| typing.set_ask_draft(text)),
-			))
-		}))
-		.child(slot::dyn_keyed(move || {
-			ask_ui.with(|ui| {
-				ui.send_error.as_ref().map(|error| {
-					(
-						1,
-						Text(error.clone())
-							.class(theme::PROBLEM)
-							.test_id("ask-send-error"),
-					)
-				})
-			})
-		}))
-		.child(slot::dyn_view(move || {
-			let button_label = ask_ui.with(|ui| {
-				if ui.sending {
-					"Sending…"
-				} else if ui.draft_dedupe.is_some() && ui.send_error.is_some() {
-					"Retry send"
-				} else {
-					"Send question"
-				}
-			});
-			let send = send.clone();
-			Button(button_label)
-				.class(theme::PRIMARY)
-				.test_id("ask-send")
-				.on_press(move || send.submit_ask_question())
-		}))
+		.child(
+			View()
+				.child(slot::dyn_keyed(move || {
+					// Key exclusively on `draft_clear_epoch` (bumped only when
+					// cleared after sending or reset) and
+					// read `draft_question` untracked so
+					// live typing never tears down or refocuses the TextInput.
+					let epoch = ask_ui.with(|ui| ui.draft_clear_epoch);
+					let initial = ask_ui.with_untracked(|ui| ui.draft_question.clone());
+					let typing = typing.clone();
+					Some((
+						epoch,
+						theme::field(
+							TextInput()
+								.value(initial)
+								.placeholder("Ask this agent about your vault…")
+								.accessibility_label("Question for selected agent")
+								.test_id("ask-question")
+								.on_change(move |text: &str| typing.set_ask_draft(text)),
+						),
+					))
+				}))
+				.child(slot::dyn_keyed(move || {
+					ask_ui.with(|ui| {
+						ui.send_error.as_ref().map(|error| {
+							(
+								1,
+								Text(error.clone())
+									.class(theme::PROBLEM)
+									.class("mt-3")
+									.test_id("ask-send-error"),
+							)
+						})
+					})
+				}))
+				.child(slot::dyn_view(move || {
+					let button_label = ask_ui.with(|ui| {
+						if ui.sending {
+							"Sending…"
+						} else if ui.draft_dedupe.is_some() && ui.send_error.is_some() {
+							"Retry send"
+						} else {
+							"Send question"
+						}
+					});
+					let send = send.clone();
+					Button(button_label)
+						.class(theme::PRIMARY)
+						.class("mt-4")
+						.test_id("ask-send")
+						.on_press(move || send.submit_ask_question())
+				})),
+		)
 }
 
 fn messages_card(state: &State) -> Element {
@@ -462,11 +481,11 @@ fn messages_card(state: &State) -> Element {
 
 fn message_row(state: &State, msg: &CompanionMessageRow) -> Element {
 	let sample = state.is_sample();
-	let (badge_text, badge_class) = match msg.status {
-		CompanionReplyStatus::Waiting => ("WAITING FOR AGENT", theme::BADGE_WARN),
-		CompanionReplyStatus::Answered if sample => ("SAMPLE REPLY", theme::BADGE_OK),
-		CompanionReplyStatus::Answered => ("REPLIED", theme::BADGE_OK),
-		CompanionReplyStatus::Closed => ("CLOSED", theme::BADGE_MUTED),
+	let (badge_text, badge) = match msg.status {
+		CompanionReplyStatus::Waiting => ("WAITING FOR AGENT", theme::Pill::Warn),
+		CompanionReplyStatus::Answered if sample => ("SAMPLE REPLY", theme::Pill::Ok),
+		CompanionReplyStatus::Answered => ("REPLIED", theme::Pill::Ok),
+		CompanionReplyStatus::Closed => ("CLOSED", theme::Pill::Muted),
 	};
 
 	let mut row = View()
@@ -476,11 +495,7 @@ fn message_row(state: &State, msg: &CompanionMessageRow) -> Element {
 			View()
 				.class("flex-row items-center justify-between gap-2")
 				.child(Text(format!("To {}", msg.to_name)).class(theme::LABEL))
-				.child(
-					Text(badge_text)
-						.class(badge_class)
-						.test_id(format!("msg-status-{}", msg.id)),
-				),
+				.child(theme::pill(badge, badge_text).test_id(format!("msg-status-{}", msg.id))),
 		)
 		.child(Text(format!("Sent {}", msg.submitted)).class(theme::CAPTION))
 		.child(Text(msg.question.clone()).class(theme::BODY));

@@ -65,7 +65,7 @@ pub(super) const PAUSES: [(Option<u32>, &str); 3] = [
 const CLIPS_SAVE: &str = "Audio already recorded can still be saved from Clips.";
 
 /// The focal instrument surface on Now.
-const INSTRUMENT: &str = "gap-3 p-4 rounded-2xl border border-[#3E3785] bg-[#1D1947]";
+const INSTRUMENT: &str = "gap-3 p-5 rounded-2xl border border-[#3E3785] bg-[#1D1947]";
 /// One precision save key on Now: recessed dark well with a crisp violet
 /// outline.
 const SAVE_KEY: &str = "flex-1 min-w-[104px] items-center justify-center gap-1.5 px-2.5 py-2.5 \
@@ -432,35 +432,35 @@ fn instrument_card(
 	let (word, dot, ink, subtitle) = if paused {
 		(
 			"Paused",
-			"w-2.5 h-2.5 rounded-full bg-[#FFC46B]",
+			"w-2.5 h-2.5 rounded-[5px] bg-[#FFC46B]",
 			"text-xs font-semibold text-[#FFC46B]",
 			"Capture paused across all sources",
 		)
 	} else if live {
 		(
 			"Live",
-			"w-2.5 h-2.5 rounded-full bg-[#FF7A59] animate-pulse",
+			"w-2.5 h-2.5 rounded-[5px] bg-[#FF7A59] animate-pulse",
 			"text-xs font-semibold text-[#FF957A]",
 			"Saved clips are transcribed on this computer.",
 		)
 	} else if waiting {
 		(
 			"Waiting",
-			"w-2.5 h-2.5 rounded-full border border-[#8E86D8]",
+			"w-2.5 h-2.5 rounded-[5px] border border-[#8E86D8]",
 			"text-xs font-semibold text-[#B4AEE0]",
 			"Rewind starts when a call is detected",
 		)
 	} else if rewind.is_some() {
 		(
 			"Off",
-			"w-2.5 h-2.5 rounded-full border border-[#8E86D8]",
+			"w-2.5 h-2.5 rounded-[5px] border border-[#8E86D8]",
 			"text-xs font-semibold text-[#B4AEE0]",
 			"Rewind is turned off",
 		)
 	} else {
 		(
 			"Waiting",
-			"w-2.5 h-2.5 rounded-full border border-[#8E86D8]",
+			"w-2.5 h-2.5 rounded-[5px] border border-[#8E86D8]",
 			"text-xs font-semibold text-[#B4AEE0]",
 			"Rewind hasn't reported yet",
 		)
@@ -588,8 +588,7 @@ fn resume_button(state: &State, class: &'static str, test: impl Into<String>) ->
 
 fn recent(state: &State, moments: &[Moment], open: bool) -> Element {
 	let all = state.clone();
-	let header = kit::section(
-		None,
+	let group = kit::group(
 		"RECENT CLIPS",
 		Some(
 			Button("All clips")
@@ -599,7 +598,7 @@ fn recent(state: &State, moments: &[Moment], open: bool) -> Element {
 		),
 	);
 	if moments.is_empty() {
-		return View().class("gap-2").child(header).child(
+		return group.child(
 			View().class(CARD).child(
 				Text("Nothing saved yet. Pick a duration above to keep what just happened.")
 					.class(MUTED),
@@ -612,7 +611,7 @@ fn recent(state: &State, moments: &[Moment], open: bool) -> Element {
 			.enumerate()
 			.map(|(index, moment)| clip_row(state, moment, index == 0, open, None, None)),
 	);
-	View().class("gap-2").child(header).child(list)
+	group.child(list)
 }
 
 /// One kept clip, drawn the same on Now and Clips: a tile, the title with
@@ -714,21 +713,18 @@ fn source_tile(state: &State, source: &SourceRow, paused: bool) -> Element {
 	} else {
 		"Off"
 	};
-	let detail = source.detail.clone().unwrap_or_else(|| {
-		if paused {
-			"Paused".to_owned()
-		} else if running {
-			"Recording".to_owned()
-		} else {
-			"Off".to_owned()
-		}
-	});
+	let detail = match source.detail.as_deref() {
+		Some(detail) => super::sentence(detail),
+		None if paused => "Paused".to_owned(),
+		None if running => "Recording".to_owned(),
+		None => "Off".to_owned(),
+	};
 	let frame = if needs_permission {
-		"flex-1 min-w-[210px] gap-1.5 px-3.5 py-2.5 rounded-xl border border-[#7A5D28] bg-[#1E1838]"
+		"flex-1 min-w-[210px] gap-1.5 px-4 py-3 rounded-xl border border-[#7A5D28] bg-[#1E1838]"
 	} else if running {
-		"flex-1 min-w-[210px] gap-1.5 px-3.5 py-2.5 rounded-xl border border-[#2F2A6B] bg-[#17143A]"
+		"flex-1 min-w-[210px] gap-1.5 px-4 py-3 rounded-xl border border-[#2F2A6B] bg-[#17143A]"
 	} else {
-		"flex-1 min-w-[210px] gap-1.5 px-3.5 py-2.5 rounded-xl border border-[#2A2560] bg-[#120F2E]"
+		"flex-1 min-w-[210px] gap-1.5 px-4 py-3 rounded-xl border border-[#2A2560] bg-[#120F2E]"
 	};
 	// A tile opens its settings in Capture, unless it needs a system
 	// permission.
@@ -814,9 +810,7 @@ fn sources(state: &State, sources: &[SourceRow], paused: bool) -> Element {
 			.class("flex-row flex-wrap gap-2.5")
 			.children(pair.iter().map(|source| source_tile(state, source, paused)))
 	});
-	View()
-		.class("gap-2")
-		.child(kit::section(None, "What whelmo records", summary))
+	kit::group("WHAT WHELMO RECORDS", summary)
 		.children(rows)
 		.children(
 			sources

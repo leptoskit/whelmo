@@ -75,6 +75,11 @@ final class MacApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
             backing: .buffered, defer: true
         )
         window.title = Self.windowTitle
+        // whelmo is dark whatever the Mac is set to, so its title bar is too,
+        // and it blends into the page instead of drawing a grey band above it.
+        window.appearance = NSAppearance(named: .darkAqua)
+        window.titlebarAppearsTransparent = true
+        window.backgroundColor = NSColor(srgbRed: 14 / 255, green: 12 / 255, blue: 36 / 255, alpha: 1)
         window.contentMinSize = Self.minimumWindowSize
         window.isReleasedWhenClosed = false
         window.delegate = self

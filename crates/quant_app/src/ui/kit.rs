@@ -120,6 +120,10 @@ pub(super) enum Tone {
 }
 
 /// A small status pill.
+///
+/// Round shapes in this window name half their own height as the radius and
+/// never use `rounded-full`: macOS draws nothing at all for a radius larger
+/// than half the box (leptoskit 0.5.1).
 pub(super) fn badge(tone: Tone, text: impl Into<String>) -> Element {
 	let (frame, ink) = match tone {
 		Tone::Good => ("bg-[#123A30] border-[#1F6B54]", "text-[#5BE0B3]"),
@@ -129,7 +133,7 @@ pub(super) fn badge(tone: Tone, text: impl Into<String>) -> Element {
 	};
 	View()
 		.class(format!(
-			"self-start px-2 py-0.5 rounded-full border {frame}"
+			"self-start px-2 py-0.5 rounded-[11px] border {frame}"
 		))
 		.child(Text(text.into()).class(format!("text-xs leading-4 font-semibold {ink}")))
 }
@@ -176,19 +180,19 @@ pub(super) fn toggle(
 		.role(Role::Switch)
 		.aria_checked(on)
 		.class(if on {
-			"flex-row items-center justify-end w-12 h-7 px-[3px] rounded-full border \
+			"flex-row items-center justify-end w-12 h-7 px-[3px] rounded-[14px] border \
 			 border-[#9D90FF] bg-[#5B4BD6] hover:bg-[#6656E0] active:bg-[#4A3BB8]"
 		} else {
-			"flex-row items-center justify-start w-12 h-7 px-[3px] rounded-full border \
+			"flex-row items-center justify-start w-12 h-7 px-[3px] rounded-[14px] border \
 			 border-[#756BC2] bg-[#1E1A4A] hover:bg-[#252059] hover:border-[#9D90FF] \
 			 active:bg-[#2C266B]"
 		})
 		.test_id(test.into())
 		.on_press(move || act(!on))
 		.child(View().class(if on {
-			"w-[20px] h-[20px] rounded-full bg-white"
+			"w-[20px] h-[20px] rounded-[10px] bg-white"
 		} else {
-			"w-[20px] h-[20px] rounded-full bg-[#B4AEE0]"
+			"w-[20px] h-[20px] rounded-[10px] bg-[#B4AEE0]"
 		}))
 }
 
@@ -216,7 +220,7 @@ pub(super) fn check(
 		.test_id(test.into())
 		.on_press(move || act(!on))
 		.child(boxed)
-		.child(Text(label.to_owned()).class(BODY))
+		.child(Text(label.to_owned()).class(format!("flex-1 min-w-0 {BODY}")))
 }
 
 /// One segment of a [`SEGMENTS`] choice: the chosen one is filled and set
@@ -334,6 +338,12 @@ pub(super) fn section(icon: Option<Icon>, title: &str, action: Option<Element>) 
 		.children(action)
 }
 
+/// A headed group on a page: add its cards as children. Every page uses this,
+/// so a heading sits the same distance above what it names everywhere.
+pub(super) fn group(title: &str, action: Option<Element>) -> Element {
+	View().class("gap-2").child(section(None, title, action))
+}
+
 /// Words quoted from a recording or an answer: one rule, the body colour.
 pub(super) fn excerpt(text: &str) -> Element {
 	View()
@@ -354,7 +364,10 @@ pub(super) fn note(head: &str, text: &str) -> Element {
 						.class("text-[13px] leading-5 font-semibold text-[#FFC46B]"),
 				),
 		)
-		.child(Text(text.to_owned()).class(format!("max-w-[540px] {MUTED}")))
+		.children(
+			(!text.is_empty())
+				.then(|| Text(text.to_owned()).class(format!("max-w-[540px] {MUTED}"))),
+		)
 }
 
 /// Whether a source, a grant or a device is on: a dot and a word.
@@ -362,9 +375,9 @@ pub(super) fn status(on: bool, word: &str) -> Element {
 	View()
 		.class("flex-row items-center gap-1.5")
 		.child(View().class(if on {
-			"w-2 h-2 rounded-full bg-[#5BE0B3]"
+			"w-2 h-2 rounded-[4px] bg-[#5BE0B3]"
 		} else {
-			"w-2 h-2 rounded-full border border-[#756BC2]"
+			"w-2 h-2 rounded-[4px] border border-[#756BC2]"
 		}))
 		.child(Text(word.to_owned()).class(if on {
 			"text-xs font-medium text-[#5BE0B3]"

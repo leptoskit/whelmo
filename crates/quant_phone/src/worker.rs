@@ -2085,7 +2085,7 @@ impl Worker {
 				match &error {
 					ClientError::Unreachable { .. } => {
 						self.link = Link::Unreachable {
-							reason: error.to_string(),
+							reason: unreachable(&error),
 						};
 					}
 					// The grant may have been revoked or have run out.
@@ -2158,7 +2158,7 @@ impl Worker {
 				Err(error) if error.code() == Some("unauthenticated") => {}
 				Err(error) => {
 					return Link::Unreachable {
-						reason: error.to_string(),
+						reason: unreachable(&error),
 					};
 				}
 			}
@@ -2168,7 +2168,7 @@ impl Worker {
 			Ok(pairing) => pairing,
 			Err(error) => {
 				return Link::Unreachable {
-					reason: error.to_string(),
+					reason: unreachable(&error),
 				};
 			}
 		};
@@ -2515,6 +2515,24 @@ fn problem(error: &ClientError) -> String {
 		ClientError::Api { error, .. } if !error.message.is_empty() => error.message.clone(),
 		error => error.to_string(),
 	}
+}
+
+/// Why the vault can't be reached, in words that say what to do. The address
+/// and the system's own error text stay out of it.
+fn unreachable(error: &ClientError) -> String {
+	let ClientError::Unreachable { source, .. } = error else {
+		return problem(error);
+	};
+	match source.kind() {
+		std::io::ErrorKind::ConnectionRefused => {
+			"nothing answers there, so check that whelmo is open on your computer"
+		}
+		std::io::ErrorKind::TimedOut => {
+			"it took too long to answer, so check that both are on the same network"
+		}
+		_ => "this phone can't find a way there, so check that both are on the same network",
+	}
+	.to_owned()
 }
 
 /// A companion read or message error, kept apart from collection's own problem

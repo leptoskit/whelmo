@@ -432,7 +432,7 @@ fn brand(state: &State) -> Element {
 			View()
 				.class(
 					"md:hidden self-center w-[42px] items-center justify-center py-0.5 \
-					 rounded-full border border-[#6B5320] bg-[#3D2E14]",
+					 rounded-[9px] border border-[#6B5320] bg-[#3D2E14]",
 				)
 				.accessibility_label("Preview · sample data")
 				.child(
@@ -477,13 +477,13 @@ fn state_card(snapshot: RwSignal<Snapshot>, label: &'static str, live: bool) -> 
 	};
 	let (dot, ink, short) = if live {
 		(
-			"w-2.5 h-2.5 rounded-full bg-[#FF7A59] animate-pulse",
+			"w-2.5 h-2.5 rounded-[5px] bg-[#FF7A59] animate-pulse",
 			"text-[13px] font-semibold text-[#F4F1FF] max-md:hidden",
 			"md:hidden text-[10px] leading-3 font-semibold text-[#F4F1FF]",
 		)
 	} else {
 		(
-			"w-2.5 h-2.5 rounded-full border border-[#8E86D8]",
+			"w-2.5 h-2.5 rounded-[5px] border border-[#8E86D8]",
 			"text-[13px] font-semibold text-[#E4E0FA] max-md:hidden",
 			"md:hidden text-[10px] leading-3 font-semibold text-[#E4E0FA]",
 		)
@@ -647,13 +647,13 @@ fn nav_item(
 			.child(
 				View()
 					.class(
-						"min-w-[20px] h-5 px-1.5 items-center justify-center rounded-full \
+						"min-w-[20px] h-5 px-1.5 items-center justify-center rounded-[10px] \
 						 bg-[#5B4BD6] max-md:hidden",
 					)
 					.child(Text(count.to_string()).class("text-xs font-bold text-white")),
 			)
 			.child(View().class(
-				"md:hidden absolute top-0.5 right-0.5 w-2.5 h-2.5 rounded-full border \
+				"md:hidden absolute top-0.5 right-0.5 w-2.5 h-2.5 rounded-[5px] border \
 				 border-[#0B0A1F] bg-[#8B7CFF]",
 			));
 	}
@@ -739,7 +739,7 @@ fn notice_banner(
 		.child(
 			Pressable("Dismiss")
 				.class(
-					"w-8 h-8 items-center justify-center rounded-full bg-[#2A2466] \
+					"w-8 h-8 items-center justify-center rounded-[16px] bg-[#2A2466] \
 					 hover:bg-[#3A3380]",
 				)
 				.test_id("notice-dismiss")
@@ -1093,7 +1093,7 @@ fn save_row(state: &State, live: bool, note: Option<&'static str>) -> Element {
 		.child(Text("SAVE THE LAST").class(EYEBROW))
 		.child(now::save_compact_tiles(state, live));
 	let mut strip = View()
-		.class("gap-2 px-4 py-3 rounded-xl border border-[#2A2560] bg-[#141134]")
+		.class("gap-2 px-5 py-3 rounded-2xl border border-[#2A2560] bg-[#141134]")
 		.test_id("clips-save-row")
 		.child(bar);
 	if let Some(note) = note {
@@ -1119,7 +1119,8 @@ fn save_row(state: &State, live: bool, note: Option<&'static str>) -> Element {
 fn drive_button(state: &State, label: &str, id: &str, action: quant_model::DriveAction) -> Element {
 	let state = state.clone();
 	Button(label.to_owned())
-		.class(QUIET)
+		.class(kit::ROW_ACTION)
+		.class("self-start")
 		.test_id(id.to_owned())
 		.on_press(move || state.send(Command::Drive(action.clone())))
 }
@@ -1155,6 +1156,8 @@ fn drive_panel(state: &State, drive: &quant_model::DriveView) -> Element {
 				DriveAction::Connect,
 			));
 	}
+	let stop = drive_button(state, "Disconnect", "drive-stop", DriveAction::Disconnect);
+	let mut actions = View().class("flex-row flex-wrap gap-2");
 	if drive.connected {
 		let days = if drive.short { 30 } else { 180 };
 		card = card.child(
@@ -1165,36 +1168,28 @@ fn drive_panel(state: &State, drive: &quant_model::DriveView) -> Element {
 			.class(MUTED),
 		);
 		if !drive.busy {
-			card = card.child(
-				View()
-					.class("flex-row gap-2")
-					.child(drive_button(
-						state,
-						if drive.short {
-							"Use 180 days"
-						} else {
-							"Use 30 days"
-						},
-						"drive-period",
-						DriveAction::Retention {
-							short: !drive.short,
-						},
-					))
-					.child(drive_button(
-						state,
-						"Check now",
-						"drive-check",
-						DriveAction::Check,
-					)),
-			);
+			actions = actions
+				.child(drive_button(
+					state,
+					if drive.short {
+						"Use 180 days"
+					} else {
+						"Use 30 days"
+					},
+					"drive-period",
+					DriveAction::Retention {
+						short: !drive.short,
+					},
+				))
+				.child(drive_button(
+					state,
+					"Check now",
+					"drive-check",
+					DriveAction::Check,
+				));
 		}
 	}
-	card.child(drive_button(
-		state,
-		"Disconnect",
-		"drive-stop",
-		DriveAction::Disconnect,
-	))
+	card.child(actions.child(stop))
 }
 
 fn moments_view(
@@ -1217,23 +1212,28 @@ fn moments_view(
 		(n, 1) => format!("{n} clips, 1 from a call."),
 		(n, c) => format!("{n} clips, {c} from calls."),
 	};
-	let mut view = View()
-		.class("gap-4")
+	let view = View()
+		.class("gap-5")
 		.child(kit::page("Clips", summary, None))
 		.child(save_row(state, live, note));
 
-	if open && live {
-		view = view.child(drive_panel(state, drive));
+	// Backup is set up once and looked at rarely, so it follows the clips.
+	let backup = if open && live {
+		Some(drive_panel(state, drive))
 	} else if live {
-		view = view.child(Text("Unlock to back up individual clips to Google Drive.").class(MUTED));
-	}
+		Some(Text("Unlock to back up individual clips to Google Drive.").class(MUTED))
+	} else {
+		None
+	};
 	if moments.is_empty() {
-		return view.child(kit::empty(
-			Icon::Clip,
-			"Your clips will live here",
-			"Save the last few minutes whenever something is worth keeping. Calls are kept here \
-			 on their own, with a transcript.",
-		));
+		return view
+			.child(kit::empty(
+				Icon::Clip,
+				"Your clips will live here",
+				"Save the last few minutes whenever something is worth keeping. Calls are kept \
+				 here on their own, with a transcript.",
+			))
+			.children(backup);
 	}
 	let mut list = View().class(LIST);
 	for (index, moment) in moments.iter().enumerate() {
@@ -1247,8 +1247,12 @@ fn moments_view(
 		if open && live && drive.connected {
 			use quant_model::BackupStatus;
 			let status = drive.clips.get(&moment.id);
+			// In line with the clip's title: past the row's padding, its tile
+			// and the gap after it.
+			let mut line =
+				View().class("flex-row flex-wrap items-center gap-3 pl-[72px] pr-5 pb-4");
 			if let Some(status) = status {
-				list = list.child(
+				line = line.child(
 					Text(match status {
 						BackupStatus::Pending => "Verification pending",
 						BackupStatus::Verified => "Verified previously",
@@ -1259,12 +1263,11 @@ fn moments_view(
 					.class(MUTED),
 				);
 			}
-			if drive.busy {
-				continue;
-			}
 			let upload = matches!(status, None | Some(BackupStatus::Pending));
-			if moment.playable && upload {
-				list = list.child(drive_button(
+			if drive.busy {
+				// The panel says what is running; nothing here can start yet.
+			} else if moment.playable && upload {
+				line = line.child(drive_button(
 					state,
 					"Back up original to Drive",
 					&format!("drive-{}", moment.id),
@@ -1273,7 +1276,7 @@ fn moments_view(
 					},
 				));
 			} else if !upload && status != Some(&BackupStatus::Trashed) {
-				list = list.child(drive_button(
+				line = line.child(drive_button(
 					state,
 					"Check this backup",
 					&format!("drive-recheck-{}", moment.id),
@@ -1282,10 +1285,12 @@ fn moments_view(
 					},
 				));
 			}
+			if !line.children.is_empty() {
+				list = list.child(line);
+			}
 		}
 	}
-	view = view.child(list);
-	view
+	view.child(list).children(backup)
 }
 
 /// Save the title being renamed, from Save or Enter alike.
@@ -1425,11 +1430,15 @@ fn agents_view(
 		));
 	}
 	if !pending.is_empty() {
-		view = view
-			.child(Text("WAITING FOR YOU").class(EYEBROW))
-			.children(pending.iter().map(|client| pending_card(state, client)));
+		view = view.child(
+			kit::group("WAITING FOR YOU", None).child(
+				View()
+					.class("gap-4")
+					.children(pending.iter().map(|client| pending_card(state, client))),
+			),
+		);
 	}
-	let mut allowed = View().class("gap-3").child(Text("ALLOWED").class(EYEBROW));
+	let mut allowed = kit::group("ALLOWED", None);
 	if grants.is_empty() {
 		allowed = allowed.child(Text("No agent can read your memory right now.").class(MUTED));
 	} else {
@@ -1562,7 +1571,7 @@ fn pending_card(state: &State, client: &PendingClient) -> Element {
 			.class("flex-row items-center gap-2.5")
 			.child(
 				View()
-					.class("w-6 h-6 items-center justify-center rounded-full bg-[#2A2466]")
+					.class("w-6 h-6 items-center justify-center rounded-[12px] bg-[#2A2466]")
 					.child(Text(number).class("text-xs font-bold text-[#F4F1FF]")),
 			)
 			.child(Text(text).class(LABEL))
@@ -1789,27 +1798,24 @@ fn devices_tab(state: &State) -> Element {
 					)
 				} else {
 					let unlock = state.clone();
-					View()
-						.class("gap-3")
-						.child(Text("Can unlock whelmo").class(EYEBROW))
-						.child(
-							View()
-								.class(
-									"flex-row items-center gap-3 p-4 rounded-2xl border \
-									 border-[#2A2560] bg-[#141134]",
-								)
-								.child(theme::icon(Icon::Lock, "w-[18px] h-[18px] text-[#9A93D0]"))
-								.child(
-									Text("Unlock to manage owner devices.")
-										.class("flex-1 text-[13px] text-[#B4AEE0]"),
-								)
-								.child(
-									Button("Unlock")
-										.class(SECONDARY)
-										.test_id("devices-unlock")
-										.on_press(move || unlock.unlocking.set(true)),
-								),
-						)
+					kit::group("CAN UNLOCK WHELMO", None).child(
+						View()
+							.class(
+								"flex-row items-center gap-3 p-5 rounded-2xl border \
+								 border-[#2A2560] bg-[#141134]",
+							)
+							.child(theme::icon(Icon::Lock, "w-[18px] h-[18px] text-[#9A93D0]"))
+							.child(
+								Text("Unlock to manage owner devices.")
+									.class("flex-1 text-[13px] text-[#B4AEE0]"),
+							)
+							.child(
+								Button("Unlock")
+									.class(SECONDARY)
+									.test_id("devices-unlock")
+									.on_press(move || unlock.unlocking.set(true)),
+							),
+					)
 				}
 			},
 		))
@@ -1827,16 +1833,13 @@ fn this_computer(state: &State) -> Element {
 				return View();
 			};
 			let state = state.clone();
-			View()
-				.class("gap-3")
-				.child(Text("THIS COMPUTER").class(EYEBROW))
-				.child(View().class(CARD).child(kit::setting(
-					"Open whelmo at login",
-					"Start recording as soon as you sign in to this computer.",
-					enabled,
-					"open-at-login",
-					move |enabled| state.send(Command::OpenAtLogin { enabled }),
-				)))
+			kit::group("THIS COMPUTER", None).child(View().class(CARD).child(kit::setting(
+				"Open whelmo at login",
+				"Start recording as soon as you sign in to this computer.",
+				enabled,
+				"open-at-login",
+				move |enabled| state.send(Command::OpenAtLogin { enabled }),
+			)))
 		},
 	)
 }
@@ -1851,14 +1854,12 @@ fn devices_view(
 ) -> Element {
 	// Only a Mac answers the Touch ID check; elsewhere the card stays away.
 	let touch_id = availability.available || availability.reason.is_some() || device_id.is_some();
-	let mut list = View()
-		.class("gap-3")
-		.child(Text("Can unlock whelmo").class(EYEBROW));
+	let mut list = kit::group("CAN UNLOCK WHELMO", None);
 	if devices.is_empty() {
 		list = list.child(
 			View()
 				.class(
-					"flex-row items-center gap-3 p-4 rounded-2xl border border-[#2A2560] \
+					"flex-row items-center gap-3 p-5 rounded-2xl border border-[#2A2560] \
 					 bg-[#141134]",
 				)
 				.child(theme::icon(

@@ -207,7 +207,9 @@ fn capture_status(state: &State) -> Element {
 				))
 				.child(
 					View()
-						.class("flex-1 gap-2")
+						// A narrow window stacks the button under the words, and a
+						// growing child there would stretch the card down the page.
+						.class("flex-1 max-md:flex-none max-md:self-stretch gap-2")
 						.child(kit::badge(
 							if running { Tone::Good } else { Tone::Warn },
 							label,
@@ -242,7 +244,7 @@ fn capture_status(state: &State) -> Element {
 }
 
 fn list(state: &State, rows: &[HistoryRow]) -> Element {
-	let mut view = View()
+	let view = View()
 		.class("gap-5")
 		.child(kit::page(
 			"Calls",
@@ -257,7 +259,6 @@ fn list(state: &State, rows: &[HistoryRow]) -> Element {
 			"After a recorded call ends, open it here to review notes and search the transcript.",
 		));
 	}
-	view = view.child(Text("RECENT CALLS").class(kit::EYEBROW));
 	let mut card = View().class(kit::LIST);
 	for (i, row) in rows.iter().enumerate() {
 		let Some(id) = row.ids.first().cloned() else {
@@ -270,13 +271,36 @@ fn list(state: &State, rows: &[HistoryRow]) -> Element {
 		}
 		let state = state.clone();
 		let recorded = row.badge.as_deref() == Some("Recorded");
-		let mut info = View()
+		let action = if recorded {
+			Button("Open notes")
+				.class(kit::ROW_ACTION)
+				.test_id(format!("call-open-{id}"))
+				.on_press(move || open(&state, id.clone()))
+		} else {
+			kit::badge(
+				Tone::Plain,
+				row.badge.clone().unwrap_or_else(|| "No recording".into()),
+			)
+		};
+		// The same anatomy as a clip and a History row.
+		let info = View()
 			.class("flex-1 min-w-0 gap-1")
-			.child(Text(&row.title).class(kit::CARD_TITLE))
-			.child(Text(when).class(kit::META));
-		if let Some(text) = &row.text {
-			info = info.child(kit::excerpt(text));
-		}
+			.child(
+				View()
+					.class("flex-row items-start gap-3")
+					.child(
+						View()
+							.class("flex-1 min-w-0 gap-0.5 pt-1")
+							.child(Text(&row.title).class(kit::ROW_TITLE))
+							.child(Text(when).class(kit::META)),
+					)
+					.child(action),
+			)
+			.children(
+				row.text
+					.as_ref()
+					.map(|text| View().class("pt-1").child(kit::excerpt(text))),
+			);
 		card = card.child(
 			View()
 				.class(if i == 0 {
@@ -285,21 +309,10 @@ fn list(state: &State, rows: &[HistoryRow]) -> Element {
 					kit::LIST_ROW
 				})
 				.child(theme::tile(Icon::Call))
-				.child(info)
-				.child(if recorded {
-					Button("Open notes")
-						.class(kit::ROW_ACTION)
-						.test_id(format!("call-open-{id}"))
-						.on_press(move || open(&state, id.clone()))
-				} else {
-					kit::badge(
-						Tone::Plain,
-						row.badge.clone().unwrap_or_else(|| "No recording".into()),
-					)
-				}),
+				.child(info),
 		);
 	}
-	view.child(card)
+	view.child(kit::group("RECENT CALLS", None).child(card))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -415,7 +428,7 @@ fn summary(parts: &[String], review: Review) -> Element {
 			Kind::Question => ("Questions", Icon::Chat, "#99CBFF"),
 		};
 		let mut group = View()
-			.class("gap-2 px-4 py-3 rounded-2xl border border-[#2A2560] bg-[#17143A]")
+			.class("gap-2 px-5 py-4 rounded-2xl border border-[#2A2560] bg-[#17143A]")
 			.child(
 				View()
 					.class("flex-row items-center gap-2")
@@ -455,7 +468,7 @@ fn context(cues: &[(String, String)]) -> Element {
 		view = view.child(
 			View()
 				.class("flex-row items-center gap-4 py-2 border-t border-[#2A2560]")
-				.child(Text(time).class(kit::META))
+				.child(Text(time).class(kit::META).class("w-16"))
 				.child(theme::icon(
 					if label.starts_with("Camera") {
 						Icon::Screen
@@ -464,7 +477,7 @@ fn context(cues: &[(String, String)]) -> Element {
 					},
 					"w-4 h-4 text-[#B7AEFF]",
 				))
-				.child(Text(label).class(kit::BODY)),
+				.child(Text(label).class(format!("flex-1 min-w-0 {}", kit::BODY))),
 		);
 	}
 	view
