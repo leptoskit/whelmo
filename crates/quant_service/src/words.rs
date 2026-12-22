@@ -81,6 +81,21 @@ pub fn duration(length: SignedDuration) -> String {
 	}
 }
 
+/// How far: "850 m", "2.2 km", "41 km".
+pub fn distance(metres: f64) -> String {
+	let metres = metres.max(0.0);
+	if metres < 995.0 {
+		// To the nearest ten; a phone knows no better.
+		return format!("{:.0} m", (metres / 10.0).round().max(1.0) * 10.0);
+	}
+	let kilometres = metres / 1000.0;
+	if kilometres < 9.95 {
+		format!("{kilometres:.1} km")
+	} else {
+		format!("{kilometres:.0} km")
+	}
+}
+
 /// "1 day", "1 week", "30 days", or "No limit".
 pub fn lookback(lookback: Option<SignedDuration>) -> String {
 	let Some(lookback) = lookback else {

@@ -16,6 +16,8 @@ use leptoskit::prelude::Dimension;
 use leptoskit::prelude::Element;
 use leptoskit::prelude::Get;
 use leptoskit::prelude::GetUntracked;
+use leptoskit::prelude::NativeEvent;
+use leptoskit::prelude::NativeEventSlot;
 use leptoskit::prelude::Pressable;
 use leptoskit::prelude::RwSignal;
 use leptoskit::prelude::Set;
@@ -52,8 +54,9 @@ use super::locked;
 use crate::theme;
 use crate::theme::Icon;
 
-/// How far back the day arrows go.
-const OLDEST_DAY: u32 = 60;
+/// How far back the day arrows go: a lifetime, since imported history can
+/// start long before whelmo did.
+const OLDEST_DAY: u32 = 120 * 366;
 /// The tallest bar in the hour strip, in points.
 const BAR: f32 = 40.0;
 
@@ -83,6 +86,10 @@ pub enum Pending {
 
 /// Fetch the history for `query`, keeping what is shown until it arrives.
 pub fn load(state: &State, query: HistoryQuery) {
+	if query.date.is_none() {
+		// The typed date no longer says what is shown.
+		state.date.set(String::new());
+	}
 	let view = state.history.get_untracked().view;
 	state.history.set(HistoryPanel {
 		query: query.clone(),
@@ -98,14 +105,24 @@ pub fn load(state: &State, query: HistoryQuery) {
 pub fn finish(panel: RwSignal<HistoryPanel>, reply: Reply) {
 	let mut next = panel.get_untracked();
 	match reply.data {
-		Some(ReplyData::History(view)) if reply.ok => {
-			if view.query != next.query {
+		Some(ReplyData::History(mut view)) if reply.ok => {
+			if !answers(&view.query, &next.query) {
 				return;
 			}
+			// From here the found day stands in for the date that was typed.
+			view.query.date = None;
+			next.query = view.query.clone();
 			next.view = Some(view);
 			next.problem = None;
 		}
 		_ => {
+			// A date that could not be read leaves what was shown before, so
+			// the arrows and the hours still work.
+			if next.query.date.take().is_some()
+				&& let Some(view) = &next.view
+			{
+				next.query.hour = view.query.hour;
+			}
 			next.problem = Some(
 				reply
 					.error
@@ -115,6 +132,19 @@ pub fn finish(panel: RwSignal<HistoryPanel>, reply: Reply) {
 	}
 	next.loading = false;
 	panel.set(next);
+}
+
+/// Whether a reply is for what was asked last. A typed date is asked for
+/// without knowing its day, which the reply brings.
+fn answers(reply: &HistoryQuery, asked: &HistoryQuery) -> bool {
+	if asked.date.is_none() {
+		return reply == asked;
+	}
+	*reply
+		== HistoryQuery {
+			day: reply.day,
+			..asked.clone()
+		}
 }
 
 /// The tab.
@@ -129,6 +159,7 @@ pub fn tab(state: &State) -> Element {
 				// Locking hides the history and drops it from memory.
 				if state.history.get_untracked() != HistoryPanel::default() {
 					state.history.set(HistoryPanel::default());
+					state.date.set(String::new());
 				}
 				return locked(
 					&state,
@@ -157,7 +188,7 @@ fn unlocked_view(state: &State) -> Element {
 			 it for good.",
 			None,
 		))
-		.child(search(state))
+		.child(finders(state))
 		.child(View().class(format!("{CARD} max-md:p-4")).child(For(
 			move || vec![panel.with(Top::of)],
 			Clone::clone,
@@ -173,6 +204,15 @@ fn unlocked_view(state: &State) -> Element {
 			Clone::clone,
 			move |panel| rows(&list, &panel),
 		))
+}
+
+/// The two ways to a moment: its words or its date. They stack in a narrow
+/// window.
+fn finders(state: &State) -> Element {
+	View()
+		.class("flex-row gap-3 max-md:flex-col")
+		.child(search(state))
+		.child(go_to(state))
 }
 
 /// The search field. It is built once per unlock, outside the regions a
@@ -202,14 +242,63 @@ fn search(state: &State) -> Element {
 		});
 	View()
 		.class(
-			"flex-row items-center gap-2 pl-3.5 pr-3 rounded-xl border border-[#756BC2] \
-			 bg-[#0B0A1F]",
+			"flex-1 max-md:flex-none flex-row items-center gap-2 pl-3.5 pr-3 rounded-xl border \
+			 border-[#756BC2] bg-[#0B0A1F]",
 		)
 		.child(theme::icon(
 			Icon::Search,
 			"w-[18px] h-[18px] text-[#9A93D0]",
 		))
 		.child(input)
+}
+
+/// Jump to any day. Imported history can be years back, too far to step.
+fn go_to(state: &State) -> Element {
+	let date = state.date;
+	let (enter, go) = (state.clone(), state.clone());
+	let input = TextInput()
+		.class("flex-1 h-11 bg-transparent border-0 text-sm text-[#F4F1FF]")
+		// Bound, as a redraw must keep what was typed.
+		.value(date.get())
+		.placeholder("Go to 20 May 2019")
+		.accessibility_label("Go to a date, such as 20 May 2019")
+		.test_id("history-date")
+		.on_change(move |text: &str| date.set(text.to_owned()))
+		.on(NativeEventSlot::Submit, move |event| {
+			if let NativeEvent::Submit { value } = event {
+				open_date(&enter, value);
+			}
+			EventOutcome::Handled
+		});
+	View()
+		.class(
+			"w-[240px] max-md:w-full flex-row items-center gap-2 pl-3.5 pr-1.5 rounded-xl border \
+			 border-[#756BC2] bg-[#0B0A1F]",
+		)
+		.child(theme::icon(Icon::Clock, "w-[18px] h-[18px] text-[#9A93D0]"))
+		.child(input)
+		.child(kit::icon_action(
+			Icon::Forward,
+			"Go to this date".to_owned(),
+			"history-date-go".to_owned(),
+			move || open_date(&go, &date.get_untracked()),
+		))
+}
+
+/// Ask for the day a typed date names.
+fn open_date(state: &State, typed: &str) {
+	let typed = typed.trim();
+	if typed.is_empty() {
+		return;
+	}
+	load(
+		state,
+		HistoryQuery {
+			date: Some(typed.to_owned()),
+			hour: None,
+			..state.history.get_untracked().query
+		},
+	);
 }
 
 /// What the controls show.
@@ -284,6 +373,7 @@ fn controls(state: &State, top: &Top) -> Element {
 							&older,
 							HistoryQuery {
 								day: older_query.day + 1,
+								date: None,
 								hour: None,
 								..older_query.clone()
 							},
@@ -307,6 +397,7 @@ fn controls(state: &State, top: &Top) -> Element {
 							&newer,
 							HistoryQuery {
 								day: newer_query.day.saturating_sub(1),
+								date: None,
 								hour: None,
 								..newer_query.clone()
 							},
@@ -1032,6 +1123,30 @@ mod tests {
 					"{label} wraps instead of leaving the card"
 				);
 			}
+		}
+	}
+
+	#[test]
+	fn the_search_and_date_fields_fit_any_window() {
+		for (width, stacked) in [(312.0_f32, true), (532.0, true), (1000.0, false)] {
+			let (state, _) = state();
+			let tester = WidgetTester::new(move || finders(&state), width, 860.0).unwrap();
+			let search = tester.get_by_test_id("history-search").unwrap().frame;
+			let date = tester.get_by_test_id("history-date").unwrap().frame;
+			let go = tester.get_by_test_id("history-date-go").unwrap().frame;
+			assert!(
+				search.height <= 48.0,
+				"the search field stays one line tall"
+			);
+			assert!(search.width > 200.0, "there is room to type at {width}");
+			assert!(date.width > 100.0, "a date fits at {width}");
+			assert!(
+				go.x + go.width <= width,
+				"the button stays inside at {width}"
+			);
+			let below = date.y - search.y;
+			assert_eq!(below > 1.0, stacked, "at {width}");
+			assert!(below < 80.0, "the fields stay together at {width}");
 		}
 	}
 
