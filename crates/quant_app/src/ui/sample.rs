@@ -140,17 +140,30 @@ pub(crate) fn history_rows() -> Vec<HistoryRow> {
 	);
 	missed.badge = Some("Not recorded".into());
 	call.badge = Some("Recorded".into());
-	vec![
-		row(
-			"h1",
-			HistoryKind::Speech,
-			"Speech",
-			"11:48",
-			Some("2 min"),
-			Some("Let's keep the first version small and see how it feels after a week."),
-			None,
-			11,
+	let mut speech = row(
+		"h1",
+		HistoryKind::Speech,
+		"Speech",
+		"11:41 – 11:48",
+		Some("7 min"),
+		Some(
+			"Let's keep the first version small and see how it feels after a week. If people come \
+			 back to it on their own, we add the shared lists. If they don't, we ask them why \
+			 before we build anything…",
 		),
+		Some("Microphone"),
+		11,
+	);
+	speech.full = Some(
+		"Let's keep the first version small and see how it feels after a week. If people come \
+		 back to it on their own, we add the shared lists. If they don't, we ask them why before \
+		 we build anything else. I'd rather have ten people who use it every day than a hundred \
+		 who tried it once."
+			.into(),
+	);
+	speech.play = Some("m1".into());
+	vec![
+		speech,
 		call,
 		row(
 			"h3",
