@@ -14,7 +14,13 @@ The menu-bar menu:
 - **Pause for 30 minutes**, **1 hour**, or **until resumed**; or **Resume**.
 - **Open whelmo…** and **Quit whelmo**.
 
-The window has nine sections: **Now** (the daemon's version, each capture source, and the "Open whelmo at login" switch), **Capture** (what this Mac records, and what it never does), **History** (everything captured, a day at a time, and deleting any of it), **Calls** (notes and transcripts), **Clips** (play and rename saved moments), **Agents** (approve a pending pairing with the scopes and lookback you choose, deny it, or revoke a grant), **Questions** (what agents asked and answered), **Devices** (set up Touch ID and manage the owner devices that can unlock), and **Audit** (the last 50 entries and whether the hash chain verifies).
+The window has ten sections: **Now** (the daemon's version and each capture source), **Capture** (what this Mac records, and what it never does), **History** (everything captured, a day at a time, and deleting any of it), **Calls** (notes and transcripts), **Clips** (play and rename saved moments), **Agents** (approve a pending pairing with the scopes and lookback you choose, deny it, or revoke a grant), **Questions** (what agents asked and answered), **Devices** (set up Touch ID and manage the owner devices that can unlock), **Settings** (light or dark, and opening at login), and **Audit** (the last 50 entries and whether the hash chain verifies).
+
+### Light and dark
+
+**Settings** sets how whelmo looks: **Auto** (the same as the computer), **Light** or **Dark**. The choice is whelmo's own. It never changes the computer's setting, so whelmo can be light on a dark desktop, or dark on a light one. It is kept in `desktop.appearance.json` beside the app's identity file, and a new install matches the computer.
+
+Every colour has a light and a dark value in `crates/quant_app/src/palette.rs`. Name one in a class through `tint!`, as in `tint!("bg-card text-muted")`, rather than writing a hex colour. Tests in that file and in `ui.rs` and `phone.rs` check that every word can be read in both.
 
 ### Capture
 
@@ -74,7 +80,7 @@ History shows what whelmo captured on every device, newest first: speech and its
 
 - **Find.** Step through the days with the arrows (up to 60 days back), tap an hour in the strip to narrow to it, filter by kind, or search what was said, typed or on screen.
 - **Delete one item.** Each row's three dots open a menu with **Delete**, and so does a right-click where the platform reports one; the first tap asks, the second deletes. Deleting speech, a call, or a moment also deletes the Rewind audio under it, and any summary that quoted it. Deleting a call deletes the audio and transcript kept from it.
-- **Delete a span.** **Forget the last 15 minutes**, **hour**, or **24 hours**, or select an hour and **Delete this hour**. A span delete takes everything that overlaps it on every device, including the Rewind buffer, input counts, and series readings, so nothing captured then survives at its edges.
+- **Delete a span.** **Delete recent**, at the top of the page, offers the last 15 minutes, the last hour or the last 24 hours. You can also select an hour in the strip and press **Delete this hour**. Each asks first, and leaving the page counts as a no. A span delete takes everything that overlaps it on every device, including the Rewind buffer, input counts, and series readings, so nothing captured then survives at its edges.
 
 The same is available from a terminal: `quant history --from -2h` lists items with their ids, `quant forget <id>…` deletes them, and `quant purge --stream '*' --from <start> --to <end> --overlapping` deletes a span. Deletes are audited (`forget` and `purge`), and SQLite's `secure_delete` overwrites the deleted rows.
 
@@ -236,7 +242,7 @@ recovery.
 
 ### Open at login
 
-The Status section has an "Open whelmo at login" checkbox, off by default and never prompted for. Toggling it registers a per-user login entry through `leptoskit_plugin_autostart`: a LaunchAgent at `~/Library/LaunchAgents/dev.leptoskit.quant.plist` pointing at this app's own executable, written only when the owner turns it on. The capture daemon installed by `quant service install` uses its own LaunchAgent label (`dev.leptoskit.quant.daemon`, at `~/Library/LaunchAgents/dev.leptoskit.quant.daemon.plist`), so toggling this switch does not interfere with the daemon's entry. The switch reflects the entry actually present, and the app does nothing at first launch. A local build points at its `.leptoskit` path; a signed copy in `/Applications` registers its real location.
+**Settings** has an "Open whelmo at login" switch, off by default and never prompted for. Toggling it registers a per-user login entry through `leptoskit_plugin_autostart`: a LaunchAgent at `~/Library/LaunchAgents/dev.leptoskit.quant.plist` pointing at this app's own executable, written only when the owner turns it on. The capture daemon installed by `quant service install` uses its own LaunchAgent label (`dev.leptoskit.quant.daemon`, at `~/Library/LaunchAgents/dev.leptoskit.quant.daemon.plist`), so toggling this switch does not interfere with the daemon's entry. The switch reflects the entry actually present, and the app does nothing at first launch. A local build points at its `.leptoskit` path; a signed copy in `/Applications` registers its real location.
 
 ### Snapshots
 

@@ -25,6 +25,7 @@ use quant_model::phone::StatsAccess;
 use super::LoadState;
 use super::State;
 use super::companion;
+use crate::palette::tint;
 use crate::slot;
 use crate::theme;
 
@@ -382,10 +383,11 @@ fn composer_card(state: &State) -> Element {
 						theme::field(
 							TextInput()
 								.value(initial)
-								.placeholder("Ask this agent about your vault…")
 								.accessibility_label("Question for selected agent")
 								.test_id("ask-question")
 								.on_change(move |text: &str| typing.set_ask_draft(text)),
+							"Ask this agent about your vault…",
+							move || ask_ui.with(|ui| ui.draft_question.is_empty()),
 						),
 					))
 				}))
@@ -542,7 +544,7 @@ fn message_row(state: &State, msg: &CompanionMessageRow) -> Element {
 			if let Some(answer) = &msg.answer {
 				row = row.child(
 					View()
-						.class("gap-2 p-4 rounded-2xl border border-[#2A2560] bg-[#0B0A1D]")
+						.class(tint!("gap-2 p-4 rounded-2xl border border-edge bg-well"))
 						.child(
 							Text(answer.clone())
 								.class(theme::BODY)

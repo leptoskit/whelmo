@@ -36,6 +36,7 @@ use quant_model::ReplyData;
 use quant_model::Span;
 
 use super::State;
+use super::Tab;
 use super::kit;
 use super::kit::CARD;
 use super::kit::DANGER;
@@ -51,6 +52,8 @@ use super::kit::RowAction;
 use super::kit::SECONDARY;
 use super::kit::SEGMENTS_FULL;
 use super::locked;
+use crate::palette::Hue;
+use crate::palette::tint;
 use crate::theme;
 use crate::theme::Icon;
 
@@ -163,6 +166,7 @@ pub fn tab(state: &State) -> Element {
 				}
 				return locked(
 					&state,
+					Tab::History,
 					"History",
 					"Your history is private, even from this window. Unlock to see what whelmo \
 					 captured and delete any of it.",
@@ -183,22 +187,27 @@ fn unlocked_view(state: &State) -> Element {
 	View()
 		.class("gap-5 max-md:gap-3")
 		.child(kit::page(
+			Tab::History,
 			"History",
-			"Everything whelmo captured, kept only on this computer. Find any moment, or delete \
-			 it for good.",
-			None,
+			"Search, play or delete anything whelmo captured.",
+			Some(delete_recent(state)),
 		))
 		.child(finders(state))
-		.child(View().class(format!("{CARD} max-md:p-4")).child(For(
-			move || vec![panel.with(Top::of)],
-			Clone::clone,
-			move |part| controls(&top, &part),
-		)))
-		.child(For(
-			move || vec![panel.with(|p| (p.query.clone(), p.confirm.clone()))],
-			Clone::clone,
-			move |(query, confirm)| spans_view(&spans, &query, confirm.as_ref()),
-		))
+		.child(
+			// Together, so the day adds no gap below it while nothing hangs
+			// from it.
+			View()
+				.child(kit::hero(Hue::Blue).class("max-md:p-4").child(For(
+					move || vec![panel.with(Top::of)],
+					Clone::clone,
+					move |part| controls(&top, &part),
+				)))
+				.child(For(
+					move || vec![panel.with(|p| (p.query.clone(), p.confirm.clone()))],
+					Clone::clone,
+					move |(query, confirm)| spans_view(&spans, &query, confirm.as_ref()),
+				)),
+		)
 		.child(For(
 			move || vec![panel.get()],
 			Clone::clone,
@@ -219,11 +228,10 @@ fn finders(state: &State) -> Element {
 /// reply rebuilds, so typing keeps its focus.
 fn search(state: &State) -> Element {
 	let state = state.clone();
+	let panel = state.history;
 	let typed = state.history.with(|panel| panel.query.search.clone());
 	let input = TextInput()
-		.class("flex-1 h-11 bg-transparent border-0 text-sm text-[#F4F1FF]")
 		.value(typed)
-		.placeholder("Search what was said, typed or on screen")
 		.accessibility_label("Search your history")
 		.test_id("history-search")
 		.on_change(move |text: &str| {
@@ -241,15 +249,20 @@ fn search(state: &State) -> Element {
 			);
 		});
 	View()
-		.class(
-			"flex-1 max-md:flex-none flex-row items-center gap-2 pl-3.5 pr-3 rounded-xl border \
-			 border-[#756BC2] bg-[#0B0A1F]",
-		)
+		.class(tint!(
+			"flex-1 max-md:flex-none flex-row items-center h-[46px] gap-2 pl-3.5 pr-3 rounded-xl \
+			 border border-outline bg-field"
+		))
 		.child(theme::icon(
 			Icon::Search,
-			"w-[18px] h-[18px] text-[#9A93D0]",
+			tint!("w-[18px] h-[18px] text-meta"),
 		))
-		.child(input)
+		.child(kit::hinted(
+			input,
+			44,
+			"Search what you said or saw",
+			move || panel.with(|panel| panel.query.search.is_empty()),
+		))
 }
 
 /// Jump to any day. Imported history can be years back, too far to step.
@@ -257,10 +270,8 @@ fn go_to(state: &State) -> Element {
 	let date = state.date;
 	let (enter, go) = (state.clone(), state.clone());
 	let input = TextInput()
-		.class("flex-1 h-11 bg-transparent border-0 text-sm text-[#F4F1FF]")
 		// Bound, as a redraw must keep what was typed.
 		.value(date.get())
-		.placeholder("Go to 20 May 2019")
 		.accessibility_label("Go to a date, such as 20 May 2019")
 		.test_id("history-date")
 		.on_change(move |text: &str| date.set(text.to_owned()))
@@ -271,12 +282,17 @@ fn go_to(state: &State) -> Element {
 			EventOutcome::Handled
 		});
 	View()
-		.class(
-			"w-[240px] max-md:w-full flex-row items-center gap-2 pl-3.5 pr-1.5 rounded-xl border \
-			 border-[#756BC2] bg-[#0B0A1F]",
-		)
-		.child(theme::icon(Icon::Clock, "w-[18px] h-[18px] text-[#9A93D0]"))
-		.child(input)
+		.class(tint!(
+			"w-[240px] max-md:w-full flex-row items-center h-[46px] gap-2 pl-3.5 pr-1.5 \
+			 rounded-xl border border-outline bg-field"
+		))
+		.child(theme::icon(
+			Icon::Clock,
+			tint!("w-[18px] h-[18px] text-meta"),
+		))
+		.child(kit::hinted(input, 44, "Go to 20 May 2019", move || {
+			date.with(String::is_empty)
+		}))
 		.child(kit::icon_action(
 			Icon::Forward,
 			"Go to this date".to_owned(),
@@ -341,14 +357,19 @@ fn day_name(day: u32) -> String {
 fn day_step(icon: Icon, label: &str, enabled: bool, test: &str) -> Element {
 	Pressable(label.to_owned())
 		.class(if enabled {
-			"w-8 h-8 items-center justify-center rounded-lg border border-[#756BC2] bg-[#1E1A4A] \
-			 hover:bg-[#2A2466] active:bg-[#2A2466]"
+			tint!(
+				"w-8 h-8 items-center justify-center rounded-lg border border-outline bg-control \
+				 hover:bg-control-hover active:bg-control-hover"
+			)
 		} else {
-			"w-8 h-8 items-center justify-center rounded-lg border border-[#3A3380] opacity-40"
+			tint!(
+				"w-8 h-8 items-center justify-center rounded-lg border border-edge-strong \
+				 opacity-40"
+			)
 		})
 		.enabled(enabled)
 		.test_id(test.to_owned())
-		.child(theme::icon(icon, "w-4 h-4 text-[#F4F1FF]"))
+		.child(theme::icon(icon, tint!("w-4 h-4 text-ink")))
 }
 
 /// The day, the hour strip and the filters.
@@ -382,7 +403,9 @@ fn controls(state: &State, top: &Top) -> Element {
 				)
 				.child(
 					Text(&top.label)
-						.class("min-w-[72px] text-center text-[15px] font-semibold text-[#F4F1FF]")
+						.class(tint!(
+							"min-w-[72px] text-center text-[15px] font-semibold text-ink"
+						))
 						.test_id("history-day"),
 				)
 				.child(
@@ -436,7 +459,10 @@ fn controls(state: &State, top: &Top) -> Element {
 					);
 				},
 			)
-		}));
+		}))
+		// The eighth place, so the second row of a narrow window keeps the
+		// first row's columns.
+		.child(View().class("md:hidden grow basis-[22%]"));
 	View()
 		.class("gap-4 max-md:gap-3")
 		.child(day)
@@ -454,11 +480,19 @@ fn controls(state: &State, top: &Top) -> Element {
 fn hours(state: &State, query: &HistoryQuery, counts: &[u32]) -> Element {
 	let busiest = counts.iter().copied().max().unwrap_or(1).max(1);
 	let bars = (0..24u8).map(|hour| hour_bar(state, query, counts, hour, busiest));
-	let labels = View().class("flex-row justify-between").children(
-		["00:00", "06:00", "12:00", "18:00", "24:00"]
-			.into_iter()
-			.map(|label| Text(label).class(META)),
-	);
+	// Each label starts where its hour does.
+	let labels = View()
+		.class("flex-row")
+		.children(["00:00", "06:00", "12:00"].map(|label| {
+			View()
+				.class("flex-1 basis-0")
+				.child(Text(label).class(META))
+		}))
+		.child(
+			View()
+				.class("flex-1 basis-0 flex-row justify-between")
+				.children(["18:00", "24:00"].map(|label| Text(label).class(META))),
+		);
 	View()
 		.class("gap-1.5")
 		.child(
@@ -471,13 +505,13 @@ fn hours(state: &State, query: &HistoryQuery, counts: &[u32]) -> Element {
 						.aria_label("Captures by hour")
 						.children(bars),
 				)
-				.child(View().class("h-px bg-[#6E6AA8]")),
+				.child(View().class(tint!("h-px bg-outline"))),
 		)
 		.child(labels)
 }
 
-/// An hour's bar: its height is the count, and its frame, fill and pressed
-/// state say whether it is the hour being shown.
+/// An hour's bar: its height is the count, and its fill, the shade behind it
+/// and its pressed state say whether it is the hour being shown.
 fn hour_bar(
 	state: &State,
 	query: &HistoryQuery,
@@ -489,12 +523,13 @@ fn hour_bar(
 	let selected = query.hour == Some(hour);
 	let state = state.clone();
 	let query = query.clone();
-	Pressable(format!("{hour:02}:00, {}", items(u64::from(count))))
+	let label = format!("{hour:02}:00, {}", items(u64::from(count)));
+	Pressable(label)
 		.aria_pressed(selected)
 		.class(if selected {
-			"flex-1 items-center justify-end rounded-[3px] border border-[#FF7A59] bg-[#221E4F]"
+			tint!("flex-1 items-center justify-end overflow-hidden bg-control-press")
 		} else {
-			"flex-1 items-center justify-end rounded-[3px]"
+			tint!("flex-1 items-center justify-end overflow-hidden hover:bg-quiet")
 		})
 		.with_style(|style| style.height = Dimension::Points(BAR))
 		.test_id(format!("history-hour-{hour}"))
@@ -509,15 +544,18 @@ fn hour_bar(
 		})
 		.child(
 			View()
-				.class(if selected {
-					"w-full rounded-sm bg-[#FF7A59]"
-				} else if count == 0 {
+				// Rounded at the top only: the foot hangs below the line, where
+				// the hour's edge cuts it square.
+				.class(if count == 0 {
 					"w-full"
+				} else if selected {
+					tint!("w-full -mb-[3px] rounded-[3px] bg-ink")
 				} else {
-					"w-full rounded-sm bg-[#8B7CFF]"
+					tint!("w-full -mb-[3px] rounded-[3px] bg-blue-fill")
 				})
 				.with_style(move |style| {
-					style.height = Dimension::Points(bar_height(count, busiest));
+					let foot = if count == 0 { 0.0 } else { 3.0 };
+					style.height = Dimension::Points(bar_height(count, busiest) + foot);
 				}),
 		)
 }
@@ -534,40 +572,55 @@ fn bar_height(count: u32, busiest: u32) -> f32 {
 	height.max(4.0)
 }
 
-/// The selected hour's banner, or the day's quick deletes. A chosen hour
-/// replaces the recent-delete card; its banner still offers the way back to
-/// the whole day, and each row keeps its own delete action.
+/// What sits between the day and its list: a question about the delete just
+/// asked for, or the chosen hour with its own way back and delete.
 fn spans_view(state: &State, query: &HistoryQuery, confirm: Option<&Pending>) -> Element {
-	query.hour.map_or_else(
-		|| forget_recent(state, confirm),
-		|hour| hour_banner(state, query, confirm, hour),
-	)
+	let below = View().class("pt-5 max-md:pt-3");
+	if let Some(Pending::Span(span @ Span::Recent { .. })) = confirm {
+		return below.child(confirm_span(state, *span, "history-recent"));
+	}
+	query.hour.map_or_else(View, |hour| {
+		below.child(hour_banner(state, query, confirm, hour))
+	})
 }
 
-/// Quick deletes for the moments people most often regret.
-fn forget_recent(state: &State, confirm: Option<&Pending>) -> Element {
-	if let Some(Pending::Span(span @ Span::Recent { .. })) = confirm {
-		return confirm_span(state, *span, "history-recent");
-	}
-	View()
-		.class(
-			"flex-row flex-wrap items-center gap-2 px-5 py-3 rounded-2xl border border-[#2A2560]",
-		)
-		.child(theme::icon(Icon::Trash, "w-4 h-4 text-[#FF8FA3]"))
-		.child(Text("Delete the last").class("pr-1 text-[13px] font-medium text-[#FF8FA3]"))
-		.children(
-			[(15, "15 min"), (60, "1 hour"), (24 * 60, "24 hours")]
-				.into_iter()
-				.map(|(minutes, label)| {
+/// Quick deletes for the moments people most often regret, in the page's
+/// corner. Each asks before it deletes.
+fn delete_recent(state: &State) -> Element {
+	const ID: &str = "recent";
+	let open = state.menu;
+	let state = state.clone();
+	For(
+		move || vec![open.with(|open| open.as_deref() == Some(ID))],
+		|shown| *shown,
+		move |_| {
+			let button = Pressable("Delete recent")
+				.class("flex-row items-center gap-1.5")
+				.class(QUIET_DANGER)
+				.test_id("forget-recent")
+				.child(
+					Text("Delete recent")
+						.class(tint!("text-[13px] leading-5 font-medium text-bad")),
+				)
+				.child(theme::icon(Icon::Down, tint!("w-3.5 h-3.5 text-bad")));
+			let choices = [
+				(15, "The last 15 minutes…"),
+				(60, "The last hour…"),
+				(24 * 60, "The last 24 hours…"),
+			];
+			kit::menu(
+				open,
+				ID,
+				button,
+				choices.map(|(minutes, label)| {
 					let state = state.clone();
-					Button(label)
-						.class(QUIET_DANGER)
-						.accessibility_label(format!("Delete the last {label}"))
-						.test_id(format!("forget-recent-{minutes}"))
-						.on_press(move || ask(&state, Pending::Span(Span::Recent { minutes })))
+					RowAction::danger(Icon::Trash, label, move || {
+						ask(&state, Pending::Span(Span::Recent { minutes }));
+					})
 				}),
-		)
-		.child(Text("You confirm first.").class(META))
+			)
+		},
+	)
 }
 
 /// The selected hour: show the day again, or delete the whole hour.
@@ -587,14 +640,14 @@ fn hour_banner(
 	let (all_day, delete) = (state.clone(), state.clone());
 	let query = query.clone();
 	View()
-		.class(
+		.class(tint!(
 			"flex-row flex-wrap items-center justify-between gap-2 px-5 py-3 rounded-2xl border \
-			 border-[#3A3380] bg-[#1E1A4A]",
-		)
+			 border-edge-strong bg-control"
+		))
 		.child(
 			View()
 				.class("flex-row items-center gap-2")
-				.child(theme::icon(Icon::Clock, "w-4 h-4 text-[#B7AEFF]"))
+				.child(theme::icon(Icon::Clock, tint!("w-4 h-4 text-link")))
 				.child(Text(hour_range(hour)).class(ROW_TITLE)),
 		)
 		.child(
@@ -650,7 +703,9 @@ fn confirm_span(state: &State, span: Span, id: &str) -> Element {
 	};
 	let (yes, no) = (state.clone(), state.clone());
 	View()
-		.class("gap-3 p-5 rounded-2xl border border-[#7A2E45] bg-[#2A1220]")
+		.class(tint!(
+			"gap-3 p-5 rounded-2xl border border-bad-edge bg-bad-soft"
+		))
 		.test_id(format!("{id}-question"))
 		.child(Text(question).class(ROW_TITLE).role(Role::Alert))
 		.child(
@@ -783,14 +838,14 @@ fn row_card(state: &State, row: &HistoryRow, asked: bool, first: bool) -> Elemen
 			more.push(RowAction::new(Icon::Play, "Play", play.clone()));
 			actions = actions.child(
 				Pressable(format!("Play {}", row.title))
-					.class(
+					.class(tint!(
 						"flex-row items-center gap-1.5 min-h-[32px] px-3 rounded-lg border \
-						 border-[#756BC2] bg-[#1E1A4A] hover:bg-[#2A2466] active:bg-[#2A2466]",
-					)
+						 border-outline bg-control hover:bg-control-hover active:bg-control-hover"
+					))
 					.test_id(format!("history-play-{id_first}"))
 					.on_press(play)
-					.child(theme::icon(Icon::Play, "w-3.5 h-3.5 text-[#F4F1FF]"))
-					.child(Text("Play").class("text-[13px] font-medium text-[#F4F1FF]")),
+					.child(theme::icon(Icon::Play, tint!("w-3.5 h-3.5 text-ink")))
+					.child(Text("Play").class(tint!("text-[13px] font-medium text-ink"))),
 			);
 		}
 		let (delete, id) = (state.clone(), id_first.clone());
@@ -825,7 +880,7 @@ fn row_card(state: &State, row: &HistoryRow, asked: bool, first: bool) -> Elemen
 				.class("gap-2 pt-2")
 				.child(
 					Text(what)
-						.class("text-[13px] font-semibold text-[#FF8FA3]")
+						.class(tint!("text-[13px] font-semibold text-bad"))
 						.role(Role::Alert),
 				)
 				.child(
@@ -849,9 +904,9 @@ fn row_card(state: &State, row: &HistoryRow, asked: bool, first: bool) -> Elemen
 		);
 	}
 	let frame = match (asked, first) {
-		(true, true) => "flex-row items-start gap-3 px-5 py-4 bg-[#2A1220]",
+		(true, true) => tint!("flex-row items-start gap-3 px-5 py-4 bg-bad-soft"),
 		(true, false) => {
-			"flex-row items-start gap-3 px-5 py-4 border-t border-[#2A2560] bg-[#2A1220]"
+			tint!("flex-row items-start gap-3 px-5 py-4 border-t border-edge bg-bad-soft")
 		}
 		(false, true) => LIST_FIRST,
 		(false, false) => LIST_ROW,
@@ -1151,7 +1206,7 @@ mod tests {
 	}
 
 	#[test]
-	fn a_chosen_hour_replaces_the_quick_deletes_with_its_banner() {
+	fn a_chosen_hour_shows_its_banner_under_the_day() {
 		let (state, sent) = state();
 		let (shown, day) = (state.clone(), HistoryQuery::default());
 		let tester =
@@ -1163,9 +1218,7 @@ mod tests {
 				.is_none(),
 			"a whole day has no hour banner"
 		);
-		tester.get_by_test_id("forget-recent-15").unwrap();
 
-		// The chosen hour owns the space: its banner, and nothing else.
 		let (shown, chosen) = (
 			state.clone(),
 			HistoryQuery {
@@ -1175,13 +1228,6 @@ mod tests {
 		);
 		let mut narrow =
 			WidgetTester::new(move || spans_view(&shown, &chosen, None), 312.0, 320.0).unwrap();
-		assert!(
-			narrow
-				.query_by_test_id("forget-recent-15")
-				.unwrap()
-				.is_none(),
-			"the recent-delete card stays out of the way while an hour is shown"
-		);
 		narrow.get_by_test_id("history-whole-day").unwrap();
 		narrow.get_by_test_id("history-delete-hour").unwrap();
 		narrow.tap(&Finder::test_id("history-whole-day")).unwrap();

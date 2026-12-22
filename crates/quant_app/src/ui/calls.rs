@@ -29,6 +29,8 @@ use super::State;
 use super::Tab;
 use super::kit;
 use super::kit::Tone;
+use crate::palette::Hue;
+use crate::palette::tint;
 use crate::theme;
 use crate::theme::Icon;
 
@@ -117,6 +119,7 @@ pub(super) fn tab(state: &State) -> Element {
 				clear(&state);
 				return super::locked(
 					&state,
+					Tab::Calls,
 					"Calls",
 					"Unlock to read your private call notes and transcripts.",
 				);
@@ -191,7 +194,7 @@ fn capture_status(state: &State) -> Element {
 			} else if running && rewind.as_ref().is_some_and(|r| r.running) {
 				"Rewind is buffering audio now. Get everyone’s permission before recording.".into()
 			} else if running
-				&& rewind.as_ref().and_then(|r| r.detail.as_deref()) == Some("waiting for a call")
+				&& rewind.as_ref().and_then(|r| r.detail.as_deref()) == Some(super::now::WAITING)
 			{
 				"Rewind starts when a calling app uses the microphone. Get everyone’s permission \
 				 before recording."
@@ -200,11 +203,8 @@ fn capture_status(state: &State) -> Element {
 				"Check call detection and Rewind in Capture to save audio and generate notes."
 					.into()
 			};
-			View()
-				.class(format!(
-					"{} flex-row items-center max-md:flex-col max-md:items-start",
-					kit::HERO
-				))
+			kit::hero(Hue::Green)
+				.class("flex-row items-center max-md:flex-col max-md:items-start")
 				.child(
 					View()
 						// A narrow window stacks the button under the words, and a
@@ -247,6 +247,7 @@ fn list(state: &State, rows: &[HistoryRow]) -> Element {
 	let view = View()
 		.class("gap-5")
 		.child(kit::page(
+			Tab::Calls,
 			"Calls",
 			"Review the last seven days. Find older calls in History.",
 			Some(reload(state, "Refresh")),
@@ -312,7 +313,7 @@ fn list(state: &State, rows: &[HistoryRow]) -> Element {
 				.child(info),
 		);
 	}
-	view.child(kit::group("RECENT CALLS", None).child(card))
+	view.child(kit::group("Recent calls", None).child(card))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -369,7 +370,7 @@ fn detail(state: &State, call: &CallNotes) -> Element {
 				.child(reload(state, "All calls"))
 				.child(kit::badge(Tone::Good, "On this computer")),
 		)
-		.child(kit::page(&call.provider, &call.when, play));
+		.child(kit::page(Tab::Calls, &call.provider, &call.when, play));
 	View().class("gap-5").child(header).child(For(
 		move || vec![review.section.get()],
 		|s| *s,
@@ -421,24 +422,28 @@ fn summary(parts: &[String], review: Review) -> Element {
 			.class(kit::MUTED),
 	);
 	for (kind, indices) in groups {
-		let (label, icon, color) = match kind {
-			Kind::Key => ("Key points", Icon::Note, "#B7AEFF"),
-			Kind::Decision => ("Decisions", Icon::Check, "#5BE0B3"),
-			Kind::Action => ("Follow-ups", Icon::Forward, "#FFC46B"),
-			Kind::Question => ("Questions", Icon::Chat, "#99CBFF"),
+		let (label, icon, hue) = match kind {
+			Kind::Key => ("Key points", Icon::Note, Hue::Violet),
+			Kind::Decision => ("Decisions", Icon::Check, Hue::Green),
+			Kind::Action => ("Follow-ups", Icon::Forward, Hue::Amber),
+			Kind::Question => ("Questions", Icon::Chat, Hue::Blue),
 		};
 		let mut group = View()
-			.class("gap-2 px-5 py-4 rounded-2xl border border-[#2A2560] bg-[#17143A]")
+			.class(tint!(
+				"gap-2 px-5 py-4 rounded-2xl border border-edge bg-card"
+			))
 			.child(
 				View()
 					.class("flex-row items-center gap-2")
-					.child(theme::icon(icon, "w-4 h-4 text-[#CFCBF2]"))
-					.child(Text(label).class(format!("text-sm font-semibold text-[{color}]"))),
+					.child(theme::icon(icon, "w-4 h-4").class(hue.ink()))
+					.child(Text(label).class("text-sm font-semibold").class(hue.ink())),
 			);
 		for i in indices {
 			group = group.child(
 				Pressable(format!("Read passage {} in transcript", i + 1))
-					.class("flex-row items-center gap-3 py-1 rounded-lg hover:bg-[#252059]")
+					.class(tint!(
+						"flex-row items-center gap-3 py-1 rounded-lg hover:bg-control-hover"
+					))
 					.test_id(format!("quote-{i}"))
 					.on_press(move || review.select(Section::Transcript(Some(i))))
 					.child(Text(&parts[i]).class(format!("flex-1 {}", kit::BODY)))
@@ -467,7 +472,9 @@ fn context(cues: &[(String, String)]) -> Element {
 	for (time, label) in cues {
 		view = view.child(
 			View()
-				.class("flex-row items-center gap-4 py-2 border-t border-[#2A2560]")
+				.class(tint!(
+					"flex-row items-center gap-4 py-2 border-t border-edge"
+				))
 				.child(Text(time).class(kit::META).class("w-16"))
 				.child(theme::icon(
 					if label.starts_with("Camera") {
@@ -475,7 +482,7 @@ fn context(cues: &[(String, String)]) -> Element {
 					} else {
 						Icon::Chat
 					},
-					"w-4 h-4 text-[#B7AEFF]",
+					tint!("w-4 h-4 text-link"),
 				))
 				.child(Text(label).class(format!("flex-1 min-w-0 {}", kit::BODY))),
 		);
@@ -492,19 +499,21 @@ fn transcript(parts: Arc<Vec<String>>, selected: Option<usize>, review: Review) 
 		.child(
 			View()
 				.class(kit::FIELD)
-				.child(theme::icon(Icon::Search, "w-4 h-4 text-[#B4AEE0]"))
-				.child(
+				.class("gap-2")
+				.child(theme::icon(Icon::Search, tint!("w-4 h-4 text-muted")))
+				.child(kit::hinted(
 					TextInput()
-						.class(kit::INPUT)
 						.bind_value(move || query.get())
-						.placeholder("Find in transcript")
 						.test_id("call-search")
 						.accessibility_label("Find in transcript")
 						.on_change(move |s: &str| {
 							page.set(0);
 							query.set(s.to_owned());
 						}),
-				),
+					36,
+					"Find in transcript",
+					move || query.with(String::is_empty),
+				)),
 		)
 		.child(For(
 			move || vec![(query.get(), page.get())],
@@ -553,21 +562,22 @@ fn transcript(parts: Arc<Vec<String>>, selected: Option<usize>, review: Review) 
 				let mut lines = View().class(kit::LIST);
 				for (i, text) in matches.into_iter().skip(number * PAGE).take(PAGE) {
 					let active = selected == Some(i);
-					lines =
-						lines.child(
-							View()
-								.class(if active {
-									"flex-row gap-3 px-4 py-3 rounded-xl border border-[#9D90FF] \
-									 bg-[#2A2466]"
-								} else {
-									"flex-row gap-3 px-4 py-3"
-								})
-								.test_id(format!("passage-{i}"))
-								.child(Text(format!("§ {}", i + 1)).class(
-									"w-10 text-xs leading-[22px] font-semibold text-[#B7AEFF]",
-								))
-								.child(Text(text).class(format!("flex-1 {}", kit::BODY))),
-						);
+					lines = lines.child(
+						View()
+							.class(if active {
+								tint!(
+									"flex-row gap-3 px-4 py-3 rounded-xl border \
+									 border-outline-hover bg-quiet"
+								)
+							} else {
+								"flex-row gap-3 px-4 py-3"
+							})
+							.test_id(format!("passage-{i}"))
+							.child(Text(format!("§ {}", i + 1)).class(tint!(
+								"w-10 text-xs leading-[22px] font-semibold text-link"
+							)))
+							.child(Text(text).class(format!("flex-1 {}", kit::BODY))),
+					);
 				}
 				View().class("gap-3").child(nav).child(lines)
 			},

@@ -63,6 +63,8 @@ use leptoskit_plugin_watch_sync::guest::WatchSync;
 use leptoskit_plugin_wearable as wearable;
 #[cfg(feature = "watch")]
 use leptoskit_plugin_wearable::guest::Wearable;
+#[cfg(companion_ui)]
+use quant_model::Appearance;
 use quant_model::phone::Command;
 #[cfg(companion_ui)]
 use quant_model::phone::CompanionAgentsReply;
@@ -104,6 +106,9 @@ use super::bridge;
 /// Where the spool key lives in the phone's keystore.
 const KEY_SERVICE: &str = "dev.leptoskit.quant";
 const KEY_NAME: &str = "spool-key";
+/// Where the light or dark choice lives, beside it.
+#[cfg(companion_ui)]
+const APPEARANCE_NAME: &str = "appearance";
 /// How often location is sampled, and how far the phone must move.
 const LOCATION_INTERVAL_MS: u32 = 60_000;
 const LOCATION_DISTANCE_M: f64 = 25.0;
@@ -240,6 +245,8 @@ pub fn start(state: &State) {
 	spawn(follow(state.clone()));
 	spawn(run(state.clone()));
 	#[cfg(companion_ui)]
+	spawn(wear_kept_appearance(state.clone()));
+	#[cfg(companion_ui)]
 	spawn(ask_autorefresh(state.clone()));
 	#[cfg(any(feature = "android", feature = "ios"))]
 	spawn(watch_links(state.clone()));
@@ -298,6 +305,12 @@ pub fn act(state: &State, action: Action) {
 			Action::ResetStorage => {
 				open_storage(&state, true).await;
 				sync(&state);
+			}
+			#[cfg(companion_ui)]
+			Action::KeepAppearance(choice) => {
+				if let Err(problem) = keep_appearance(choice).await {
+					state.problem.set(Some(problem));
+				}
 			}
 			Action::PushPairLinkToWatch => {
 				push_pair_link_to_watch(&state).await;
@@ -630,6 +643,37 @@ async fn try_open_storage(reset: bool) -> Result<(), String> {
 			.error
 			.unwrap_or_else(|| "This phone's storage could not be opened".to_owned()))
 	}
+}
+
+/// Draw the app the way the owner last chose. This finishes under the launch
+/// screen, so the app never opens in one appearance and turns to the other. A
+/// phone that kept no choice, or can't say, follows its own setting.
+#[cfg(companion_ui)]
+async fn wear_kept_appearance(state: State) {
+	let Ok(store) = SecureStore::new() else {
+		return;
+	};
+	let Ok(name) = Key::new(KEY_SERVICE, APPEARANCE_NAME) else {
+		return;
+	};
+	let Ok(Some(kept)) = store.get(name).await else {
+		return;
+	};
+	if let Ok(choice) = serde_json::from_slice(&kept) {
+		crate::theme::wear(choice);
+		state.appearance.set(choice);
+	}
+}
+
+/// Keep the owner's light or dark choice for the next launch.
+#[cfg(companion_ui)]
+async fn keep_appearance(choice: Appearance) -> Result<(), String> {
+	let lost =
+		|error: &dyn std::fmt::Display| format!("whelmo won't remember this appearance: {error}");
+	let kept = serde_json::to_vec(&choice).map_err(|error| lost(&error))?;
+	let store = SecureStore::new().map_err(|error| lost(&error))?;
+	let name = Key::new(KEY_SERVICE, APPEARANCE_NAME).map_err(|error| lost(&error))?;
+	store.set(name, &kept).await.map_err(|error| lost(&error))
 }
 
 /// Ask the system where each permission stands. Nothing here prompts.

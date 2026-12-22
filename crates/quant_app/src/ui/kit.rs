@@ -1,10 +1,9 @@
 //! The window's design tokens and the small controls every tab shares.
 //!
-//! Quant is always night. Every colour here was measured against the window
-//! (`#0E0C24`), the sidebar (`#0B0A1F`) and a card (`#17143A`): text is at
-//! least 4.5:1, and the edge of anything you can press is at least 3:1, so
-//! the window reads the same on GTK, `AppKit` and Win32 without leaning on
-//! each toolkit's own switch or checkbox.
+//! The colours come from [`crate::palette`], in a light and a dark
+//! appearance. Text is at least 4.5:1 and the edge of anything you can press
+//! at least 3:1 in both, so the window reads the same on GTK, `AppKit` and
+//! Win32 without leaning on each toolkit's own switch or checkbox.
 
 use leptoskit::aria::Menu;
 use leptoskit::native::Placement;
@@ -14,10 +13,14 @@ use leptoskit::prelude::Heading;
 use leptoskit::prelude::Pressable;
 use leptoskit::prelude::RwSignal;
 use leptoskit::prelude::Set;
+use leptoskit::prelude::Show;
 use leptoskit::prelude::Text;
 use leptoskit::prelude::View;
 use leptoskit::prelude::With;
 
+use super::Tab;
+use crate::palette::Hue;
+use crate::palette::tint;
 use crate::theme;
 use crate::theme::Icon;
 
@@ -25,92 +28,159 @@ use crate::theme::Icon;
 
 /// A page's title.
 pub(super) const PAGE_TITLE: &str =
-	"text-[22px] leading-[28px] font-bold tracking-tight text-[#F4F1FF]";
+	tint!("text-[22px] leading-[28px] font-bold tracking-tight text-ink");
 /// A card's title.
-pub(super) const CARD_TITLE: &str = "text-[15px] leading-6 font-semibold text-[#F4F1FF]";
+pub(super) const CARD_TITLE: &str = tint!("text-[15px] leading-6 font-semibold text-ink");
 /// A row's name.
-pub(super) const ROW_TITLE: &str = "text-sm leading-5 font-semibold text-[#F4F1FF]";
+pub(super) const ROW_TITLE: &str = tint!("text-sm leading-5 font-semibold text-ink");
 /// A paragraph.
-pub(super) const BODY: &str = "text-sm leading-[22px] text-[#E4E0FA]";
+pub(super) const BODY: &str = tint!("text-sm leading-[22px] text-body");
 /// Secondary explanation.
-pub(super) const MUTED: &str = "text-[13px] leading-5 text-[#B4AEE0]";
+pub(super) const MUTED: &str = tint!("text-[13px] leading-5 text-muted");
 /// A time, a count, an id: the smallest text, still 6:1 on a card.
-pub(super) const META: &str = "text-xs leading-4 text-[#B0A9E0]";
-/// The small heading over a group of settings or rows.
-pub(super) const EYEBROW: &str = "text-xs leading-4 font-semibold tracking-wider text-[#C0B9EF]";
+pub(super) const META: &str = tint!("text-xs leading-4 text-meta");
+/// The small heading over a group of settings or rows. It keeps out of the
+/// link colour, so it never looks pressable.
+pub(super) const EYEBROW: &str = tint!("text-[13px] leading-5 font-semibold text-muted");
 /// A label inside a card, over a group of controls.
-pub(super) const LABEL: &str = "text-[13px] leading-5 font-semibold text-[#CFCBF2]";
+pub(super) const LABEL: &str = tint!("text-sm leading-5 font-semibold text-ink");
 /// Why something failed.
-pub(super) const PROBLEM: &str = "text-sm leading-[22px] text-[#FF8FA3]";
+pub(super) const PROBLEM: &str = tint!("text-sm leading-[22px] text-bad");
 
 // Surfaces.
 
 /// A card on the window.
-pub(super) const CARD: &str = "gap-4 p-5 rounded-2xl border border-[#2A2560] bg-[#17143A]";
-/// The one raised card on a page.
-pub(super) const HERO: &str = "gap-4 p-5 rounded-2xl border border-[#3E3785] bg-[#1D1947]";
+pub(super) const CARD: &str = tint!("gap-4 p-5 rounded-2xl border border-edge bg-card");
+/// The one raised card on a page, in the page's colour.
+pub(super) fn hero(hue: Hue) -> Element {
+	View()
+		.class("gap-4 p-5 rounded-2xl border")
+		.class(hue.edge())
+		.class(hue.wash())
+}
 /// A card that holds a list: rows draw their own padding and dividers.
-pub(super) const LIST: &str = "rounded-2xl overflow-hidden border border-[#2A2560] bg-[#17143A]";
+pub(super) const LIST: &str = tint!("rounded-2xl overflow-hidden border border-edge bg-card");
 /// One row of a [`LIST`], below the first.
 pub(super) const LIST_ROW: &str =
-	"flex-row items-start gap-3 px-5 py-4 border-t border-[#2A2560] hover:bg-[#1B1742]";
+	tint!("flex-row items-start gap-3 px-5 py-4 border-t border-edge hover:bg-row-hover");
 /// The first row of a [`LIST`].
-pub(super) const LIST_FIRST: &str = "flex-row items-start gap-3 px-5 py-4 hover:bg-[#1B1742]";
+pub(super) const LIST_FIRST: &str =
+	tint!("flex-row items-start gap-3 px-5 py-4 hover:bg-row-hover");
 /// A field's frame. The field inside stays transparent so every toolkit
 /// draws the same rounded box, at the same 36 pt height as the main buttons.
 pub(super) const FIELD: &str =
-	"flex-row items-center h-9 px-3 rounded-lg border border-[#756BC2] bg-[#0E0C24]";
+	tint!("flex-row items-center h-9 px-3 rounded-lg border border-outline bg-field");
 /// A field's frame that fills the rest of its row.
-pub(super) const FIELD_GROW: &str =
-	"flex-1 min-w-0 flex-row items-center h-9 px-3 rounded-lg border border-[#756BC2] bg-[#0E0C24]";
+pub(super) const FIELD_GROW: &str = tint!(
+	"flex-1 min-w-0 flex-row items-center h-9 px-3 rounded-lg border border-outline bg-field"
+);
 /// A text field inside [`FIELD`].
 pub(super) const INPUT: &str =
-	"flex-1 min-h-8 h-full bg-transparent border-0 text-sm text-[#F4F1FF]";
+	tint!("flex-1 min-h-8 h-full bg-transparent border-0 text-sm text-ink");
+
+/// A text field with a `hint` while it is `empty`, inside a frame `height`
+/// points tall. The hint is drawn here, behind the input: a Mac colours its
+/// own at 1.6:1 in light mode. Give the input its accessibility label.
+pub(super) fn hinted(
+	input: Element,
+	height: u8,
+	hint: &'static str,
+	empty: impl Fn() -> bool + Send + Sync + 'static,
+) -> Element {
+	View()
+		.class("relative flex-1 min-w-0 self-stretch")
+		.class(words_below_the_top(height))
+		.child(
+			View()
+				.class("absolute inset-0 justify-center")
+				.aria_hidden(true)
+				.child(Show(empty, move || {
+					Text(hint).class(tint!("text-sm leading-5 text-meta truncate"))
+				})),
+		)
+		.child(input.class(tint!(
+			"flex-1 min-h-0 bg-transparent border-0 text-sm text-ink"
+		)))
+}
+
+/// Where a field starts in its frame. leptoskit 0.5.1 puts a Mac field's
+/// words at the top of its box, so there the box starts lower and its words
+/// come out level with the hint. The next leptoskit centres them, and this
+/// goes with it.
+const fn words_below_the_top(height: u8) -> &'static str {
+	if !cfg!(feature = "macos") {
+		return "pt-0";
+	}
+	match height {
+		44 => "pt-3",
+		42 => "pt-[10px]",
+		_ => "pt-[7px]",
+	}
+}
 
 /// The frame around a one-of-many choice: its [`option`]s sit inside it as
 /// segments, the way a native segmented control draws.
 pub(super) const SEGMENTS_FULL: &str =
-	"flex-row flex-wrap gap-1 p-1 rounded-xl border border-[#756BC2] bg-[#0E0C24]";
+	tint!("flex-row flex-wrap gap-1 p-1 rounded-xl border border-outline bg-well");
 /// The frame of a one-of-many choice that sizes to its options.
-pub(super) const SEGMENTS: &str = "flex-row flex-wrap self-start max-w-full gap-1 p-1 rounded-xl \
-                                   border border-[#756BC2] bg-[#0E0C24]";
+pub(super) const SEGMENTS: &str = tint!(
+	"flex-row flex-wrap self-start max-w-full gap-1 p-1 rounded-xl border border-outline bg-well"
+);
 
 // Buttons: 36 pt for card actions (aligned with fields), 32 pt for row actions.
 // White on the accent is 6.1:1.
 
 /// The one main action in a card.
-pub(super) const PRIMARY: &str = "min-h-[36px] px-4 py-1.5 rounded-lg bg-[#5B4BD6] text-white \
-                                  text-[13px] font-semibold hover:bg-[#6656E0] active:bg-[#4A3BB8]";
+pub(super) const PRIMARY: &str = tint!(
+	"min-h-[36px] px-4 py-1.5 rounded-lg border border-accent-edge bg-accent text-white \
+	 text-[13px] font-semibold hover:bg-accent-hover active:bg-accent-press"
+);
 /// An ordinary action, with a calm edge that stays above 3:1.
-pub(super) const SECONDARY: &str = "min-h-[36px] px-4 py-1.5 rounded-lg border border-[#756BC2] \
-                                    bg-[#1E1A4A] text-[#F4F1FF] text-[13px] font-medium \
-                                    hover:bg-[#252059] hover:border-[#9D90FF] active:bg-[#2C266B] \
-                                    active:border-[#9D90FF]";
-/// The main action while it can't be taken yet: the same button, faded.
-pub(super) const PRIMARY_OFF: &str = "min-h-[36px] px-4 py-1.5 rounded-lg bg-[#5B4BD6] text-white \
-                                      text-[13px] font-semibold opacity-40";
-/// A link-weight action at the end of a heading, flush with the card edge.
-pub(super) const LINK: &str = "min-h-[32px] px-0 py-1.5 bg-transparent text-[#B7AEFF] text-[13px] \
-                               font-medium hover:text-white active:text-[#CFCBF2]";
+pub(super) const SECONDARY: &str = tint!(
+	"min-h-[36px] px-4 py-1.5 rounded-lg border border-outline bg-control text-ink text-[13px] \
+	 font-medium hover:bg-control-hover hover:border-outline-hover active:bg-control-press \
+	 active:border-outline-hover"
+);
+/// The main action while it can't be taken yet: the same button with no
+/// accent and a fainter edge, still readable. macOS fades a disabled button's
+/// title by half again, so there it starts from the full ink.
+pub(super) const PRIMARY_OFF: &str = if cfg!(feature = "macos") {
+	tint!(
+		"min-h-[36px] px-4 py-1.5 rounded-lg border border-edge-strong bg-quiet text-ink \
+		 text-[13px] font-semibold"
+	)
+} else {
+	tint!(
+		"min-h-[36px] px-4 py-1.5 rounded-lg border border-edge-strong bg-quiet text-muted \
+		 text-[13px] font-semibold"
+	)
+};
+
 /// A text-weight action that stays out of the way.
-pub(super) const QUIET: &str = "min-h-[36px] px-3 py-1.5 rounded-lg bg-transparent text-[#B7AEFF] \
-                                text-[13px] font-medium hover:bg-[#252059] active:bg-[#2C266B]";
+pub(super) const QUIET: &str = tint!(
+	"min-h-[36px] px-3 py-1.5 rounded-lg bg-transparent text-link text-[13px] font-medium \
+	 hover:bg-control-hover active:bg-control-press"
+);
 /// A row's own action, such as Play or Rename: small, outlined, the same on
 /// every page.
-pub(super) const ROW_ACTION: &str = "min-h-[32px] px-3 py-1.5 rounded-lg border border-[#756BC2] \
-                                     bg-[#1E1A4A] text-[#F4F1FF] text-[13px] font-medium \
-                                     hover:bg-[#252059] hover:border-[#9D90FF] \
-                                     active:bg-[#2C266B] active:border-[#9D90FF]";
+pub(super) const ROW_ACTION: &str = tint!(
+	"min-h-[32px] px-3 py-1.5 rounded-lg border border-outline bg-control text-ink text-[13px] \
+	 font-medium hover:bg-control-hover hover:border-outline-hover active:bg-control-press \
+	 active:border-outline-hover"
+);
 /// The first step of deleting or taking something back: red text on an
 /// outline, so it never reads as an ordinary action. The step that confirms
 /// it is filled red.
-pub(super) const QUIET_DANGER: &str = "min-h-[32px] px-3 py-1.5 rounded-lg border \
-                                       border-[#B85C76] bg-transparent text-[#FF8FA3] text-[13px] \
-                                       font-medium hover:bg-[#3D1626] hover:border-[#E07A96] \
-                                       active:bg-[#4F1D32] active:border-[#E07A96]";
+pub(super) const QUIET_DANGER: &str = tint!(
+	"min-h-[32px] px-3 py-1.5 rounded-lg border border-bad-outline bg-transparent text-bad \
+	 text-[13px] font-medium hover:bg-bad-soft hover:border-bad active:bg-bad-press \
+	 active:border-bad"
+);
 /// The action that deletes or stops something for good. White is 5.4:1.
-pub(super) const DANGER: &str = "min-h-[36px] px-4 py-1.5 rounded-lg bg-[#C42F52] text-white \
-                                 text-[13px] font-semibold hover:bg-[#D2385C] active:bg-[#A82545]";
+pub(super) const DANGER: &str = tint!(
+	"min-h-[36px] px-4 py-1.5 rounded-lg border border-danger-edge bg-danger text-white \
+	 text-[13px] font-semibold hover:bg-danger-hover active:bg-danger-press"
+);
 
 /// How a [`badge`] reads.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -132,10 +202,11 @@ pub(super) enum Tone {
 /// than half the box (leptoskit 0.5.1).
 pub(super) fn badge(tone: Tone, text: impl Into<String>) -> Element {
 	let (frame, ink) = match tone {
-		Tone::Good => ("bg-[#123A30] border-[#1F6B54]", "text-[#5BE0B3]"),
-		Tone::Warn => ("bg-[#3D2E14] border-[#6B5320]", "text-[#FFC46B]"),
-		Tone::Bad => ("bg-[#3D1626] border-[#7A2E45]", "text-[#FF8FA3]"),
-		Tone::Plain => ("bg-[#221E4F] border-[#3A3380]", "text-[#C9C3F0]"),
+		Tone::Good => (tint!("bg-good-soft border-good-edge"), tint!("text-good")),
+		Tone::Warn => (tint!("bg-warn-soft border-warn-edge"), tint!("text-warn")),
+		Tone::Bad => (tint!("bg-bad-soft border-bad-edge"), tint!("text-bad")),
+		// No edge, so it never looks like a button.
+		Tone::Plain => (tint!("bg-quiet border-quiet"), tint!("text-body")),
 	};
 	View()
 		.class(format!(
@@ -144,11 +215,24 @@ pub(super) fn badge(tone: Tone, text: impl Into<String>) -> Element {
 		.child(Text(text.into()).class(format!("text-xs leading-4 font-semibold {ink}")))
 }
 
-/// The title block every tab opens with: what this page is, in a sentence,
-/// and its main action on the right.
-pub(super) fn page(title: &str, subtitle: impl Into<String>, action: Option<Element>) -> Element {
+/// The title block every tab opens with: its icon in the page's own colour,
+/// what this page is, in a sentence, and its main action on the right.
+pub(super) fn page(
+	tab: Tab,
+	title: &str,
+	subtitle: impl Into<String>,
+	action: Option<Element>,
+) -> Element {
+	let hue = tab.hue();
 	View()
-		.class("flex-row items-end gap-4 pb-1")
+		.class("flex-row items-start gap-3.5 pb-1")
+		.child(
+			View()
+				.class("w-12 h-12 shrink-0 items-center justify-center rounded-2xl border")
+				.class(hue.soft())
+				.class(hue.edge())
+				.child(theme::icon(tab.icon(), "w-6 h-6").class(hue.ink())),
+		)
 		.child(
 			View()
 				.class("flex-1 gap-1")
@@ -165,13 +249,14 @@ pub(super) fn page(title: &str, subtitle: impl Into<String>, action: Option<Elem
 /// A designed empty state: an icon, what will show here, and how to get it.
 pub(super) fn empty(icon: Icon, title: &str, text: &str) -> Element {
 	View()
-		.class("items-center gap-3 px-8 py-10 rounded-2xl border border-[#2A2560] bg-[#141134]")
+		.class(tint!(
+			"items-center gap-3 px-8 py-10 rounded-2xl border border-edge bg-sunken"
+		))
 		.child(theme::tile(icon))
 		.child(Text(title.to_owned()).class(CARD_TITLE))
-		.child(
-			Text(text.to_owned())
-				.class("max-w-[420px] text-[13px] leading-relaxed text-center text-[#B4AEE0]"),
-		)
+		.child(Text(text.to_owned()).class(tint!(
+			"max-w-[420px] text-[13px] leading-relaxed text-center text-muted"
+		)))
 }
 
 /// An on/off switch drawn the same on every platform. The knob's side says
@@ -186,19 +271,23 @@ pub(super) fn toggle(
 		.role(Role::Switch)
 		.aria_checked(on)
 		.class(if on {
-			"flex-row items-center justify-end w-12 h-7 px-[3px] rounded-[14px] border \
-			 border-[#9D90FF] bg-[#5B4BD6] hover:bg-[#6656E0] active:bg-[#4A3BB8]"
+			tint!(
+				"flex-row items-center justify-end w-12 h-7 px-[3px] rounded-[14px] border \
+				 border-outline-hover bg-accent hover:bg-accent-hover active:bg-accent-press"
+			)
 		} else {
-			"flex-row items-center justify-start w-12 h-7 px-[3px] rounded-[14px] border \
-			 border-[#756BC2] bg-[#1E1A4A] hover:bg-[#252059] hover:border-[#9D90FF] \
-			 active:bg-[#2C266B]"
+			tint!(
+				"flex-row items-center justify-start w-12 h-7 px-[3px] rounded-[14px] border \
+				 border-outline bg-control hover:bg-control-hover hover:border-outline-hover \
+				 active:bg-control-press"
+			)
 		})
 		.test_id(test.into())
 		.on_press(move || act(!on))
 		.child(View().class(if on {
 			"w-[20px] h-[20px] rounded-[10px] bg-white"
 		} else {
-			"w-[20px] h-[20px] rounded-[10px] bg-[#B4AEE0]"
+			tint!("w-[20px] h-[20px] rounded-[10px] bg-knob")
 		}))
 }
 
@@ -210,11 +299,15 @@ pub(super) fn check(
 	act: impl Fn(bool) + Send + Sync + 'static,
 ) -> Element {
 	let mut boxed = View().class(if on {
-		"w-[18px] h-[18px] items-center justify-center rounded-[5px] border border-[#9D90FF] \
-		 bg-[#5B4BD6]"
+		tint!(
+			"w-[18px] h-[18px] items-center justify-center rounded-[5px] border \
+			 border-outline-hover bg-accent"
+		)
 	} else {
-		"w-[18px] h-[18px] items-center justify-center rounded-[5px] border border-[#756BC2] \
-		 bg-[#0E0C24]"
+		tint!(
+			"w-[18px] h-[18px] items-center justify-center rounded-[5px] border border-outline \
+			 bg-well"
+		)
 	});
 	if on {
 		boxed = boxed.child(theme::icon(Icon::Check, "w-3.5 h-3.5 text-white"));
@@ -222,7 +315,10 @@ pub(super) fn check(
 	Pressable(label.to_owned())
 		.role(Role::Checkbox)
 		.aria_checked(on)
-		.class("flex-row items-center gap-3 py-2 rounded-md hover:bg-[#221E4F] active:bg-[#2C266B]")
+		.class(tint!(
+			"flex-row items-center gap-3 py-2 rounded-md hover:bg-control-hover \
+			 active:bg-control-press"
+		))
 		.test_id(test.into())
 		.on_press(move || act(!on))
 		.child(boxed)
@@ -251,6 +347,14 @@ pub(super) fn option_fill(
 	segment(label, chosen, true, test, act)
 }
 
+const fn segment_fill(chosen: bool) -> &'static str {
+	if chosen {
+		tint!("bg-accent hover:bg-accent-hover active:bg-accent-press")
+	} else {
+		tint!("bg-transparent hover:bg-control-hover active:bg-control-press")
+	}
+}
+
 fn segment(
 	label: &str,
 	chosen: bool,
@@ -274,23 +378,16 @@ fn segment(
 	Pressable(label.to_owned())
 		.role(Role::Radio)
 		.aria_checked(chosen)
-		.class(if chosen {
-			format!(
-				"{grow} flex-row items-center min-h-[28px] {pad} rounded-lg bg-[#5B4BD6] \
-				 hover:bg-[#6656E0] active:bg-[#4A3BB8]"
-			)
-		} else {
-			format!(
-				"{grow} flex-row items-center min-h-[28px] {pad} rounded-lg bg-transparent \
-				 hover:bg-[#252059] active:bg-[#2C266B]"
-			)
-		})
+		.class(format!(
+			"{grow} flex-row items-center min-h-[28px] {pad} rounded-lg"
+		))
+		.class(segment_fill(chosen))
 		.test_id(test.into())
 		.on_press(act)
 		.child(Text(label.to_owned()).class(if chosen {
 			"text-[13px] font-semibold text-white"
 		} else {
-			"text-[13px] font-medium text-[#E4E0FA]"
+			tint!("text-[13px] font-medium text-body")
 		}))
 }
 
@@ -303,13 +400,14 @@ pub(super) fn icon_action(
 	act: impl Fn() + Send + Sync + 'static,
 ) -> Element {
 	Pressable(label)
-		.class(
-			"w-8 h-8 items-center justify-center rounded-lg border border-[#756BC2] bg-[#1E1A4A] \
-			 hover:bg-[#252059] hover:border-[#9D90FF] active:bg-[#2C266B] active:border-[#9D90FF]",
-		)
+		.class(tint!(
+			"w-8 h-8 items-center justify-center rounded-lg border border-outline bg-control \
+			 hover:bg-control-hover hover:border-outline-hover active:bg-control-press \
+			 active:border-outline-hover"
+		))
 		.test_id(test.into())
 		.on_press(act)
-		.child(theme::icon(icon, "w-4 h-4 text-[#F4F1FF]"))
+		.child(theme::icon(icon, tint!("w-4 h-4 text-ink")))
 }
 
 /// One action in a [`row_menu`].
@@ -357,31 +455,45 @@ pub(super) fn row_menu(
 	about: &str,
 	actions: impl IntoIterator<Item = RowAction>,
 ) -> Element {
-	let own = id.to_owned();
-	let menu = Menu::new(
-		format!("more-{id}"),
-		open.with(|open| open.as_deref() == Some(id)),
-	)
-	.placement(Placement::BelowEnd)
-	.button(icon_action(
+	let button = icon_action(
 		Icon::More,
 		format!("More for {about}"),
 		format!("more-{id}"),
 		|| {},
-	))
-	.on_toggle(move |show| open.set(show.then(|| own.clone())));
+	);
+	menu(open, id, button, actions)
+}
+
+/// A menu that hangs from `button`, which must not act on its own press.
+pub(super) fn menu(
+	open: RwSignal<Option<String>>,
+	id: &str,
+	button: Element,
+	actions: impl IntoIterator<Item = RowAction>,
+) -> Element {
+	let own = id.to_owned();
+	let shown = open.with(|open| open.as_deref() == Some(id));
+	let button = if shown {
+		button.class(tint!("bg-control-press border-outline-hover"))
+	} else {
+		button
+	};
+	let menu = Menu::new(format!("menu-{id}"), shown)
+		.placement(Placement::BelowEnd)
+		.button(button)
+		.on_toggle(move |show| open.set(show.then(|| own.clone())));
 	let mut menu = Element::from(actions.into_iter().fold(menu, |menu, action| {
 		let (icon, text) = if action.danger {
-			("w-4 h-4 text-[#FF8FA3]", "text-[#FF8FA3]")
+			(tint!("w-4 h-4 text-bad"), tint!("text-bad"))
 		} else {
-			("w-4 h-4 text-[#CFCBF2]", "text-[#F4F1FF]")
+			(tint!("w-4 h-4 text-body"), tint!("text-ink"))
 		};
 		menu.item(action.label, action.act).content(
 			View()
-				.class(
+				.class(tint!(
 					"flex-row items-center gap-2.5 min-w-[148px] min-h-[32px] px-2.5 rounded-md \
-					 hover:bg-[#2C266B]",
-				)
+					 hover:bg-control-press"
+				))
 				.child(theme::icon(action.icon, icon))
 				.child(
 					Text(action.label).class(format!("text-[13px] leading-5 font-medium {text}")),
@@ -391,8 +503,9 @@ pub(super) fn row_menu(
 	// The SDK's menu brings no panel. The list is the menu's last child, after
 	// its button, so it is drawn here.
 	if let Some(list) = menu.children.pop() {
-		menu.children
-			.push(list.class("gap-0.5 p-1.5 rounded-xl border border-[#3E3785] bg-[#1D1947]"));
+		menu.children.push(list.class(tint!(
+			"gap-0.5 p-1.5 rounded-xl border border-edge-strong bg-raised"
+		)));
 	}
 	menu
 }
@@ -421,7 +534,7 @@ pub(super) fn setting(
 pub(super) fn section(icon: Option<Icon>, title: &str, action: Option<Element>) -> Element {
 	View()
 		.class("flex-row items-center gap-2 min-h-[28px]")
-		.children(icon.map(|icon| theme::icon(icon, "w-4 h-4 text-[#B7AEFF]")))
+		.children(icon.map(|icon| theme::icon(icon, tint!("w-4 h-4 text-link"))))
 		.child(Heading(2, title.to_owned()).class(format!("flex-1 {EYEBROW}")))
 		.children(action)
 }
@@ -435,21 +548,21 @@ pub(super) fn group(title: &str, action: Option<Element>) -> Element {
 /// Words quoted from a recording or an answer: one rule, the body colour.
 pub(super) fn excerpt(text: &str) -> Element {
 	View()
-		.class("pl-3 border-l-2 border-[#4A4390]")
-		.child(Text(text.to_owned()).class(MUTED))
+		.class(tint!("pl-3 border-l-2 border-edge-strong"))
+		.child(Text(text.to_owned()).class(tint!("text-[13px] leading-5 text-body")))
 }
 
 /// A caution beside a setting: an amber rule and plain text.
 pub(super) fn note(head: &str, text: &str) -> Element {
 	View()
-		.class("gap-1 py-1 pl-4 border-l-2 border-[#FFC46B]")
+		.class(tint!("gap-1 py-1 pl-4 border-l-2 border-warn"))
 		.child(
 			View()
 				.class("flex-row items-center gap-2")
-				.child(theme::icon(Icon::Warn, "w-4 h-4 text-[#FFC46B]"))
+				.child(theme::icon(Icon::Warn, tint!("w-4 h-4 text-warn")))
 				.child(
 					Text(head.to_owned())
-						.class("text-[13px] leading-5 font-semibold text-[#FFC46B]"),
+						.class(tint!("text-[13px] leading-5 font-semibold text-warn")),
 				),
 		)
 		.children(
@@ -463,13 +576,13 @@ pub(super) fn status(on: bool, word: &str) -> Element {
 	View()
 		.class("flex-row items-center gap-1.5")
 		.child(View().class(if on {
-			"w-2 h-2 rounded-[4px] bg-[#5BE0B3]"
+			tint!("w-2 h-2 rounded-[4px] bg-good")
 		} else {
-			"w-2 h-2 rounded-[4px] border border-[#756BC2]"
+			tint!("w-2 h-2 rounded-[4px] border border-outline")
 		}))
 		.child(Text(word.to_owned()).class(if on {
-			"text-xs font-medium text-[#5BE0B3]"
+			tint!("text-xs font-medium text-good")
 		} else {
-			"text-xs font-medium text-[#B4AEE0]"
+			tint!("text-xs font-medium text-muted")
 		}))
 }
