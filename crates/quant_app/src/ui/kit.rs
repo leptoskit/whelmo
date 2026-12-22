@@ -6,12 +6,17 @@
 //! the window reads the same on GTK, `AppKit` and Win32 without leaning on
 //! each toolkit's own switch or checkbox.
 
+use leptoskit::aria::Menu;
+use leptoskit::native::Placement;
 use leptoskit::native::Role;
 use leptoskit::prelude::Element;
 use leptoskit::prelude::Heading;
 use leptoskit::prelude::Pressable;
+use leptoskit::prelude::RwSignal;
+use leptoskit::prelude::Set;
 use leptoskit::prelude::Text;
 use leptoskit::prelude::View;
+use leptoskit::prelude::With;
 
 use crate::theme;
 use crate::theme::Icon;
@@ -45,11 +50,12 @@ pub(super) const CARD: &str = "gap-4 p-5 rounded-2xl border border-[#2A2560] bg-
 /// The one raised card on a page.
 pub(super) const HERO: &str = "gap-4 p-5 rounded-2xl border border-[#3E3785] bg-[#1D1947]";
 /// A card that holds a list: rows draw their own padding and dividers.
-pub(super) const LIST: &str = "rounded-2xl border border-[#2A2560] bg-[#17143A]";
+pub(super) const LIST: &str = "rounded-2xl overflow-hidden border border-[#2A2560] bg-[#17143A]";
 /// One row of a [`LIST`], below the first.
-pub(super) const LIST_ROW: &str = "flex-row items-start gap-3 px-5 py-4 border-t border-[#2A2560]";
+pub(super) const LIST_ROW: &str =
+	"flex-row items-start gap-3 px-5 py-4 border-t border-[#2A2560] hover:bg-[#1B1742]";
 /// The first row of a [`LIST`].
-pub(super) const LIST_FIRST: &str = "flex-row items-start gap-3 px-5 py-4";
+pub(super) const LIST_FIRST: &str = "flex-row items-start gap-3 px-5 py-4 hover:bg-[#1B1742]";
 /// A field's frame. The field inside stays transparent so every toolkit
 /// draws the same rounded box, at the same 36 pt height as the main buttons.
 pub(super) const FIELD: &str =
@@ -252,9 +258,14 @@ fn segment(
 	test: impl Into<String>,
 	act: impl Fn() + Send + Sync + 'static,
 ) -> Element {
-	let grow = if fill { "grow justify-center" } else { "" };
-	// A full-width choice packs several segments on a line; the tighter
-	// edge below md keeps seven filters on two rows in the narrow window.
+	// A full-width choice packs several segments on a line. Below md, where
+	// seven filters need two rows, each asks for a quarter of the width, so
+	// the rows hold four and three rather than six and one.
+	let grow = if fill {
+		"grow justify-center max-md:basis-[22%]"
+	} else {
+		""
+	};
 	let pad = if fill { "px-2.5 md:px-3" } else { "px-3" };
 	Pressable(label.to_owned())
 		.role(Role::Radio)
@@ -279,34 +290,107 @@ fn segment(
 		}))
 }
 
-/// A row's secondary action as an icon in a 32 pt square: Rename, Delete,
-/// Remove. `label` names the thing it acts on, for assistive technology.
-/// `danger` draws it red, for an action that deletes.
+/// A row's secondary action as an icon in a 32 pt square: Rename, Remove,
+/// More. `label` names the thing it acts on, for assistive technology.
 pub(super) fn icon_action(
 	icon: Icon,
 	label: String,
-	danger: bool,
 	test: impl Into<String>,
 	act: impl Fn() + Send + Sync + 'static,
 ) -> Element {
 	Pressable(label)
-		.class(if danger {
-			"w-8 h-8 items-center justify-center rounded-lg border border-[#B85C76] bg-transparent \
-			 hover:bg-[#3D1626] hover:border-[#E07A96] active:bg-[#4F1D32] active:border-[#E07A96]"
-		} else {
+		.class(
 			"w-8 h-8 items-center justify-center rounded-lg border border-[#756BC2] bg-[#1E1A4A] \
-			 hover:bg-[#252059] hover:border-[#9D90FF] active:bg-[#2C266B] active:border-[#9D90FF]"
-		})
+			 hover:bg-[#252059] hover:border-[#9D90FF] active:bg-[#2C266B] active:border-[#9D90FF]",
+		)
 		.test_id(test.into())
 		.on_press(act)
-		.child(theme::icon(
+		.child(theme::icon(icon, "w-4 h-4 text-[#F4F1FF]"))
+}
+
+/// One action in a [`row_menu`].
+pub(super) struct RowAction {
+	icon: Icon,
+	label: &'static str,
+	danger: bool,
+	act: Box<dyn Fn() + Send + Sync>,
+}
+
+impl RowAction {
+	/// An ordinary action.
+	pub(super) fn new(
+		icon: Icon,
+		label: &'static str,
+		act: impl Fn() + Send + Sync + 'static,
+	) -> Self {
+		Self {
 			icon,
-			if danger {
-				"w-4 h-4 text-[#FF8FA3]"
-			} else {
-				"w-4 h-4 text-[#F4F1FF]"
-			},
-		))
+			label,
+			danger: false,
+			act: Box::new(act),
+		}
+	}
+
+	/// An action that deletes, drawn red.
+	pub(super) fn danger(
+		icon: Icon,
+		label: &'static str,
+		act: impl Fn() + Send + Sync + 'static,
+	) -> Self {
+		Self {
+			danger: true,
+			..Self::new(icon, label, act)
+		}
+	}
+}
+
+/// Everything a row can do, behind its three dots. `open` holds the `id` of
+/// the one row whose menu shows, so a right-click on the row can open it too.
+/// `about` names the row for assistive technology.
+pub(super) fn row_menu(
+	open: RwSignal<Option<String>>,
+	id: &str,
+	about: &str,
+	actions: impl IntoIterator<Item = RowAction>,
+) -> Element {
+	let own = id.to_owned();
+	let menu = Menu::new(
+		format!("more-{id}"),
+		open.with(|open| open.as_deref() == Some(id)),
+	)
+	.placement(Placement::BelowEnd)
+	.button(icon_action(
+		Icon::More,
+		format!("More for {about}"),
+		format!("more-{id}"),
+		|| {},
+	))
+	.on_toggle(move |show| open.set(show.then(|| own.clone())));
+	let mut menu = Element::from(actions.into_iter().fold(menu, |menu, action| {
+		let (icon, text) = if action.danger {
+			("w-4 h-4 text-[#FF8FA3]", "text-[#FF8FA3]")
+		} else {
+			("w-4 h-4 text-[#CFCBF2]", "text-[#F4F1FF]")
+		};
+		menu.item(action.label, action.act).content(
+			View()
+				.class(
+					"flex-row items-center gap-2.5 min-w-[148px] min-h-[32px] px-2.5 rounded-md \
+					 hover:bg-[#2C266B]",
+				)
+				.child(theme::icon(action.icon, icon))
+				.child(
+					Text(action.label).class(format!("text-[13px] leading-5 font-medium {text}")),
+				),
+		)
+	}));
+	// The SDK's menu brings no panel. The list is the menu's last child, after
+	// its button, so it is drawn here.
+	if let Some(list) = menu.children.pop() {
+		menu.children
+			.push(list.class("gap-0.5 p-1.5 rounded-xl border border-[#3E3785] bg-[#1D1947]"));
+	}
+	menu
 }
 
 /// One switch on its own row: what it is, what it means, and the switch.

@@ -1952,7 +1952,7 @@ fn invite_card(state: &State) -> Element {
 					Text(format!(
 						"This link points to the vault {route}. whelmo checks the vault's \
 						 certificate, then asks your computer to approve this phone. Nothing is \
-						 sent until you tap Connect. Only connect if you just ran `quant link` \
+						 sent until you tap Connect. Only connect if you just made this link \
 						 yourself."
 					))
 					.class(theme::MUTED),
@@ -2130,13 +2130,14 @@ fn pair_stage(state: &State) -> Element {
 		// Unpaired, the form shows the problem beside the field it is about.
 		.child(Show(
 			move || invite.with(Option::is_some) || snapshot.with(|s| s.link != Link::Unpaired),
-			move || stage_problem(&waiting).class("mt-4"),
+			move || stage_problem(&waiting, "mt-4"),
 		))
 }
 
 #[cfg(companion_ui)]
-/// Why connecting failed, or nothing.
-fn stage_problem(state: &State) -> Element {
+/// Why connecting failed, or nothing. `above` is the space over the words,
+/// which goes when they do.
+fn stage_problem(state: &State, above: &'static str) -> Element {
 	let snapshot = state.snapshot;
 	let problem = state.problem;
 	For(
@@ -2151,7 +2152,11 @@ fn stage_problem(state: &State) -> Element {
 				.collect()
 		},
 		Clone::clone,
-		|text: String| Text(text).class(theme::PROBLEM).test_id("notice"),
+		move |text: String| {
+			View()
+				.class(above)
+				.child(Text(text).class(theme::PROBLEM).test_id("notice"))
+		},
 	)
 }
 
@@ -2605,7 +2610,7 @@ fn pair_view(state: &State) -> Element {
 								.test_id("link")
 								.on_change(move |text: &str| link.set(text.to_owned())),
 						))
-						.child(stage_problem(state).class("mt-3")),
+						.child(stage_problem(state, "mt-3")),
 				)
 				.child(
 					Button("Connect")
