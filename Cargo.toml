@@ -11,7 +11,7 @@ members = [
 	"platforms/wearos",
 	"platforms/windows",
 ]
-default-members = ["crates/quant_access", "crates/quant_api", "crates/quant_capture_macos", "crates/quant_cli", "crates/quant_client", "crates/quant_collector", "crates/quant_core", "crates/quant_crypto", "crates/quant_daemon", "crates/quant_derive", "crates/quant_import", "crates/quant_learn", "crates/quant_mcp", "crates/quant_relay", "crates/quant_store", "crates/quant_web_server"]
+default-members = ["crates/quant_access", "crates/quant_api", "crates/quant_capture_macos", "crates/quant_cli", "crates/quant_client", "crates/quant_collector", "crates/quant_core", "crates/quant_crypto", "crates/quant_daemon", "crates/quant_derive", "crates/quant_import", "crates/quant_learn", "crates/quant_mcp", "crates/quant_relay", "crates/quant_store", "crates/quant_timeline", "crates/quant_web_server"]
 
 [workspace.package]
 version = "1.0.0"
@@ -68,6 +68,7 @@ leptoskit_rpc = { version = "=0.5.1", default-features = false }
 quant_core = { path = "crates/quant_core" }
 quant_access = { path = "crates/quant_access" }
 quant_store = { path = "crates/quant_store" }
+quant_timeline = { path = "crates/quant_timeline" }
 quant_crypto = { path = "crates/quant_crypto" }
 quant_api = { path = "crates/quant_api" }
 quant_client = { path = "crates/quant_client" }

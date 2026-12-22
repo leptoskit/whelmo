@@ -632,6 +632,10 @@ mod desktop {
 	pub struct HistoryQuery {
 		/// Days back from today: 0 is today, 1 yesterday.
 		pub day: u32,
+		/// A date the owner typed, such as `2019-05-20`. The window has no
+		/// calendar, so the service finds the day and answers with it.
+		#[serde(default, skip_serializing_if = "Option::is_none")]
+		pub date: Option<String>,
 		/// One hour of that day, in local time, or the whole day.
 		pub hour: Option<u8>,
 		/// Which kinds.

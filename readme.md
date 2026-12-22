@@ -51,7 +51,8 @@ Questions like "how did I sleep after late coffee?", "when do I focus best?", or
 | `quant_daemon`  | `quantd`: serves the API on a private socket and enforces every grant.                        |
 | `quant_client`  | A signing client for the CLI, the MCP server, and devices.                                    |
 | `quant_collector` | A device-side encrypted spool that queues captures offline and drains them to the vault, with adapters for the Leptoskit location, app usage, battery and thermal plugins. |
-| `quant_import` | Imports existing history from Screenpipe and ActivityWatch through the signed ingest path.  |
+| `quant_timeline` | Reads Google Maps location history (Timeline) from every export format into whelmo's visits, trips and positions. |
+| `quant_import` | Imports existing history from Screenpipe, ActivityWatch and Google Maps through the signed ingest path.  |
 | `quant_mcp`     | The MCP server agents talk to; its tool list follows the agent's grant.                        |
 | `quant_cli`     | The `quant` command.                                                                           |
 
@@ -224,9 +225,29 @@ quant import screenpipe --since 2025-01-01 --dry-run
 quant import screenpipe --follow --every 5m      # keep pulling as new frames arrive
 quant import activitywatch                       # aw-server at http://localhost:5600
 quant import activitywatch --file aw-export.json # an export, offline
+quant import google-maps ~/Downloads/Timeline.json # years of location history
 ```
 
 Screenpipe frames become `apps.focus` spans (a gap of more than twice the median frame interval, capped at 60 s, ends a span) and `screen.frame` records carrying the OCR text, deduplicated when consecutive frames read the same; its audio transcriptions become `audio.transcript`. ActivityWatch window events become `apps.focus`, afk events become `device.state` idle and active spans, and web events become focus spans carrying the page URL. Re-running an import never duplicates anything: every record's id is derived from the source event, a per-source watermark keeps `--follow` cheap, and `--dry-run` counts what would arrive without writing it. Imported records are marked `source = "screenpipe"` or `source = "activitywatch"`, and the same password-manager and private-window exclusions apply as to live capture.
+
+### Google Maps location history
+
+Google Maps may have recorded where you have been for years. Google calls this Timeline, and [keeps it on your phone](https://support.google.com/maps/answer/14169818) rather than in your account, so the export starts there:
+
+1. **On Android**, open Settings, Location, Location services, Timeline, and choose **Export Timeline data** ([Google's steps](https://support.google.com/gmm/answer/6235133)). It saves a `Timeline.json`. **On an iPhone**, open Google Maps, tap your picture, then Settings, Location & privacy, **Export Timeline data**. It saves a `location-history.json`.
+2. Copy the file to the computer whelmo runs on, by AirDrop, Quick Share or a cable.
+3. Look first, then import:
+
+```sh
+quant import google-maps ~/Downloads/Timeline.json --dry-run
+quant --profile maps pair --kind device --scope location:write   # once
+quant approve <code> --scope location:write                      # the code it printed
+quant --profile maps import google-maps ~/Downloads/Timeline.json
+```
+
+A phone's export names few places: most arrive as coordinates and Google's id for the place. An old [Google Takeout](https://takeout.google.com) with "Location History" in it has the names, addresses and more detail, so pass it too if you kept one, as the zip or the unpacked folder: `quant --profile maps import google-maps Timeline.json takeout.zip`. What several files tell is taken once, and importing a newer export later adds only what is new. `--since` and `--until` take part of it, and `--again` brings back what you imported and then deleted from whelmo.
+
+The History tab shows the places and trips under **Places**; type a date such as `20 May 2019` into **Go to** to open that day. In the terminal, use `quant history --stream location --from 2019-05-20 --to 2019-05-21`, or `quant series location.fix` for the positions. An agent sees imported history only with a location scope, and only as far back as its grant's lookback allows. Delete the export afterwards: it is your location history in plain text.
 
 ## Custom hardware
 
@@ -314,7 +335,7 @@ A scope is `<target>:<permission>`. Targets are `*`, a family (`health`), or a s
 | `input`    | `input.activity`: key, click, and scroll counts per minute (never content)                  |
 | `health`   | `health.heart_rate`, `health.hrv`, `health.spo2`, `health.steps`, `health.sleep`, `health.workout` |
 | `motion`   | `motion.accelerometer`, `motion.gyroscope`, `motion.orientation`, `motion.posture`, `motion.gait` |
-| `location` | `location.fix`, `location.visit`                                                            |
+| `location` | `location.fix`, `location.visit`, `location.trip`: positions, the places you stayed, and how you got between them |
 | `device`   | `device.battery`, `device.state`, `device.power`: battery level, screen and lock transitions, charging, low-power and thermal state |
 | `comms`    | `comms.call`: a call noticed on a device, linked to its kept `audio.clip`; `comms.notification` |
 | `sensor`   | Anything from custom hardware: `sensor.<vendor>.<channel>`                                   |
