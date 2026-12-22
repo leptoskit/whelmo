@@ -97,13 +97,22 @@ pub fn closed() -> Widget {
 /// A picture that only says how things are, with nothing to do but open
 /// whelmo.
 fn stopped(title: &str, detail: &str) -> Layouts {
-	let content = Column()
-		.gap(4)
-		.child(heading(Tone::Quiet, title))
-		.child(quiet(detail).lines(3))
+	let words = || {
+		Column()
+			.gap(4)
+			.child(heading(Tone::Quiet, title))
+			.child(quiet(detail).lines(3))
+	};
+	// The large widget has more room than this fills, so it goes in the middle.
+	let large = Column()
+		.gap(12)
 		.child(Spacer())
-		.child(open());
-	Layouts::new().size(Size::Small, content)
+		.child(words())
+		.child(open())
+		.child(Spacer());
+	Layouts::new()
+		.size(Size::Small, words().child(Spacer()).child(open()))
+		.size(Size::Large, large)
 }
 
 fn layouts(snapshot: &Snapshot, notice: Option<&Notice>) -> Layouts {
@@ -508,7 +517,7 @@ mod tests {
 		};
 		assert_eq!(*at, UNTIL);
 		let old = old.get(Size::Large).unwrap().to_string();
-		assert!(old.contains("text \"Not updated\""));
+		assert!(old.contains("text \"Outdated\""));
 		assert_eq!(old.matches("button").count(), 1);
 		assert!(old.contains("button open \"Open whelmo\""));
 		assert!(closed().changes().is_empty());

@@ -88,7 +88,7 @@ fn layouts(snapshot: &Snapshot) -> Layouts {
 		.child(heading(tone, title))
 		.children(problem.map(|(_, long)| quiet(long).lines(2)))
 		.child(Spacer())
-		.children(rows(snapshot).map(|(name, value)| line(name, value)));
+		.children(shown.iter().map(|(name, value)| line(name, value)));
 	Layouts::new()
 		.size(Size::Small, small)
 		.size(Size::Medium, medium)
@@ -106,7 +106,7 @@ fn stopped(snapshot: &Snapshot) -> Option<(Tone, &'static str, &'static str)> {
 	}
 	let (title, detail) = match &snapshot.link {
 		Link::Unpaired => ("Not set up", "Open whelmo to connect this phone."),
-		Link::Connecting => ("Connecting…", "whelmo is reaching for your vault."),
+		Link::Connecting => ("Connecting", "whelmo is reaching for your vault."),
 		Link::Pending { .. } => ("Waiting", "Open whelmo to see how to approve this phone."),
 		Link::Revoked => ("Removed", "Your vault no longer accepts this phone."),
 		Link::Ready | Link::Unreachable { .. } => return None,
@@ -146,7 +146,7 @@ fn problem(snapshot: &Snapshot) -> Option<(&'static str, &'static str)> {
 	}
 }
 
-fn line(name: &str, value: String) -> Stack {
+fn line(name: &str, value: &str) -> Stack {
 	Row()
 		.gap(6)
 		.child(quiet(name).fill())
@@ -210,11 +210,12 @@ mod tests {
 		let medium = drawn(Size::Medium, &unreachable);
 		assert!(medium.contains("Your vault is out of reach"));
 		assert!(!medium.contains("10.0.0.4"));
-		assert!(medium.contains("text \"Last sent\""));
 		let small = drawn(Size::Small, &unreachable);
 		assert!(small.contains("text \"Vault out of reach\""));
-		assert!(small.contains("text \"3 readings\""));
-		assert!(!small.contains("Last sent"));
+		for size in [small, medium] {
+			assert!(size.contains("text \"3 readings\""));
+			assert!(!size.contains("Last sent"));
+		}
 	}
 
 	#[test]

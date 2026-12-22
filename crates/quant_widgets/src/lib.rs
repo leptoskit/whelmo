@@ -40,8 +40,8 @@ enum Tone {
 	Quiet,
 }
 
-/// The first line of every size: the dot and a title. The title has to fit on
-/// one line of the smallest, about 16 letters on a Mac and 11 on a phone.
+/// The first line of every size: the dot and a title. The title has only that
+/// line, about 16 letters in the smallest widget on a Mac and 10 on a phone.
 fn heading(tone: Tone, title: &str) -> Stack {
 	let ink = match tone {
 		#[cfg(feature = "desktop")]
@@ -59,7 +59,6 @@ fn heading(tone: Tone, title: &str) -> Stack {
 			Text(fit(title))
 				.style(TextStyle::Headline)
 				.paint(paint::INK)
-				.lines(2)
 				.fill(),
 		)
 }
@@ -82,7 +81,7 @@ fn fit(words: &str) -> String {
 }
 
 /// The title and the words of a picture that is too old to trust.
-const OLD: (&str, &str) = ("Not updated", "Open whelmo to see what it is doing now.");
+const OLD: (&str, &str) = ("Outdated", "Open whelmo to see what it is doing now.");
 
 /// The widget `kind`, showing `now`, and from a time on something else.
 fn widget(kind: &str, now: Layouts, later: Option<(u64, Layouts)>) -> Widget {
