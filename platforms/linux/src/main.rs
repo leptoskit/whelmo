@@ -52,7 +52,7 @@ mod application {
 	/// name.
 	const APPLICATION: &str = "dev.leptoskit.quant";
 	const WINDOW_SIZE: (i32, i32) = (900, 860);
-	const PANEL_SIZE: (i32, i32) = (360, 540);
+	const PANEL_SIZE: (i32, i32) = (360, 576);
 	/// Shows the quick panel instead of the window, for a keyboard shortcut in
 	/// the desktop's settings. Some desktops have no tray to click.
 	const PANEL: &str = "--panel";
@@ -308,6 +308,10 @@ mod application {
 			if let Some(guest) = open.filter(|guest| guest.window.is_visible()) {
 				guest.window.set_visible(false);
 				window::set_panel_open(false);
+				// Nothing else would ever end a preview with no window.
+				if is_preview() && self.window.borrow().is_none() {
+					self.running.quit();
+				}
 			}
 		}
 	}

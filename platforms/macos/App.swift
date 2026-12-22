@@ -195,7 +195,9 @@ final class MacApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         app.addItem(withTitle: "Close Window", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
         if Self.isPreview {
             app.addItem(withTitle: "Quick Panel", action: #selector(togglePanel(_:)), keyEquivalent: "p")
-            app.addItem(withTitle: "Quit whelmo Preview", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+            app.addItem(
+                withTitle: "Quit whelmo Preview", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"
+            )
         }
         appItem.submenu = app
         menu.addItem(appItem)
@@ -243,7 +245,7 @@ enum StatusItem {
 /// bringing the app forward, so the app in use stays in use.
 @MainActor
 final class QuickPanel {
-    private static let size = NSSize(width: 360, height: 540)
+    private static let size = NSSize(width: 360, height: 576)
     /// From the menu bar to the panel's top edge, and from the screen's side.
     private static let gap: CGFloat = 6
     private static let margin: CGFloat = 8
@@ -255,6 +257,7 @@ final class QuickPanel {
     private(set) var controller: LeptosKitMacViewController?
     private(set) var isOpen = false
     private var panel: DropPanel?
+    private var sheet: NSView?
     private var watches: [Any] = []
     private var observers: [NSObjectProtocol] = []
 
@@ -269,6 +272,8 @@ final class QuickPanel {
     private func open() {
         guard let panel = panel ?? makePanel() else { return }
         let frame = Self.frame()
+        // The screen may be another one than last time, and a shorter one.
+        sheet?.frame = NSRect(x: 0, y: 0, width: frame.width, height: frame.height - Self.gap)
         isOpen = true
         quantDesktopPanel(true)
         // Rolled up against the menu bar, it unrolls to its full height. What
@@ -322,9 +327,9 @@ final class QuickPanel {
         let room = screen?.visibleFrame ?? NSRect(origin: .zero, size: size)
         let top = item?.minY ?? room.maxY
         let height = min(size.height + gap, top - room.minY - margin)
-        let left = (item?.midX ?? room.maxX) - size.width / 2
-        let x = max(room.minX + margin, min(left, room.maxX - size.width - margin))
-        return NSRect(x: x.rounded(), y: top - height, width: size.width, height: height)
+        let wanted = item.map { $0.midX - size.width / 2 } ?? room.maxX
+        let left = max(room.minX + margin, min(wanted, room.maxX - size.width - margin))
+        return NSRect(x: left.rounded(), y: top - height, width: size.width, height: height)
     }
 
     private static func rolledUp(_ frame: NSRect) -> NSRect {
@@ -374,6 +379,7 @@ final class QuickPanel {
         // the window unrolls.
         sheet.autoresizingMask = [.width, .maxYMargin]
         root.addSubview(sheet)
+        self.sheet = sheet
         panel.contentView = root
         self.panel = panel
         return panel
@@ -507,8 +513,9 @@ final class PanelTint: NSView {
 ///
 /// `QUANT_SNAPSHOT_STEPS` replaces the default walk with `;`-separated steps:
 /// `press:<button>`, `capture:<name>`, `menu` (open and draw the menu-bar
-/// menu), `panel` (drop the quick panel down, or put it away), and `unlock` (type `QUANT_SNAPSHOT_UNLOCK`, a scratch vault's
-/// passphrase, and press Unlock).
+/// menu), `panel` (drop the quick panel down, or put it away), and `unlock`
+/// (type `QUANT_SNAPSHOT_UNLOCK`, a scratch vault's passphrase, and press
+/// Unlock).
 @MainActor
 enum Snapshots {
     private static var directory: URL?

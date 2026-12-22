@@ -57,6 +57,7 @@ pub(crate) fn state() -> State {
 	let rows = RwSignal::new(crate::ui::sample::history_rows());
 	let capture = RwSignal::new(CapturePanel::default());
 	let settings = RwSignal::new(capture_settings());
+	let quick = crate::ui::Quick::new();
 	let mut state = State::new(Arc::new(move |command| {
 		if let Command::ChangeCapture(change) = &command {
 			settings.update(|settings| change_settings(settings, change));
@@ -180,6 +181,7 @@ pub(crate) fn state() -> State {
 			Command::Play { .. } => "The preview uses sample transcripts without audio.".to_owned(),
 			Command::Save { minutes: 60 } => "Saved the last hour. It's in Clips.".to_owned(),
 			Command::Save { minutes: 1 } => "Saved the last minute. It's in Clips.".to_owned(),
+			Command::Save { minutes: 180 } => "Saved the last 3 hours. It's in Clips.".to_owned(),
 			Command::Save { minutes } => {
 				format!("Saved the last {minutes} minutes. It's in Clips.")
 			}
@@ -204,12 +206,16 @@ pub(crate) fn state() -> State {
 		signal.update(|data| {
 			data.notice = Some(Notice { text, error: false });
 		});
+		if let Command::Save { minutes } = command {
+			crate::ui::finish_save(quick, minutes);
+		}
 	}));
 	state.snapshot = signal;
 	state.phone = phone;
 	state.calls = calls;
 	state.history = history;
 	state.capture = capture;
+	state.quick = quick;
 	state
 }
 

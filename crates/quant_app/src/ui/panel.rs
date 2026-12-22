@@ -3,7 +3,7 @@
 //! It is a second, smaller view of the same service, for the few things worth
 //! doing without opening the window: keep what was just said, pause, and get
 //! back to the latest clips. The host draws its frame and decides where it
-//! hangs; this fills it, at about 360 by 540 points.
+//! hangs; this fills it, at about 360 by 576 points.
 
 use leptoskit::native::Role;
 use leptoskit::native::reactive::For;
@@ -629,7 +629,7 @@ mod tests {
 	use crate::ui::Root;
 
 	const WIDTH: f32 = 360.0;
-	const HEIGHT: f32 = 540.0;
+	const HEIGHT: f32 = 576.0;
 
 	fn harness(snapshot: Snapshot) -> (WidgetTester, State, Arc<Mutex<Vec<Command>>>) {
 		let sent = Arc::new(Mutex::new(Vec::new()));
