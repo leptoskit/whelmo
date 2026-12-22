@@ -10,10 +10,16 @@ use std::sync::OnceLock;
 use leptoskit::native::Color;
 use leptoskit::native::Paint;
 use leptoskit::native::PathData;
+#[cfg(companion_ui)]
+use leptoskit::native::Role;
 use leptoskit::native::Stroke;
 use leptoskit::native::VectorPath;
 use leptoskit::native::ViewBox;
 use leptoskit::prelude::Element;
+#[cfg(companion_ui)]
+use leptoskit::prelude::Pressable;
+#[cfg(companion_ui)]
+use leptoskit::prelude::Text;
 use leptoskit::prelude::Vector;
 use leptoskit::prelude::View;
 
@@ -22,20 +28,34 @@ mod geometry;
 
 /// The full-screen container: night fills the window.
 pub const SCREEN: &str = "flex-1 min-h-screen bg-[#0E0C24]";
-/// The scrollable content's padding, inset clear of the safe areas.
-pub const CONTENT: &str = "gap-5 px-5 pt-safe-offset-4 pb-safe-offset-10";
+/// The phone's one column: it fills a phone and stops at a readable width on
+/// a tablet or an unfolded screen. The header and the content share it, so
+/// their edges line up.
+pub const COLUMN: &str = "w-full max-w-[640px] self-center px-safe-offset-5";
+/// The scrollable content's own padding. The header above it already clears
+/// the top safe area, so only the bottom one is left to clear here.
+pub const CONTENT: &str = "pt-5 pb-safe-offset-8";
+/// The space between two cards.
+///
+/// A region that shows nothing still counts as a child, so a `gap` puts empty
+/// space where it would have been. Anything that comes and goes carries its
+/// own margin instead: `mb-4` for a card, `mt-*` for a line inside one.
+pub const STACK: &str = "gap-4";
 /// A bordered card on the night background.
 pub const CARD: &str = "gap-4 p-5 rounded-3xl border border-[#2A2560] bg-[#17143A]";
 /// The raised card that holds the current headline.
-pub const HERO: &str = "gap-4 p-6 rounded-3xl border border-[#3A3380] bg-[#1E1A4A]";
+pub const HERO: &str = "gap-4 p-5 rounded-3xl border border-[#3A3380] bg-[#1E1A4A]";
+// Every text names its line height. One left to the font is measured a little
+// shorter than iPhone draws it, which cuts off the tails of its letters.
+
 /// A stage or card title.
 pub const TITLE: &str = "text-2xl font-bold leading-snug text-[#F4F1FF]";
 /// A card's heading.
-pub const HEADING: &str = "text-lg font-semibold text-[#F4F1FF]";
+pub const HEADING: &str = "text-lg leading-6 font-semibold text-[#F4F1FF]";
 /// The name of a row.
-pub const LABEL: &str = "text-base font-semibold text-[#F4F1FF]";
+pub const LABEL: &str = "text-base leading-[22px] font-semibold text-[#F4F1FF]";
 /// The small kicker above a title.
-pub const EYEBROW: &str = "text-xs font-semibold text-[#9D90FF]";
+pub const EYEBROW: &str = "text-xs leading-4 font-semibold text-[#9D90FF]";
 /// A paragraph of explanation.
 pub const BODY: &str = "text-base leading-relaxed text-[#E4E0FA]";
 /// Secondary explanation, one step quieter than [`BODY`].
@@ -45,7 +65,7 @@ pub const CAPTION: &str = "text-xs leading-normal text-[#8A83C4]";
 /// Why something failed.
 pub const PROBLEM: &str = "text-sm leading-relaxed text-[#FF8FA3]";
 /// A large count, such as what is waiting to be delivered.
-pub const STAT: &str = "text-4xl font-bold text-[#FF7A59]";
+pub const STAT: &str = "text-4xl leading-[44px] font-bold text-[#FF7A59]";
 /// The one main action on a screen.
 pub const PRIMARY: &str =
 	"px-5 py-4 rounded-2xl bg-[#6B5BF5] text-white text-base font-semibold active:bg-[#5A4AE6]";
@@ -55,27 +75,19 @@ pub const SECONDARY: &str =
 /// A third action: a text-weight button that leaves the layout alone.
 pub const QUIET: &str =
 	"px-4 py-3 rounded-xl text-[#A9A3D6] text-sm font-medium active:bg-[#221E4F]";
+/// A text-weight step back at the top of a page, flush with the column.
+pub const QUIET_START: &str =
+	"self-start min-h-[44px] px-0 py-3 text-[#C0B9EF] text-sm font-medium active:text-[#F4F1FF]";
+/// The same weight as the last thing in a card: a full touch target whose
+/// text still sits on the card's own padding.
+pub const QUIET_END: &str = "self-start min-h-[44px] -mt-2 -mb-3 px-0 py-3 text-[#C0B9EF] text-sm \
+                             font-medium active:text-[#F4F1FF]";
 /// Compact secondary action for inline toolbars, segment headers, and cards.
 pub const COMPACT: &str =
 	"px-3.5 py-2 rounded-xl bg-[#221E4F] text-[#E4E0FA] text-sm font-medium active:bg-[#2C2763]";
 /// Compact primary action for inline toggles and active chips.
 pub const COMPACT_ACTIVE: &str =
 	"px-3.5 py-2 rounded-xl bg-[#6B5BF5] text-white text-sm font-semibold active:bg-[#5A4AE6]";
-/// A badge showing an active/answered state.
-pub const BADGE_OK: &str =
-	"px-2.5 py-1 rounded-full bg-[#123A30] text-xs font-semibold text-[#5BE0B3]";
-/// A badge showing a waiting/pending state.
-pub const BADGE_WARN: &str =
-	"px-2.5 py-1 rounded-full bg-[#3D2E14] text-xs font-semibold text-[#FFC46B]";
-/// A badge showing a muted/closed or neutral state.
-pub const BADGE_MUTED: &str =
-	"px-2.5 py-1 rounded-full bg-[#221E4F] text-xs font-semibold text-[#A9A3D6]";
-/// A text field where the owner pastes a pairing link.
-pub const INPUT: &str =
-	"px-4 py-4 rounded-2xl border border-[#3A3380] bg-[#0B0A1D] text-base text-[#F4F1FF]";
-/// A command to run on the computer, or another block of machine text.
-pub const CODE: &str =
-	"p-4 rounded-2xl border border-[#2A2560] bg-[#0B0A1D] text-sm leading-relaxed text-[#CFC8FF]";
 /// A row beneath the first in a card.
 pub const ROW: &str = "gap-2 pt-4 border-t border-[#2A2560]";
 /// The tile behind a row's icon.
@@ -114,6 +126,86 @@ pub fn mark_sun() -> Element {
 	Vector(geometry::mark_box())
 		.class("absolute inset-0")
 		.path(geometry::sun().fill(CORAL))
+}
+
+/// What a [`pill`] says about the thing beside it.
+#[cfg(companion_ui)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Pill {
+	/// Active or answered.
+	Ok,
+	/// Waiting, or sample data.
+	Warn,
+	/// Closed or neutral.
+	Muted,
+}
+
+/// A small status pill. The padding is on the box around the text: iPhone
+/// labels and fields draw their text against their own edge.
+#[cfg(companion_ui)]
+pub fn pill(kind: Pill, text: impl Into<String>) -> Element {
+	let (frame, ink) = match kind {
+		Pill::Ok => ("bg-[#123A30]", "text-[#5BE0B3]"),
+		Pill::Warn => ("bg-[#3D2E14]", "text-[#FFC46B]"),
+		Pill::Muted => ("bg-[#221E4F]", "text-[#A9A3D6]"),
+	};
+	View().class("px-2.5 py-1 rounded-full").class(frame).child(
+		Text(text.into())
+			.class("text-xs leading-4 font-semibold")
+			.class(ink),
+	)
+}
+
+/// A command to run on the computer, in a box of its own.
+#[cfg(companion_ui)]
+pub fn code(text: impl Into<String>, test: &str) -> Element {
+	View()
+		.class("p-4 rounded-2xl border border-[#2A2560] bg-[#0B0A1D]")
+		.child(
+			Text(text.into())
+				.class("text-sm leading-relaxed text-[#CFC8FF]")
+				.test_id(test),
+		)
+}
+
+/// The box around a text field.
+#[cfg(companion_ui)]
+pub fn field(input: Element) -> Element {
+	View()
+		.class("px-4 rounded-2xl border border-[#3A3380] bg-[#0B0A1D]")
+		.child(input.class("min-h-[54px] bg-transparent border-0 text-base text-[#F4F1FF]"))
+}
+
+/// The collecting switch and its like, drawn the same on every phone. A
+/// system switch is a different size on each platform, wider than its row
+/// leaves on iOS 26, and hard to see on this background when it is off.
+#[cfg(companion_ui)]
+pub fn switch(
+	label: &str,
+	on: bool,
+	test: &str,
+	act: impl Fn(bool) + Send + Sync + 'static,
+) -> Element {
+	Pressable(label.to_owned())
+		.role(Role::Switch)
+		.aria_checked(on)
+		.class("min-h-[44px] justify-center")
+		.test_id(test)
+		.on_press(move || act(!on))
+		.child(
+			View()
+				.class("flex-row items-center w-[52px] h-8 px-[3px] rounded-[16px] border")
+				.class(if on {
+					"justify-end border-[#9D90FF] bg-[#6B5BF5]"
+				} else {
+					"justify-start border-[#756BC2] bg-[#221E4F]"
+				})
+				.child(View().class("w-6 h-6 rounded-[12px]").class(if on {
+					"bg-white"
+				} else {
+					"bg-[#B4AEE0]"
+				})),
+		)
 }
 
 /// The complete whelmo mark in a square frame.

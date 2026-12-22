@@ -141,9 +141,9 @@ pub(crate) fn clear_session(state: &State) {
 pub(crate) fn header(sample_state: &State, on_exit: impl Fn() + Send + Sync + 'static) -> Element {
 	let mut lettering = theme::wordmark_after_mark("w-[83px] h-[21px]").aria_hidden(true);
 	lettering.props.accessibility_label = None;
-	View()
-		.class("gap-3 px-5 pt-safe-offset-4 pb-3 border-b border-[#2A2560] bg-[#0E0C24]")
-		.test_id("sample-header")
+	let column = View()
+		.class(theme::COLUMN)
+		.class("gap-3")
 		.child(
 			View()
 				.class("flex-row items-center justify-between gap-2")
@@ -153,11 +153,7 @@ pub(crate) fn header(sample_state: &State, on_exit: impl Fn() + Send + Sync + 's
 						.child(theme::logo("w-8 h-8"))
 						.child(lettering),
 				)
-				.child(
-					Text("SAMPLE DATA")
-						.class(theme::BADGE_WARN)
-						.test_id("sample-badge"),
-				),
+				.child(theme::pill(theme::Pill::Warn, "SAMPLE DATA").test_id("sample-badge")),
 		)
 		.child(
 			View()
@@ -183,7 +179,10 @@ pub(crate) fn header(sample_state: &State, on_exit: impl Fn() + Send + Sync + 's
 						.on_press(on_exit),
 				),
 		)
-		.child(segment_bar(sample_state))
+		.child(segment_bar(sample_state));
+	super::pinned_header()
+		.test_id("sample-header")
+		.child(column)
 }
 
 /// Two-segment switcher (`Vault · Ask`) used only inside Sample vault.

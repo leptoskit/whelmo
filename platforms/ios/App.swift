@@ -168,7 +168,12 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
     private func installController(in window: UIWindow) {
         do {
-            window.rootViewController = try applicationController()
+            let controller = try applicationController()
+            // The host keeps the screen above the home indicator; what shows
+            // below it is this view, in the app's own night.
+            controller.view.backgroundColor = UIColor(
+                red: 14 / 255, green: 12 / 255, blue: 36 / 255, alpha: 1)
+            window.rootViewController = controller
         } catch {
             NativeLog.error(NativeLog.bridge, "cannot start the app", error)
             let controller = UIViewController()

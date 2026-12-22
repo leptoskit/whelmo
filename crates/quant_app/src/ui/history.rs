@@ -36,7 +36,6 @@ use super::State;
 use super::kit;
 use super::kit::CARD;
 use super::kit::DANGER;
-use super::kit::EYEBROW;
 use super::kit::LIST;
 use super::kit::LIST_FIRST;
 use super::kit::LIST_ROW;
@@ -458,7 +457,9 @@ fn forget_recent(state: &State, confirm: Option<&Pending>) -> Element {
 		return confirm_span(state, *span, "history-recent");
 	}
 	View()
-		.class("flex-row flex-wrap items-center gap-2 px-4 py-3 rounded-xl border border-[#2A2560]")
+		.class(
+			"flex-row flex-wrap items-center gap-2 px-5 py-3 rounded-2xl border border-[#2A2560]",
+		)
 		.child(theme::icon(Icon::Trash, "w-4 h-4 text-[#FF8FA3]"))
 		.child(Text("Delete the last").class("pr-1 text-[13px] font-medium text-[#FF8FA3]"))
 		.children(
@@ -494,7 +495,7 @@ fn hour_banner(
 	let query = query.clone();
 	View()
 		.class(
-			"flex-row flex-wrap items-center justify-between gap-2 px-4 py-3 rounded-xl border \
+			"flex-row flex-wrap items-center justify-between gap-2 px-5 py-3 rounded-2xl border \
 			 border-[#3A3380] bg-[#1E1A4A]",
 		)
 		.child(
@@ -556,7 +557,7 @@ fn confirm_span(state: &State, span: Span, id: &str) -> Element {
 	};
 	let (yes, no) = (state.clone(), state.clone());
 	View()
-		.class("gap-3 p-4 rounded-xl border border-[#7A2E45] bg-[#2A1220]")
+		.class("gap-3 p-5 rounded-2xl border border-[#7A2E45] bg-[#2A1220]")
 		.test_id(format!("{id}-question"))
 		.child(Text(question).class(ROW_TITLE).role(Role::Alert))
 		.child(
@@ -626,10 +627,7 @@ fn rows(state: &State, panel: &HistoryPanel) -> Element {
 
 /// An hour's heading and its card of rows.
 fn hour_group(hour: u8, card: Element) -> Element {
-	View()
-		.class("gap-2")
-		.child(Text(format!("{hour:02}:00")).class(EYEBROW))
-		.child(card)
+	kit::group(&format!("{hour:02}:00"), None).child(card)
 }
 
 fn empty(query: &HistoryQuery) -> String {

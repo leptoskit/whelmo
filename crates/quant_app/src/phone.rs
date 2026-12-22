@@ -51,7 +51,6 @@ use leptoskit::prelude::RwSignal;
 use leptoskit::prelude::ScrollView;
 use leptoskit::prelude::Set;
 #[cfg(companion_ui)]
-use leptoskit::prelude::Switch;
 #[cfg(companion_ui)]
 use leptoskit::prelude::Text;
 #[cfg(companion_ui)]
@@ -407,8 +406,13 @@ impl Step {
 			}
 			Step::Battery => "Stops the system pausing whelmo to save battery.",
 			Step::Health => {
-				"Reads heart rate, HRV, SpO2, sleep, workouts, steps, and wrist temperature from \
-				 HealthKit or Health Connect into your vault."
+				if cfg!(feature = "ios") {
+					"Reads heart rate, HRV, SpO2, sleep, workouts, steps, and wrist temperature \
+					 from Apple Health into your vault."
+				} else {
+					"Reads heart rate, HRV, SpO2, sleep, workouts, steps, and wrist temperature \
+					 from Health Connect into your vault."
+				}
 			}
 			Step::Wearable => {
 				"Reads direct wrist biometrics (heart rate, HRV, SpO2, skin temperature, steps, \
@@ -1684,17 +1688,29 @@ pub(crate) fn apply_stream_detail_to(
 #[component]
 pub fn Screen(state: State) -> Element {
 	let splash = state.splash;
+	let pages = state.clone();
 	View()
 		.class(theme::SCREEN)
 		.child(screen_header(&state))
 		.child(
-			ScrollView().class("flex-1").test_id("phone-scroll").child(
-				View()
-					.class(theme::CONTENT)
-					.child(storage_card(&state))
-					.child(invite_card(&state))
-					.child(stage_view(&state)),
-			),
+			// One scroll view per page. A shared one kept the last page's
+			// position, so a page opened part-way down, and a short one looked
+			// empty.
+			For(
+				move || vec![pages.page()],
+				Clone::clone,
+				move |_| {
+					ScrollView().class("flex-1").test_id("phone-scroll").child(
+						View()
+							.class(theme::COLUMN)
+							.class(theme::CONTENT)
+							.child(storage_card(&state))
+							.child(invite_card(&state))
+							.child(stage_view(&state)),
+					)
+				},
+			)
+			.class("flex-1 min-h-0"),
 		)
 		// The splash must be a direct child: `Show` would wrap it in a
 		// zero-height region, and its `absolute inset-0` would then cover
@@ -1706,6 +1722,8 @@ pub fn Screen(state: State) -> Element {
 /// Which pinned header is active above the scroll view.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum HeaderKind {
+	/// Only the top safe area, so content never scrolls under the clock.
+	Bare,
 	Home,
 	Sample,
 }
@@ -1724,23 +1742,24 @@ fn screen_header(state: &State) -> Element {
 			let p = pairing.get();
 			let sample = sample_open.get();
 			let kind = match snapshot.with(|s| stage(&s.link, p, sample)) {
-				Stage::Home => Some(HeaderKind::Home),
-				Stage::Sample => Some(HeaderKind::Sample),
-				Stage::Welcome | Stage::Pair => None,
+				Stage::Home => HeaderKind::Home,
+				Stage::Sample => HeaderKind::Sample,
+				Stage::Welcome | Stage::Pair => HeaderKind::Bare,
 			};
-			kind.into_iter().collect::<Vec<_>>()
+			vec![kind]
 		},
 		Clone::clone,
 		move |kind| {
 			match kind {
+				HeaderKind::Bare => View().class("pt-safe"),
 				HeaderKind::Home => {
-					View()
-						.class(
-							"gap-3 px-5 pt-safe-offset-4 pb-3 border-b border-[#2A2560] \
-							 bg-[#0E0C24]",
-						)
-						.child(top_bar(&state))
-						.child(segment_bar(&state))
+					pinned_header().child(
+						View()
+							.class(theme::COLUMN)
+							.class("gap-3")
+							.child(top_bar(&state))
+							.child(segment_bar(&state)),
+					)
 				}
 				HeaderKind::Sample => {
 					if let Some(session) = state.active_sample_state() {
@@ -1753,6 +1772,12 @@ fn screen_header(state: &State) -> Element {
 			}
 		},
 	)
+}
+
+#[cfg(companion_ui)]
+/// The bar a header pins above the scroll view, clear of the top safe area.
+pub(crate) fn pinned_header() -> Element {
+	View().class("pt-safe-offset-3 pb-3 border-b border-[#2A2560] bg-[#0E0C24]")
 }
 
 #[cfg(companion_ui)]
@@ -1785,6 +1810,37 @@ fn segment_bar(state: &State) -> Element {
 				}))
 		},
 	)
+}
+
+#[cfg(companion_ui)]
+/// The page on screen: the stage, its segment, and the stream opened from it.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+struct Page {
+	stage: Stage,
+	segment: Option<Segment>,
+	stream: Option<String>,
+}
+
+#[cfg(companion_ui)]
+impl State {
+	fn page(&self) -> Page {
+		let pairing = self.pairing.get();
+		let sample = self.sample_open.get();
+		let stage = self.snapshot.with(|s| stage(&s.link, pairing, sample));
+		let shown = match stage {
+			Stage::Welcome | Stage::Pair => None,
+			Stage::Home => Some(self.clone()),
+			Stage::Sample => self.active_sample_state(),
+		};
+		let segment = shown.as_ref().map(|state| state.segment.get());
+		Page {
+			stage,
+			segment,
+			stream: shown
+				.filter(|_| segment == Some(Segment::Vault))
+				.and_then(|state| state.vault_ui.with(|ui| ui.selected_stream.clone())),
+		}
+	}
 }
 
 #[cfg(companion_ui)]
@@ -1882,6 +1938,7 @@ fn invite_card(state: &State) -> Element {
 			};
 			View()
 				.class(theme::CARD)
+				.class("mb-4")
 				.child(
 					Text(if part.replace {
 						"Connect to another vault?"
@@ -2046,23 +2103,18 @@ fn promise(n: u8, icon: Icon, title: &'static str, text: &'static str) -> Elemen
 /// Pairing: the link, then the code the owner approves.
 fn pair_stage(state: &State) -> Element {
 	let snapshot = state.snapshot;
-	let problem = state.problem;
-	let message = move || {
-		let err = problem.with(Clone::clone);
-		snapshot.with(|snapshot| {
-			err.or_else(|| snapshot.notice.as_ref().map(|notice| notice.text.clone()))
-				.filter(|text| !text.is_empty() && *text != snapshot.headline)
-		})
-	};
+	let invite = state.invite;
 	let back = state.clone();
+	let card = state.clone();
+	let waiting = state.clone();
 	View()
-		.class("gap-6 pt-2")
 		.child(Show(
 			move || snapshot.with(|s| s.link == Link::Unpaired),
 			move || {
 				let back = back.clone();
 				Button("Back")
-					.class(theme::QUIET)
+					.class(theme::QUIET_START)
+					.class("mb-2")
 					.test_id("back")
 					.on_press(move || {
 						back.problem.set(None);
@@ -2070,15 +2122,37 @@ fn pair_stage(state: &State) -> Element {
 					})
 			},
 		))
-		.child(vault_card(state))
+		// While a link waits for review its card is the one way to connect.
 		.child(Show(
-			move || message().is_some(),
-			move || {
-				Text(move || message().unwrap_or_default())
-					.class(theme::PROBLEM)
-					.test_id("notice")
-			},
+			move || invite.with(Option::is_none) || snapshot.with(|s| s.link != Link::Unpaired),
+			move || vault_card(&card),
 		))
+		// Unpaired, the form shows the problem beside the field it is about.
+		.child(Show(
+			move || invite.with(Option::is_some) || snapshot.with(|s| s.link != Link::Unpaired),
+			move || stage_problem(&waiting).class("mt-4"),
+		))
+}
+
+#[cfg(companion_ui)]
+/// Why connecting failed, or nothing.
+fn stage_problem(state: &State) -> Element {
+	let snapshot = state.snapshot;
+	let problem = state.problem;
+	For(
+		move || {
+			let err = problem.with(Clone::clone);
+			snapshot
+				.with(|snapshot| {
+					err.or_else(|| snapshot.notice.as_ref().map(|notice| notice.text.clone()))
+						.filter(|text| !text.is_empty() && *text != snapshot.headline)
+				})
+				.into_iter()
+				.collect()
+		},
+		Clone::clone,
+		|text: String| Text(text).class(theme::PROBLEM).test_id("notice"),
+	)
 }
 
 #[cfg(companion_ui)]
@@ -2104,7 +2178,7 @@ fn home_view(state: &State) -> Element {
 /// delivery, wearables, and local sources.
 fn phone_segment(state: &State) -> Element {
 	View()
-		.class("gap-5")
+		.class(theme::STACK)
 		.child(hero(state))
 		.child(vault_card(state))
 		.child(permissions_card(state))
@@ -2147,14 +2221,14 @@ fn status_pill(collecting: bool) -> Element {
 			"flex-row items-center gap-2 px-3 py-1.5 rounded-full bg-[#2B1C3A]",
 			"w-2 h-2 rounded-full bg-[#FF7A59] animate-pulse",
 			"RECORDING",
-			"text-xs font-semibold text-[#FF9C82]",
+			"text-xs leading-4 font-semibold text-[#FF9C82]",
 		)
 	} else {
 		(
 			"flex-row items-center gap-2 px-3 py-1.5 rounded-full bg-[#221E4F]",
 			"w-2 h-2 rounded-full bg-[#6F68A8]",
 			"PAUSED",
-			"text-xs font-semibold text-[#A9A3D6]",
+			"text-xs leading-4 font-semibold text-[#A9A3D6]",
 		)
 	};
 	View()
@@ -2173,24 +2247,32 @@ fn hero(state: &State) -> Element {
 		snapshot.with(|snapshot| {
 			err.or_else(|| snapshot.notice.as_ref().map(|notice| notice.text.clone()))
 				.filter(|text| !text.is_empty() && *text != snapshot.headline)
+				// The vault card right below already says why.
+				.filter(
+					|text| !matches!(&snapshot.link, Link::Unreachable { reason } if text.contains(reason)),
+				)
 		})
 	};
 	let toggle = state.clone();
 	View()
 		.class(theme::HERO)
 		.child(
-			Text(move || snapshot.with(|s| s.headline.clone()))
-				.class(theme::TITLE)
-				.test_id("headline"),
+			View()
+				.child(
+					Text(move || snapshot.with(|s| s.headline.clone()))
+						.class(theme::TITLE)
+						.test_id("headline"),
+				)
+				.child(Show(
+					move || message().is_some(),
+					move || {
+						Text(move || message().unwrap_or_default())
+							.class(theme::MUTED)
+							.class("mt-2")
+							.test_id("notice")
+					},
+				)),
 		)
-		.child(Show(
-			move || message().is_some(),
-			move || {
-				Text(move || message().unwrap_or_default())
-					.class(theme::MUTED)
-					.test_id("notice")
-			},
-		))
 		.child(For(
 			move || vec![snapshot.with(|s| s.collecting)],
 			Clone::clone,
@@ -2210,14 +2292,12 @@ fn hero(state: &State) -> Element {
 									.class(theme::CAPTION),
 							),
 					)
-					.child(
-						Switch(collecting)
-							.accessibility_label("Collect on this phone")
-							.test_id("collecting")
-							.on_toggle(move |enabled| {
-								toggle.send(Command::Collect { enabled });
-							}),
-					)
+					.child(theme::switch(
+						"Collect on this phone",
+						collecting,
+						"collecting",
+						move |enabled| toggle.send(Command::Collect { enabled }),
+					))
 			},
 		))
 }
@@ -2250,11 +2330,16 @@ fn storage_card(state: &State) -> Element {
 			let state = state.clone();
 			View()
 				.class(theme::CARD)
+				.class("mb-4")
 				.child(
 					View()
 						.class("flex-row items-center gap-3")
 						.child(theme::tile_bad(Icon::Lock))
-						.child(Text("This phone's storage can't be opened").class(theme::HEADING)),
+						.child(
+							Text("This phone's storage can't be opened")
+								.class(theme::HEADING)
+								.class("flex-1"),
+						),
 				)
 				.child(
 					Text(format!(
@@ -2323,6 +2408,7 @@ fn vault_view(state: &State, part: &VaultPart) -> Element {
 						.child(
 							Text("Connecting to your vault…")
 								.class(theme::HEADING)
+								.class("flex-1")
 								.test_id("vault"),
 						),
 				)
@@ -2331,12 +2417,16 @@ fn vault_view(state: &State, part: &VaultPart) -> Element {
 		Link::Pending { code } => {
 			let again = state.clone();
 			View()
-				.class("gap-2")
-				.child(Text("STEP 2 OF 2").class(theme::EYEBROW))
+				.class(theme::STACK)
 				.child(
-					Text("Approve this phone")
-						.class(theme::TITLE)
-						.test_id("vault"),
+					View()
+						.class("gap-1")
+						.child(Text("STEP 2 OF 2").class(theme::EYEBROW))
+						.child(
+							Text("Approve this phone")
+								.class(theme::TITLE)
+								.test_id("vault"),
+						),
 				)
 				.child(
 					View()
@@ -2344,7 +2434,7 @@ fn vault_view(state: &State, part: &VaultPart) -> Element {
 						.child(Text("PAIRING CODE").class(theme::CAPTION))
 						.child(
 							Text(code.clone())
-								.class("text-4xl font-bold text-[#F4F1FF]")
+								.class("text-4xl leading-[44px] font-bold text-[#F4F1FF]")
 								.test_id("code"),
 						),
 				)
@@ -2359,7 +2449,7 @@ fn vault_view(state: &State, part: &VaultPart) -> Element {
 				.children(
 					part.approve
 						.clone()
-						.map(|command| Text(command).class(theme::CODE).test_id("approve")),
+						.map(|command| theme::code(command, "approve")),
 				)
 				.child(
 					View()
@@ -2379,7 +2469,7 @@ fn vault_view(state: &State, part: &VaultPart) -> Element {
 				.class(theme::CARD)
 				.child(
 					View()
-						.class("flex-row items-center gap-3")
+						.class("flex-row items-start gap-3")
 						.child(theme::tile_warn(Icon::Sync))
 						.child(
 							View()
@@ -2392,7 +2482,7 @@ fn vault_view(state: &State, part: &VaultPart) -> Element {
 								.child(
 									Text(format!(
 										"Readings keep waiting on this phone and go out when it \
-										 answers. {place} ({reason})"
+										 answers. {place}: {reason}."
 									))
 									.class(theme::MUTED),
 								),
@@ -2415,7 +2505,7 @@ fn vault_view(state: &State, part: &VaultPart) -> Element {
 				.class(theme::CARD)
 				.child(
 					View()
-						.class("flex-row items-center gap-3")
+						.class("flex-row items-start gap-3")
 						.child(theme::tile_bad(Icon::Lock))
 						.child(
 							View()
@@ -2442,7 +2532,7 @@ fn vault_view(state: &State, part: &VaultPart) -> Element {
 				.class(theme::CARD)
 				.child(
 					View()
-						.class("flex-row items-center gap-3")
+						.class("flex-row items-start gap-3")
 						.child(theme::tile_ok(Icon::Shield))
 						.child(
 							View()
@@ -2461,7 +2551,7 @@ fn vault_view(state: &State, part: &VaultPart) -> Element {
 								),
 						),
 				)
-				.child(forget_button(state, "Forget this vault", theme::QUIET))
+				.child(forget_button(state, "Forget this vault", theme::QUIET_END))
 		}
 	}
 }
@@ -2473,12 +2563,16 @@ fn pair_view(state: &State) -> Element {
 	let link = state.link;
 	let connect = state.clone();
 	View()
-		.class("gap-3")
-		.child(Text("STEP 1 OF 2").class(theme::EYEBROW))
+		.class(theme::STACK)
 		.child(
-			Text("Connect to your vault")
-				.class(theme::TITLE)
-				.test_id("vault"),
+			View()
+				.class("gap-1")
+				.child(Text("STEP 1 OF 2").class(theme::EYEBROW))
+				.child(
+					Text("Connect to your vault")
+						.class(theme::TITLE)
+						.test_id("vault"),
+				),
 		)
 		.child(
 			View()
@@ -2492,7 +2586,7 @@ fn pair_view(state: &State) -> Element {
 					Text("Review the vault before connecting. Or generate a link in a terminal:")
 						.class(theme::MUTED),
 				)
-				.child(Text("quant link").class(theme::CODE)),
+				.child(theme::code("quant link", "link-command")),
 		)
 		.child(
 			View()
@@ -2502,13 +2596,16 @@ fn pair_view(state: &State) -> Element {
 					"Paste the quant://link here if you copied it instead.",
 				))
 				.child(
-					TextInput()
-						.class(theme::INPUT)
-						.value(link.get_untracked())
-						.placeholder("quant://link?addr=…")
-						.accessibility_label("Pairing link")
-						.test_id("link")
-						.on_change(move |text: &str| link.set(text.to_owned())),
+					View()
+						.child(theme::field(
+							TextInput()
+								.value(link.get_untracked())
+								.placeholder("quant://link?addr=…")
+								.accessibility_label("Pairing link")
+								.test_id("link")
+								.on_change(move |text: &str| link.set(text.to_owned())),
+						))
+						.child(stage_problem(state).class("mt-3")),
 				)
 				.child(
 					Button("Connect")
@@ -2518,7 +2615,9 @@ fn pair_view(state: &State) -> Element {
 							let link = connect.link.get_untracked();
 							if link.trim().is_empty() {
 								connect.problem.set(Some(
-									"Paste the link `quant link` prints first".to_owned(),
+									"Paste a pairing link first. Desktop whelmo makes one under \
+									 Devices."
+										.to_owned(),
 								));
 							} else {
 								connect.send(Command::Pair { link });
@@ -2532,11 +2631,13 @@ fn pair_view(state: &State) -> Element {
 /// One numbered step in the pairing instructions.
 fn step(n: u8, text: &'static str) -> Element {
 	View()
-		.class("flex-row items-center gap-3")
+		.class("flex-row items-start gap-3")
 		.child(
+			// As tall as the first line, so the number sits beside it however
+			// far the text wraps.
 			View()
-				.class("w-8 h-8 rounded-full items-center justify-center bg-[#251F5C]")
-				.child(Text(n.to_string()).class("text-sm font-bold text-[#9D90FF]")),
+				.class("w-7 h-7 rounded-full items-center justify-center bg-[#251F5C]")
+				.child(Text(n.to_string()).class("text-sm leading-5 font-bold text-[#9D90FF]")),
 		)
 		.child(Text(text).class(theme::BODY).class("flex-1"))
 }
@@ -2614,8 +2715,12 @@ fn source_row(row: &SourceRow) -> Element {
 			View()
 				.class("flex-row items-center gap-3")
 				.child(theme::tile(source_icon(row.source)))
-				.child(Text(row.source.label()).class(theme::LABEL).class("flex-1"))
-				.child(Text(count).class(theme::CAPTION)),
+				.child(
+					View()
+						.class("flex-1 gap-0.5")
+						.child(Text(row.source.label()).class(theme::LABEL))
+						.child(Text(count).class(theme::CAPTION)),
+				),
 		)
 		.children(
 			row.problem
@@ -2662,14 +2767,18 @@ fn permissions_card(state: &State) -> Element {
 			View()
 				.class(theme::CARD)
 				.child(
-					Text(if granted == total {
-						"Permissions"
-					} else {
-						"Finish setup"
-					})
-					.class(theme::HEADING),
+					View()
+						.class("gap-0.5")
+						.child(
+							Text(if granted == total {
+								"Permissions"
+							} else {
+								"Finish setup"
+							})
+							.class(theme::HEADING),
+						)
+						.child(Text(format!("{granted} of {total} allowed")).class(theme::CAPTION)),
 				)
-				.child(Text(format!("{granted} of {total} allowed")).class(theme::CAPTION))
 				.children(
 					steps
 						.into_iter()
@@ -2730,56 +2839,75 @@ fn delivery_card(state: &State) -> Element {
 		.child(Text("Delivery").class(theme::HEADING))
 		.child(
 			View()
-				.class("flex-row items-center gap-4")
-				.child(Text(move || snapshot.with(|s| s.waiting.to_string())).class(theme::STAT))
 				.child(
 					View()
-						.class("flex-1 gap-1")
+						.class("flex-row items-center gap-4")
 						.child(
-							Text(move || {
-								snapshot.with(|s| {
-									match s.waiting {
-										0 => "Nothing is waiting".to_owned(),
-										1 => "1 reading is waiting on this phone".to_owned(),
-										n => format!("{n} readings are waiting on this phone"),
-									}
-								})
-							})
-							.class(theme::BODY)
-							.test_id("waiting"),
+							Text(move || snapshot.with(|s| s.waiting.to_string()))
+								.class(theme::STAT),
 						)
 						.child(
-							Text(move || {
-								snapshot.with(|s| {
-									s.delivered.as_deref().map_or_else(
-										|| "Nothing delivered since the app opened".to_owned(),
-										|when| format!("Last delivered {when}"),
-									)
-								})
-							})
-							.class(theme::MUTED)
-							.test_id("delivered"),
+							View()
+								.class("flex-1 gap-1")
+								.child(
+									Text(move || {
+										snapshot.with(|s| {
+											match s.waiting {
+												0 => "Nothing is waiting".to_owned(),
+												1 => {
+													"1 reading is waiting on this phone".to_owned()
+												}
+												n => {
+													format!(
+														"{n} readings are waiting on this phone"
+													)
+												}
+											}
+										})
+									})
+									.class(theme::BODY)
+									.test_id("waiting"),
+								)
+								.child(
+									Text(move || {
+										snapshot.with(|s| {
+											s.delivered.as_deref().map_or_else(
+												|| {
+													"Nothing delivered since the app opened"
+														.to_owned()
+												},
+												|when| format!("Last delivered {when}"),
+											)
+										})
+									})
+									.class(theme::MUTED)
+									.test_id("delivered"),
+								),
 						),
-				),
+				)
+				.child(Show(
+					move || snapshot.with(|s| s.upload_problem.is_some()),
+					move || {
+						Text(move || {
+							snapshot.with(|s| s.upload_problem.clone().unwrap_or_default())
+						})
+						.class(theme::PROBLEM)
+						.class("mt-3")
+						.test_id("upload-problem")
+					},
+				))
+				.child(Show(
+					move || snapshot.with(|s| s.link == Link::Ready && s.waiting > 0),
+					move || {
+						let upload = upload.clone();
+						Button("Deliver now")
+							.class(theme::SECONDARY)
+							.class("mt-4")
+							.test_id("upload")
+							.on_press(move || upload.send(Command::Upload))
+					},
+				)),
 		)
-		.child(Show(
-			move || snapshot.with(|s| s.upload_problem.is_some()),
-			move || {
-				Text(move || snapshot.with(|s| s.upload_problem.clone().unwrap_or_default()))
-					.class(theme::PROBLEM)
-					.test_id("upload-problem")
-			},
-		))
-		.child(Show(
-			move || snapshot.with(|s| s.link == Link::Ready && s.waiting > 0),
-			move || {
-				let upload = upload.clone();
-				Button("Deliver now")
-					.class(theme::SECONDARY)
-					.test_id("upload")
-					.on_press(move || upload.send(Command::Upload))
-			},
-		))
 }
 
 #[cfg(companion_ui)]
@@ -2813,47 +2941,54 @@ fn wearables_card(state: &State) -> Element {
 					.test_id("watch-status"),
 				),
 		)
-		.child(Show(
-			move || snapshot.with(|s| s.latest_heart_rate_bpm.is_some() || s.steps_today.is_some()),
-			move || {
-				Text(move || {
-					snapshot.with(|s| {
-						match (s.latest_heart_rate_bpm, s.steps_today) {
-							(Some(bpm), Some(steps)) => {
-								format!("Latest: {bpm} bpm · {steps} steps")
-							}
-							(Some(bpm), None) => format!("Latest: {bpm} bpm"),
-							(None, Some(steps)) => format!("Latest: {steps} steps"),
-							(None, None) => String::new(),
-						}
-					})
-				})
-				.class(theme::MUTED)
-				.test_id("phone-vitals")
-			},
-		))
 		.child(
-			Text(move || {
-				snapshot.with(|s| {
-					if s.ble_devices.is_empty() {
-						"No Bluetooth straps or rings connected".to_owned()
-					} else {
-						format!("Bluetooth sensors: {}", s.ble_devices.join(", "))
-					}
-				})
-			})
-			.class(theme::MUTED)
-			.test_id("ble-status"),
+			View()
+				.child(Show(
+					move || {
+						snapshot
+							.with(|s| s.latest_heart_rate_bpm.is_some() || s.steps_today.is_some())
+					},
+					move || {
+						Text(move || {
+							snapshot.with(|s| {
+								match (s.latest_heart_rate_bpm, s.steps_today) {
+									(Some(bpm), Some(steps)) => {
+										format!("Latest: {bpm} bpm · {steps} steps")
+									}
+									(Some(bpm), None) => format!("Latest: {bpm} bpm"),
+									(None, Some(steps)) => format!("Latest: {steps} steps"),
+									(None, None) => String::new(),
+								}
+							})
+						})
+						.class(theme::MUTED)
+						.class("mb-1")
+						.test_id("phone-vitals")
+					},
+				))
+				.child(
+					Text(move || {
+						snapshot.with(|s| {
+							if s.ble_devices.is_empty() {
+								"No Bluetooth straps or rings connected".to_owned()
+							} else {
+								format!("Bluetooth sensors: {}", s.ble_devices.join(", "))
+							}
+						})
+					})
+					.class(theme::MUTED)
+					.test_id("ble-status"),
+				),
 		)
 		.child(
 			View()
-				.class("gap-2")
 				.child(Show(
 					move || snapshot.with(|s| s.link == Link::Ready),
 					move || {
 						let push = push.clone();
 						Button("Pair watch with vault")
 							.class(theme::SECONDARY)
+							.class("mb-2")
 							.test_id("push-watch-link")
 							.on_press(move || push.act(Action::PushPairLinkToWatch))
 					},
@@ -2943,7 +3078,7 @@ mod tests {
 		// An empty field explains itself instead of asking the service.
 		tester.tap(&Finder::test_id("connect")).unwrap();
 		tester
-			.get_by_text("Paste the link `quant link` prints first")
+			.get_by_text("Paste a pairing link first. Desktop whelmo makes one under Devices.")
 			.unwrap();
 		assert!(done.lock().unwrap().is_empty());
 
@@ -3058,9 +3193,19 @@ mod tests {
 		tester.pump();
 		tester.get_by_text("Your vault is out of reach").unwrap();
 		tester.get_by_text("The vault is out of reach").unwrap();
+		// The card says why, so the headline above it does not repeat it.
 		tester
-			.get_by_text("The vault did not answer: timed out")
+			.get_by_text(
+				"Readings keep waiting on this phone and go out when it answers. \
+				 192.168.1.4:7717: timed out.",
+			)
 			.unwrap();
+		assert!(
+			tester
+				.query_by_text("The vault did not answer: timed out")
+				.unwrap()
+				.is_none()
+		);
 		// Nothing can be delivered to a vault that is not answering.
 		assert!(tester.query_by_text("Deliver now").unwrap().is_none());
 	}

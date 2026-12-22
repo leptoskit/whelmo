@@ -998,8 +998,7 @@ async fn sync_once(state: &State) {
 			stop_location().await;
 			if !WATCH && problem.is_none() {
 				problem = Some(
-					"Allow location below to record where this phone goes in the background."
-						.to_owned(),
+					"Allow location to record where this phone goes in the background.".to_owned(),
 				);
 			}
 			state.collector.set(problem);

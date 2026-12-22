@@ -220,10 +220,7 @@ fn setting(
 
 /// A card of settings under its heading.
 fn group(title: &str, card: Element) -> Element {
-	View()
-		.class("gap-2")
-		.child(kit::section(None, title, None))
-		.child(card)
+	kit::group(title, None).child(card)
 }
 
 /// A choice that sends one change when picked.

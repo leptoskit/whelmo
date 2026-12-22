@@ -143,7 +143,6 @@ pub(crate) fn vault_segment(state: &State) -> Element {
 	let vault_ui = state.vault_ui;
 	let state_for_body = state.clone();
 	View()
-		.class("gap-5")
 		.child(companion::access_card(
 			state,
 			CompanionCapability::StatsSummary,
@@ -226,9 +225,9 @@ fn range_toolbar(state: &State, active: StatsWindow, show_manage: bool) -> Eleme
 
 fn catalog_view(state: &State, ui: &VaultUiState) -> Element {
 	let sample = state.is_sample();
-	let mut root = View().class("gap-3").child(
+	let mut root = View().class(theme::STACK).child(
 		View()
-			.class("gap-3 p-4 rounded-3xl border border-[#2A2560] bg-[#17143A]")
+			.class(theme::CARD)
 			.child(Text(ui.window.label()).class(theme::HEADING))
 			.child(range_toolbar(state, ui.window, !sample))
 			.children(range_meta(
@@ -382,11 +381,14 @@ fn stream_row(state: &State, stream: &StatsStream) -> Element {
 			.child(
 				View()
 					.class("items-end gap-2")
-					.child(Text(count_text).class(if stream.count > 0 {
-						theme::BADGE_OK
-					} else {
-						theme::BADGE_MUTED
-					}))
+					.child(theme::pill(
+						if stream.count > 0 {
+							theme::Pill::Ok
+						} else {
+							theme::Pill::Muted
+						},
+						count_text,
+					))
 					.child(
 						Button("Open")
 							.class(theme::COMPACT)
@@ -496,7 +498,7 @@ fn detail_view(state: &State, ui: &VaultUiState) -> Element {
 							.class(theme::LABEL)
 							.test_id("detail-count"),
 					)
-					.child(Text(stream.family.clone()).class(theme::BADGE_MUTED)),
+					.child(theme::pill(theme::Pill::Muted, stream.family.clone())),
 			)
 			.child(
 				Text(timing_line)
@@ -603,7 +605,8 @@ fn numeric_channels_card(state: &State, ui: &VaultUiState, channels: &[StatsChan
 }
 
 fn channel_row(channel: &StatsChannel) -> Element {
-	let heading = if channel.unit.is_empty() {
+	// Some channels are named for their unit, such as "bpm".
+	let heading = if channel.unit.is_empty() || channel.unit == channel.name {
 		channel.name.clone()
 	} else {
 		format!("{} ({})", channel.name, channel.unit)
@@ -694,7 +697,7 @@ fn durations_card(
 						View()
 							.class("flex-row items-center justify-between gap-2")
 							.child(Text(name.to_owned()).class(theme::LABEL))
-							.child(Text(group.duration.clone()).class(theme::BADGE_OK)),
+							.child(theme::pill(theme::Pill::Ok, group.duration.clone())),
 					)
 					.child(Text(records).class(theme::CAPTION)),
 			);
@@ -752,7 +755,7 @@ fn range_meta(
 	}
 	Some(
 		View()
-			.class("gap-1 pt-2 border-t border-[#2A2560]")
+			.class("gap-1 pt-4 border-t border-[#2A2560]")
 			.children(range.map(|text| {
 				Text(text)
 					.class(theme::MUTED)
