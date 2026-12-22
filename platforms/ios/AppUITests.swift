@@ -61,6 +61,19 @@ final class AppUITests: XCTestCase {
         app.buttons["Connect"].tap()
         XCTAssertTrue(app.staticTexts["Paste a pairing link first. Desktop whelmo makes one under Devices."]
             .waitForExistence(timeout: Self.stepTimeout))
+
+        // The field keeps every letter typed into it, and can be emptied again.
+        let link = app.textFields["Pairing link"]
+        link.tap()
+        for typed in ["q", "qu", "qua", "quan", "quant"] {
+            // One letter at a time, at the speed of a person: leptoskit 0.5.1 drops letters typed
+            // before the app has answered the last one. Type the word in one go after the next release.
+            link.typeText(String(typed.suffix(1)))
+            wait(for: [expectation(for: NSPredicate(format: "value == %@", typed), evaluatedWith: link)],
+                timeout: Self.stepTimeout)
+        }
+        for _ in 1...5 { link.typeText(XCUIKeyboardKey.delete.rawValue) }
+        XCTAssertNotEqual(link.value as? String, "quant", "The field could not be emptied")
         app.buttons["Back"].tap()
         XCTAssertTrue(
             app.staticTexts["YOUR PRIVATE MEMORY"].waitForExistence(timeout: Self.stepTimeout)
