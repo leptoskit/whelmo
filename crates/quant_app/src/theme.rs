@@ -215,9 +215,17 @@ pub fn switch(
 	test: &str,
 	act: impl Fn(bool) + Send + Sync + 'static,
 ) -> Element {
-	Pressable(label.to_owned())
-		.role(Role::Switch)
-		.aria_checked(on)
+	let control = Pressable(label.to_owned());
+	// leptoskit 0.5.1 gives an iPhone no trait for a switch, so VoiceOver said
+	// only its name. It knows a button, and reads "On" or "Off" as its value.
+	let control = if cfg!(feature = "ios") {
+		control
+			.role(Role::Button)
+			.aria_value_text(if on { "On" } else { "Off" })
+	} else {
+		control.role(Role::Switch).aria_checked(on)
+	};
+	control
 		.class("min-h-[44px] justify-center")
 		.test_id(test)
 		.on_press(move || act(!on))
