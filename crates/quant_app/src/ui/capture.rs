@@ -582,7 +582,6 @@ fn excluded_row(state: &State, app: &AppChoice, first: bool) -> Element {
 		.child(kit::icon_action(
 			Icon::Close,
 			format!("Capture {} again", app.name),
-			false,
 			format!("capture-include-{}", app.id),
 			move || change(&state, CaptureChange::Include { app: id.clone() }),
 		))

@@ -3007,6 +3007,7 @@ checksum = "a64b80020703ae1082e54d8114fa7563861f7914302501991121c0dcb83d27db"
 dependencies = [
  "leptoskit_3d",
  "leptoskit_apm",
+ "leptoskit_aria",
  "leptoskit_auth",
  "leptoskit_axum",
  "leptoskit_bridge",

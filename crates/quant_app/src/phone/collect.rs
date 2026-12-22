@@ -478,11 +478,14 @@ async fn watch_links(state: State) {
 					Some(invite) => {
 						#[cfg(companion_ui)]
 						state.exit_sample_vault();
+						// What went wrong before this link is no longer news.
+						state.problem.set(None);
 						state.invite.set(Some(invite));
 					}
 					None => {
 						state.problem.set(Some(
-							"That link can't be used. Paste the link `quant link` shows instead."
+							"That link can't be used. Make a new one in desktop whelmo, under \
+							 Devices."
 								.to_owned(),
 						));
 					}
