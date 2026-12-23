@@ -1,6 +1,6 @@
 # whelmo desktop app
 
-A desktop app for `quant daemon`, with a panel in the menu bar for quick actions. The daemon does all the capturing; this app shows what it is doing, saves the last few minutes of the rolling audio buffer, pauses and resumes capture, and has a window for everything else, from your history to approving agents. It is built with [leptoskit](https://github.com/leptoskit/leptoskit), and the same app has an Android target, [the phone collector](phone.md).
+A desktop app for `whelmo daemon`, with a panel in the menu bar for quick actions. The daemon does all the capturing; this app shows what it is doing, saves the last few minutes of the rolling audio buffer, pauses and resumes capture, and has a window for everything else, from your history to approving agents. It is built with [leptoskit](https://github.com/leptoskit/leptoskit), and the same app has an Android target, [the phone collector](phone.md).
 
 Opening whelmo opens its window. On a Mac it is in the Dock and in Command-Tab while the window is open, with its menus at the top of the screen. Closing the window leaves whelmo in the menu bar, and **Open whelmo at login** starts it there with no window.
 
@@ -27,7 +27,7 @@ A right click opens a plain menu instead, with the same saves, **Pause for 30 mi
 whelmo also has a tray icon there, with the same panel and menu. The window can be closed and whelmo stays in the tray; opening it again brings back the same copy. "Open whelmo at login" starts it in the tray, with no window.
 
 - **Windows.** A click opens the panel above the taskbar, beside the icon. A right click opens the menu.
-- **Linux.** The desktop draws the icon and its menu, and decides where the panel opens. A desktop without a tray, such as GNOME without the [AppIndicator extension](https://extensions.gnome.org/extension/615/appindicator-support/), has no icon to click. There, closing the window quits whelmo as before. `quant --panel` shows the panel from anywhere, so you can give it a keyboard shortcut in the desktop's settings.
+- **Linux.** The desktop draws the icon and its menu, and decides where the panel opens. A desktop without a tray, such as GNOME without the [AppIndicator extension](https://extensions.gnome.org/extension/615/appindicator-support/), has no icon to click. There, closing the window quits whelmo as before. Starting the app with `--panel` (`.leptoskit/linux/app/quant --panel`) shows the panel from anywhere, so you can give it a keyboard shortcut in the desktop's settings.
 
 The window has ten sections: **Now** (the daemon's version and each capture source), **Capture** (what this Mac records, and what it never does), **History** (everything captured, a day at a time, and deleting any of it), **Calls** (notes and transcripts), **Clips** (play and rename saved moments), **Agents** (approve a pending pairing with the scopes and lookback you choose, deny it, or revoke a grant), **Questions** (what agents asked and answered), **Devices** (set up Touch ID and manage the owner devices that can unlock), **Settings** (light or dark, and opening at login), and **Audit** (the last 50 entries and whether the hash chain verifies).
 
@@ -47,7 +47,7 @@ The Capture tab says what this Mac records, in plain words, with a switch for ea
 - **Screenshots.** On or off, how often (every 5, 10 or 30 seconds, or every minute, when the screen changed), and when: any time, or set hours with an optional weekdays-only switch. Outside those hours the screen source reports "paused: outside screenshot hours".
 - **Never captured.** Skip private browsing windows; the apps that are never captured (password managers from the start), each with **Capture again**; apps used in the last week, to exclude with one tap; and a field to exclude any app by bundle id.
 
-The same settings are JSON under `quant capture show` (`rewind`, `calls`, and `screen.schedule` with `from_hour`, `to_hour` and `days`, 1 for Monday).
+The same settings are JSON under `whelmo capture show` (`rewind`, `calls`, and `screen.schedule` with `from_hour`, `to_hour` and `days`, 1 for Monday).
 
 ### Listening modes
 
@@ -59,9 +59,9 @@ The same settings are JSON under `quant capture show` (`rewind`, `calls`, and `s
 | **Words only**        | Always          | What was said, as text. The sound goes about two hours after it was heard, once written down.  |
 | **Everything**        | Always          | The sound and the text, until you delete them or for 30 days, 90 days or a year. Not silences. |
 
-Set the mode in the window or with `quant capture listen words`; `quant capture listen` alone shows it, and `--keep-days 30` limits how long **Everything** keeps sound. Saving the last minutes and keeping calls work in every mode but **Off**; **Words only** can save back only as far as its sound goes. A change applies to what is heard from then on: it neither brings back sound that was not kept nor deletes sound that was.
+Set the mode in the window or with `whelmo capture listen words`; `whelmo capture listen` alone shows it, and `--keep-days 30` limits how long **Everything** keeps sound. Saving the last minutes and keeping calls work in every mode but **Off**; **Words only** can save back only as far as its sound goes. A change applies to what is heard from then on: it neither brings back sound that was not kept nor deletes sound that was.
 
-Speech is written down on this computer, one minute at a time and a little behind, with Apple's on-device recognizer or a Whisper model. It needs the same [permission or model](#capture-permissions) as saved clips. While something is missing, the Capture tab and `quant capture listen` say what, and sound waits up to its 24 hours for it. When the microphone only picked up the computer's own speakers, the words are kept once.
+Speech is written down on this computer, one minute at a time and a little behind, with Apple's on-device recognizer or a Whisper model. It needs the same [permission or model](#capture-permissions) as saved clips. While something is missing, the Capture tab and `whelmo capture listen` say what, and sound waits up to its 24 hours for it. When the microphone only picked up the computer's own speakers, the words are kept once.
 
 **Everything** uses about 11 MB an hour for each input that is not silent. When the disk has less than 5 GB free, whelmo stops keeping sound past 24 hours and says so on **Now**; it goes on writing down what is said.
 
@@ -89,7 +89,7 @@ or send a recording notice. Get everyone’s permission before recording.
 3. Check **Calls** during the meeting. Refresh after hangup and open a
    recording. Speech recognition runs locally using Apple Speech or a configured
    Whisper model. On Linux and Windows install FFmpeg and whisper.cpp and run
-   `quant capture set --whisper-model /path/to/ggml-model.bin`.
+   `whelmo capture set --whisper-model /path/to/ggml-model.bin`.
 4. **Notes** selects excerpts using English phrases, question marks and
    details such as deadlines and numbers. Review the selections against the
    original speech. Select a passage to open **Transcript** at that line, or
@@ -117,11 +117,11 @@ History shows what whelmo captured on every device, newest first: speech and its
 - **Delete one item.** Each row's three dots open a menu with **Delete**, and so does a right-click where the platform reports one; the first tap asks, the second deletes. Deleting speech, a call, or a moment also deletes the Rewind audio under it, and any summary that quoted it. Deleting a call deletes the audio and transcript kept from it.
 - **Delete a span.** **Delete recent**, at the top of the page, offers the last 15 minutes, the last hour or the last 24 hours. You can also select an hour in the strip and press **Delete this hour**. Each asks first, and leaving the page counts as a no. A span delete takes everything that overlaps it on every device, including the Rewind buffer, input counts, and series readings, so nothing captured then survives at its edges.
 
-The same is available from a terminal: `quant history --from -2h` lists items with their ids, `quant forget <id>…` deletes them, and `quant purge --stream '*' --from <start> --to <end> --overlapping` deletes a span. Deletes are audited (`forget` and `purge`), and SQLite's `secure_delete` overwrites the deleted rows.
+The same is available from a terminal: `whelmo history --from -2h` lists items with their ids, `whelmo forget <id>…` deletes them, and `whelmo purge --stream '*' --from <start> --to <end> --overlapping` deletes a span. Deletes are audited (`forget` and `purge`), and SQLite's `secure_delete` overwrites the deleted rows.
 
 ## Security
 
-- The app is its own client: profile `desktop`, kind `device`, asking once for `audio:write audio:read audio:raw`. It pairs the first time it reaches the daemon and shows the pairing code. Approve it with `quant approve <code>`, or unlock the window and approve "whelmo desktop" under Agents.
+- The app is its own client: profile `desktop`, kind `device`, asking once for `audio:write audio:read audio:raw`. It pairs the first time it reaches the daemon and shows the pairing code. Approve it with `whelmo approve <code>`, or unlock the window and approve "whelmo desktop" under Agents.
 - Approving, denying, revoking, pausing, resuming, and the audit log need an owner session. The window asks for the passphrase in a secure field and sends it to the daemon once; the app keeps only the 15-minute session token, in memory, and never writes the passphrase anywhere. Quitting ends the session.
 - **Touch ID** can open the session instead of the passphrase, once it is set up. The app generates a non-exportable P-256 key in the Secure Enclave (alias `quant-owner`, `.biometryCurrentSet`), enrols only its public half as an owner device labelled "<computer name> Touch ID", and keeps the returned device id in an app-private file — never the key, which stays in the Secure Enclave. Unlocking fetches a single-use challenge from the daemon and signs it after a fingerprint check. Touch ID proves the person is holding this Mac with the fingerprint enrolled, not which person it is: it never replaces the passphrase for anything that changes the passphrase or exports the vault key (the daemon keeps device sessions from enrolling more devices), and it does not help if the vault key itself is lost. A Touch ID unlock the daemon refuses (for example because the 60-second challenge lapsed while the prompt was open) leaves the key alone; only a key macOS invalidates, after the enrolled fingerprints change, is deleted and set up again. The Secure Enclave only creates keys for a properly signed app: an ad-hoc signed development build reports it as unavailable, so set Touch ID up from a build signed with your Apple developer identity.
 - The status line uses `GET /v1/capture/status`, which any approved client may call: which sources run, whether capture is paused, and which permission a stopped source needs. Nothing captured is in it.
@@ -177,8 +177,8 @@ QUANT_HOME=/tmp/q/vault QUANT_CONFIG=/tmp/q/clients .leptoskit/macos/App.app/Con
 
 ### Capture permissions
 
-`quant daemon` opens the microphone, captures the screen and uses on-device
-speech recognition. The standalone `quant` executable embeds its own
+`whelmo daemon` opens the microphone, captures the screen and uses on-device
+speech recognition. The standalone `whelmo` executable embeds its own
 `Info.plist` in `__TEXT,__info_plist`. It uses the LaunchAgent identifier
 `dev.leptoskit.quant.daemon`, the Cargo package version for both version keys,
 and separate purpose strings for Microphone and Speech Recognition. macOS
@@ -186,11 +186,11 @@ handles the Screen Recording prompt separately.
 
 To request Apple Speech permission for saved Rewind clips, uploaded ambient
 audio, and the **Words only** and **Everything** [listening modes](#listening-modes), run the following in a terminal in your Mac login session. Use the same
-installed `quant` executable as the LaunchAgent. If it is outside your `PATH`,
-use its full path in place of `quant`.
+installed `whelmo` executable as the LaunchAgent. If it is outside your `PATH`,
+use its full path in place of `whelmo`.
 
 ```sh
-quant capture authorize-speech
+whelmo capture authorize-speech
 ```
 
 macOS prompts if it has no decision yet. The command reports the permission
@@ -209,14 +209,14 @@ the plist. To inspect an expanded development or release ZIP, use the Xcode
 tools on its signed CLI:
 
 ```sh
-quant=./Quant.app/Contents/MacOS/quant
+whelmo=./Quant.app/Contents/MacOS/whelmo
 stage=$(mktemp -d)
-codesign --verify --strict --verbose=2 -R='identifier "dev.leptoskit.quant.daemon"' "$quant"
-xcrun segedit "$quant" -extract __TEXT __info_plist "$stage/Info.plist"
+codesign --verify --strict --verbose=2 -R='identifier "dev.leptoskit.quant.daemon"' "$whelmo"
+xcrun segedit "$whelmo" -extract __TEXT __info_plist "$stage/Info.plist"
 plutil -lint "$stage/Info.plist"
 plutil -p "$stage/Info.plist"
-"$quant" --version
-"$quant" capture authorize-speech --help
+"$whelmo" --version
+"$whelmo" capture authorize-speech --help
 rm -r "$stage"
 ```
 
@@ -230,24 +230,24 @@ across signed updates in a clean macOS user session. See
 
 Expand the signed release ZIP, then move `Quant.app` into `/Applications`.
 The CLI and daemon share the executable at
-`/Applications/Quant.app/Contents/MacOS/quant`. Installing the bundle only
+`/Applications/Quant.app/Contents/MacOS/whelmo`. Installing the bundle only
 copies files. Vault setup, daemon startup, login enrollment, and capture
 permissions are separate actions you take after installation.
 
 Select your existing vault with `QUANT_HOME` or use the default described
-above. For a new vault, deliberately run `quant init` using the installed CLI.
+above. For a new vault, deliberately run `whelmo init` using the installed CLI.
 Use the following command in a terminal to open a vault interactively,
 including vaults without a keychain-stored key:
 
 ```sh
-/Applications/Quant.app/Contents/MacOS/quant daemon --no-capture
+/Applications/Quant.app/Contents/MacOS/whelmo daemon --no-capture
 ```
 
 Enter the vault passphrase if prompted. When you want capture, start the
 daemon without `--no-capture` and respond to the macOS permission prompts.
 If the vault key is available to the installed executable from the keychain
 and you want capture to start at login, explicitly run the installed
-`quant service install` for that vault. It starts the daemon and enables
+`whelmo service install` for that vault. It starts the daemon and enables
 capture immediately. The menu-bar app's own login setting is independent.
 
 For an upgrade, stop the daemon cleanly and quit the menu-bar app before
@@ -259,10 +259,20 @@ its plist and arguments. Keep the previous signed bundle outside
 daemon as before. For an existing login job pointing to that path, load its
 saved definition again with
 `launchctl bootstrap "gui/$(id -u)" "$HOME/Library/LaunchAgents/dev.leptoskit.quant.daemon.plist"`.
+
+The command inside the bundle was `quant` before it was `whelmo`. A login job
+made by such a bundle points at a file the new one does not have, so enroll it
+again once with
+`/Applications/Quant.app/Contents/MacOS/whelmo service install`, adding the
+`--tcp` address if you use one. Agents registered with the old path need the
+new one too; `whelmo mcp --setup` prints the command. macOS may ask again for
+Microphone, Screen Recording and Speech Recognition, because it ties them to
+the program's path.
+
 If migrating from a development path, re-enroll any desired login entries
 explicitly from the stable path and recheck keychain and capture access.
 The bundle upgrade leaves `QUANT_HOME`, `QUANT_CONFIG`, and keychain items in
-place. The whelmo rename does not change the `Quant.app` bundle path, default
+place. The rename does not change the `Quant.app` bundle path, default
 `Quant` data directories, `QUANT_*` variables, keychain items, login labels, or
 `quant://` links. Use the same settings to open the existing vault.
 
@@ -271,14 +281,14 @@ the same path. If the newer daemon migrated the vault to an incompatible
 format, follow the [vault restore procedure](deployment-plan.md#rollback-decisions)
 before starting the prior daemon. To uninstall, turn off **Open whelmo at
 login** if enabled, quit the app, and use the installed
-`quant service uninstall` if you enrolled the daemon. Stop any manually
+`whelmo service uninstall` if you enrolled the daemon. Stop any manually
 started daemon, then move only `/Applications/Quant.app` to the Trash.
 Keep the vault, client configuration, and keychain items for reinstall or
 recovery.
 
 ### Open at login
 
-**Settings** has an "Open whelmo at login" switch, off by default and never prompted for. Toggling it registers a per-user login entry through `leptoskit_plugin_autostart`: a LaunchAgent at `~/Library/LaunchAgents/dev.leptoskit.quant.plist` pointing at this app's own executable with `--background`, which keeps the window closed, written only when the owner turns it on. The capture daemon installed by `quant service install` uses its own LaunchAgent label (`dev.leptoskit.quant.daemon`, at `~/Library/LaunchAgents/dev.leptoskit.quant.daemon.plist`), so toggling this switch does not interfere with the daemon's entry. The switch reflects the entry actually present, and the app does nothing at first launch. A local build points at its `.leptoskit` path; a signed copy in `/Applications` registers its real location.
+**Settings** has an "Open whelmo at login" switch, off by default and never prompted for. Toggling it registers a per-user login entry through `leptoskit_plugin_autostart`: a LaunchAgent at `~/Library/LaunchAgents/dev.leptoskit.quant.plist` pointing at this app's own executable with `--background`, which keeps the window closed, written only when the owner turns it on. The capture daemon installed by `whelmo service install` uses its own LaunchAgent label (`dev.leptoskit.quant.daemon`, at `~/Library/LaunchAgents/dev.leptoskit.quant.daemon.plist`), so toggling this switch does not interfere with the daemon's entry. The switch reflects the entry actually present, and the app does nothing at first launch. A local build points at its `.leptoskit` path; a signed copy in `/Applications` registers its real location.
 
 ### Snapshots
 

@@ -304,7 +304,7 @@ async fn a_phone_pairs_from_a_link_spools_readings_and_delivers_them() {
 	};
 	let approve = pending.approve.as_deref().unwrap();
 	assert!(
-		approve.starts_with(&format!("quant approve {code}")),
+		approve.starts_with(&format!("whelmo approve {code}")),
 		"{approve}"
 	);
 	for scope in PHONE_SCOPES {

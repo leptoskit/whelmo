@@ -1588,13 +1588,13 @@ fn phone_hello_problem(error: &ClientError, endpoint: &Endpoint) -> String {
 	match error {
 		ClientError::Unreachable { .. } => {
 			format!(
-				"whelmo isn't running. Start it with `quant service install --tcp 0.0.0.0:{port}` \
-				 (or `quant daemon --tcp 0.0.0.0:{port}`), then try again."
+				"whelmo isn't running. Start it with `whelmo service install --tcp \
+				 0.0.0.0:{port}` (or `whelmo daemon --tcp 0.0.0.0:{port}`), then try again."
 			)
 		}
 		error => {
 			format!(
-				"{} · Make sure whelmo serves phones with `quant service install --tcp \
+				"{} · Make sure whelmo serves phones with `whelmo service install --tcp \
 				 0.0.0.0:{port}`, then try again.",
 				problem(error)
 			)
@@ -1605,8 +1605,8 @@ fn phone_hello_problem(error: &ClientError, endpoint: &Endpoint) -> String {
 /// What to do when the daemon has no TLS listener for phones.
 fn local_only(port: u16) -> String {
 	format!(
-		"whelmo is running, but it isn't listening for phones. Run `quant service install --tcp \
-		 0.0.0.0:{port}` (or `quant daemon --tcp 0.0.0.0:{port}`), then try again."
+		"whelmo is running, but it isn't listening for phones. Run `whelmo service install --tcp \
+		 0.0.0.0:{port}` (or `whelmo daemon --tcp 0.0.0.0:{port}`), then try again."
 	)
 }
 
@@ -1665,7 +1665,7 @@ fn pairing_link_with(
 		return Err(
 			"whelmo is listening over TLS, but this daemon didn't report its bind address or \
 			 port, so the app can't verify a pairing link. Update and restart the daemon, or run \
-			 `quant link --host <address> --port <port>` in a terminal."
+			 `whelmo link --host <address> --port <port>` in a terminal."
 				.to_owned(),
 		);
 	};
@@ -1686,7 +1686,7 @@ fn advertised_host_port(
 	let Some((host, port)) = quant_relay::link::split_host_port(advertised) else {
 		return Err(format!(
 			"whelmo reported an unusable network address ({advertised}). Check its `--tcp` \
-			 setting or run `quant link --host <address> --port <port>`."
+			 setting or run `whelmo link --host <address> --port <port>`."
 		));
 	};
 
@@ -1701,8 +1701,8 @@ fn advertised_host_port(
 			lan.map(|host| Some((host, port))).ok_or_else(|| {
 				format!(
 					"This Mac has no network address right now. Join the same network as your \
-					 phone, then try again; `quant link --host <address> --port {port}` can print \
-					 a link for an address you choose."
+					 phone, then try again; `whelmo link --host <address> --port {port}` can \
+					 print a link for an address you choose."
 				)
 			})
 		}
@@ -1717,8 +1717,8 @@ fn loopback_only(host: &str, port: u16) -> String {
 	let bound = quant_relay::link::format_host_port(host, port);
 	format!(
 		"whelmo's network listener is bound only to {bound} (loopback), so a phone cannot reach \
-		 it. Restart it with `quant service install --tcp 0.0.0.0:{port}` (or `quant daemon --tcp \
-		 0.0.0.0:{port}`), then try again."
+		 it. Restart it with `whelmo service install --tcp 0.0.0.0:{port}` (or `whelmo daemon \
+		 --tcp 0.0.0.0:{port}`), then try again."
 	)
 }
 
@@ -2334,7 +2334,7 @@ mod tests {
 		assert!(error.contains("127.0.0.1:9000"), "{error}");
 		assert!(error.contains("loopback"), "{error}");
 		assert!(
-			error.contains("quant service install --tcp 0.0.0.0:9000"),
+			error.contains("whelmo service install --tcp 0.0.0.0:9000"),
 			"{error}"
 		);
 		assert!(!error.contains("quant://link"), "{error}");
@@ -2369,7 +2369,7 @@ mod tests {
 			|| None,
 		)
 		.unwrap_err();
-		assert!(error.contains("quant link --host"), "{error}");
+		assert!(error.contains("whelmo link --host"), "{error}");
 		assert!(!error.contains("quant://link"), "{error}");
 	}
 
@@ -2391,7 +2391,7 @@ mod tests {
 		let mut h = hello(None);
 		h.tls_fingerprint = None;
 		let error = pairing_link(&h, &Endpoint::Unix("/tmp/quant.sock".into())).unwrap_err();
-		assert!(error.contains("quant service install --tcp 0.0.0.0:7717"));
+		assert!(error.contains("whelmo service install --tcp 0.0.0.0:7717"));
 		assert!(!error.contains("quant://link"), "{error}");
 	}
 
@@ -2404,7 +2404,7 @@ mod tests {
 			fingerprint: [0; 32],
 		};
 		let error = pairing_link(&h, &endpoint).unwrap_err();
-		assert!(error.contains("quant service install --tcp 0.0.0.0:9000"));
+		assert!(error.contains("whelmo service install --tcp 0.0.0.0:9000"));
 	}
 
 	#[test]
@@ -2414,7 +2414,7 @@ mod tests {
 			source: std::io::Error::other("gone"),
 		};
 		let text = phone_hello_problem(&error, &Endpoint::Unix("/tmp/quant.sock".into()));
-		assert!(text.contains("quant service install"), "{text}");
+		assert!(text.contains("whelmo service install"), "{text}");
 		assert!(!text.contains("quant://link"), "{text}");
 	}
 

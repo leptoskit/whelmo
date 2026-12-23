@@ -73,7 +73,7 @@ impl Profiles {
 	}
 
 	async fn run(&self, args: &[&str]) -> Output {
-		let mut command = Command::new(env!("CARGO_BIN_EXE_quant"));
+		let mut command = Command::new(env!("CARGO_BIN_EXE_whelmo"));
 		command
 			.env_clear()
 			.env("QUANT_CONFIG", self.dir.path())
@@ -132,7 +132,7 @@ async fn each_entry_point_pairs_the_same_seed_after_a_connection_failure() {
 	for args in ENTRY_POINTS {
 		let output = profiles.run(args).await;
 		assert!(
-			String::from_utf8_lossy(&output.stderr).contains("cannot reach quantd"),
+			String::from_utf8_lossy(&output.stderr).contains("cannot reach whelmod"),
 			"{output:?}"
 		);
 		let path = Identity::path(profiles.dir.path(), args[0]);

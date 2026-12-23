@@ -168,17 +168,17 @@ impl Server {
 				if let Some(path) = &self.setup.identity_path
 					&& let Err(error) = self.client.identity().save(path)
 				{
-					eprintln!("quant: could not save the agent identity: {error}");
+					eprintln!("whelmo: could not save the agent identity: {error}");
 				}
 				eprintln!(
-					"quant: asked the vault to pair this agent. Approve it with `quant approve \
+					"whelmo: asked the vault to pair this agent. Approve it with `whelmo approve \
 					 {}`.",
 					response.pairing_code
 				);
 			}
 			Err(error) => {
 				self.me = None;
-				eprintln!("quant: could not pair yet: {error}");
+				eprintln!("whelmo: could not pair yet: {error}");
 			}
 		}
 	}

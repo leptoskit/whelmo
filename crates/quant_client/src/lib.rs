@@ -191,7 +191,7 @@ impl Endpoint {
 	}
 }
 
-/// A `quant://link?…` pairing link, as `quant link` prints it.
+/// A `quant://link?…` pairing link, as `whelmo link` prints it.
 fn parse_link(text: &str, shaped: bool) -> Result<Endpoint, String> {
 	if !shaped {
 		return Err("not a quant:// link".into());
@@ -232,7 +232,7 @@ pub enum ClientError {
 		error: ApiError,
 	},
 	/// The daemon could not be reached.
-	#[error("cannot reach quantd at {endpoint}: {source}")]
+	#[error("cannot reach whelmod at {endpoint}: {source}")]
 	Unreachable {
 		/// Where we tried.
 		endpoint: String,
@@ -246,7 +246,7 @@ pub enum ClientError {
 	#[error("decode: {0}")]
 	Decode(#[from] serde_json::Error),
 	/// This client has not paired yet.
-	#[error("this identity has not paired with a vault; run `quant pair` first")]
+	#[error("this identity has not paired with a vault; run `whelmo pair` first")]
 	NotPaired,
 }
 

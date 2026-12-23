@@ -313,7 +313,7 @@ fn valid_rid(value: &str) -> bool {
 			.all(|byte| matches!(byte, b'a'..=b'z' | b'2'..=b'7'))
 }
 
-/// Decode the few escapes `quant link` uses, passing bad escapes through.
+/// Decode the few escapes `whelmo link` uses, passing bad escapes through.
 fn percent_decode(text: &str) -> String {
 	let bytes = text.as_bytes();
 	let mut out = Vec::with_capacity(bytes.len());
@@ -2688,7 +2688,7 @@ fn pair_view(state: &State) -> Element {
 					Text("Review the vault before connecting. Or generate a link in a terminal:")
 						.class(theme::MUTED),
 				)
-				.child(theme::code("quant link", "link-command")),
+				.child(theme::code("whelmo link", "link-command")),
 		)
 		.child(
 			View()
@@ -3387,7 +3387,7 @@ mod tests {
 
 	#[test]
 	fn a_waiting_phone_shows_the_code_and_the_command_that_approves_it() {
-		let approve = "quant approve K7QD-M2XA --scope location:write --scope apps:write --scope \
+		let approve = "whelmo approve K7QD-M2XA --scope location:write --scope apps:write --scope \
 		               device:write";
 		let (mut tester, _, done) = harness(Snapshot {
 			headline: "Waiting for approval · K7QD-M2XA".into(),
@@ -3560,7 +3560,7 @@ mod tests {
 		assert_eq!(*done.lock().unwrap(), [Action::ResetStorage]);
 	}
 
-	/// A SHA-256 fingerprint as `quant link` prints it.
+	/// A SHA-256 fingerprint as `whelmo link` prints it.
 	const FINGERPRINT: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
 	fn inbound(addr: &str) -> String {
@@ -4294,7 +4294,7 @@ mod tests {
 				access: StatsAccess::Pending {
 					code: "ABCD-1234".into(),
 				},
-				approve: Some("quant approve ABCD-1234 --scope '*:summary'".into()),
+				approve: Some("whelmo approve ABCD-1234 --scope '*:summary'".into()),
 				problem: None,
 			},
 			ask: quant_model::phone::StatsState {
@@ -4314,7 +4314,7 @@ mod tests {
 			)
 			.unwrap();
 		tester
-			.get_by_text("quant approve ABCD-1234 --scope '*:summary'")
+			.get_by_text("whelmo approve ABCD-1234 --scope '*:summary'")
 			.unwrap();
 
 		// Unreachable / offline state shows distinct offline treatment while
@@ -4349,7 +4349,7 @@ mod tests {
 				CompanionCapability::StatsSummary,
 				CompanionCapability::AskAgents,
 			],
-			approve: "quant approve ABCD-1234 --scope '*:summary' --scope companion:write".into(),
+			approve: "whelmo approve ABCD-1234 --scope '*:summary' --scope companion:write".into(),
 		});
 		state.apply_snapshot(changing);
 		tester.pump();
@@ -4363,7 +4363,7 @@ mod tests {
 			)
 			.unwrap();
 		tester
-			.get_by_text("quant approve ABCD-1234 --scope '*:summary' --scope companion:write")
+			.get_by_text("whelmo approve ABCD-1234 --scope '*:summary' --scope companion:write")
 			.unwrap();
 	}
 

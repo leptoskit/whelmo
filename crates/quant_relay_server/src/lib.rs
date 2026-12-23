@@ -1,5 +1,5 @@
 //! The Quant relay server: a leptoskit backend that joins clients to
-//! `quant daemon` while seeing only TLS bytes.
+//! `whelmo daemon` while seeing only TLS bytes.
 //!
 //! The WebSocket routes and the limits around them come from
 //! `quant_relay::server`, shared with the daemon's tests; this crate adds

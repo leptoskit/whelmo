@@ -2372,7 +2372,7 @@ fn watch_fallback_device_id(phone: DeviceId, watch_name: &str) -> DeviceId {
 /// through a relay; nothing else is accepted, whatever the text says.
 fn endpoint(link: &str) -> Result<Endpoint, String> {
 	if !link.starts_with("quant://link") {
-		return Err("Paste the link `quant link` shows; it starts with quant://link".to_owned());
+		return Err("Paste the link `whelmo link` shows; it starts with quant://link".to_owned());
 	}
 	match Endpoint::parse(link).map_err(|error| format!("That link can't be used: {error}"))? {
 		endpoint @ (Endpoint::Tls { .. } | Endpoint::Relay { .. }) => Ok(endpoint),

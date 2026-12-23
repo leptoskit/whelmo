@@ -1,4 +1,4 @@
-//! `quant rewind`: save moments from the rolling audio buffer.
+//! `whelmo rewind`: save moments from the rolling audio buffer.
 //!
 //! `save` keeps the last 10 minutes, or an explicit range; `list` shows the
 //! saved clips; `export` and `play` fetch one; `status` says how much of
@@ -16,7 +16,7 @@ use quant_client::when;
 
 use crate::Ctx;
 
-/// `quant rewind` actions.
+/// `whelmo rewind` actions.
 #[derive(Subcommand)]
 pub enum RewindAction {
 	/// Save a moment from the rolling buffer as a clip (needs
@@ -42,14 +42,14 @@ pub enum RewindAction {
 	},
 	/// Write a clip's audio to a file (needs `audio:raw`).
 	Export {
-		/// The clip id from `quant rewind list`.
+		/// The clip id from `whelmo rewind list`.
 		clip: String,
 		/// Where to write the `.m4a`.
 		out: std::path::PathBuf,
 	},
 	/// Play a clip through the speakers (needs `audio:raw`).
 	Play {
-		/// The clip id from `quant rewind list`.
+		/// The clip id from `whelmo rewind list`.
 		clip: String,
 	},
 	/// How much of the last day is still buffered, and the disk it uses
@@ -57,7 +57,7 @@ pub enum RewindAction {
 	Status,
 }
 
-/// Run a `quant rewind` action.
+/// Run a `whelmo rewind` action.
 pub async fn run(cx: &Ctx, action: RewindAction) -> Result<()> {
 	match action {
 		RewindAction::Save {

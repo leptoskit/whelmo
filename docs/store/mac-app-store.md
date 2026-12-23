@@ -16,7 +16,7 @@ manual dispatch, download, notarization, public release or CodePush step.
    the profile, executable sandbox, signatures and installer chain, and that
    Apple resume cannot upload. The offline mocks cannot establish those facts.
 2. Audit **this release tree** for sandbox compatibility. Exercise capture,
-   storage, networking and device access without the quant helper or daemon,
+   storage, networking and device access without the whelmo helper or daemon,
    including denied permissions and cold starts. Confirm there is no dependency
    on spawning a CLI, installing a service, unsandboxed access or an extension.
    If any feature needs these, or additional entitlements or privacy prompts,

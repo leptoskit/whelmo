@@ -54,7 +54,7 @@ Commands:
                     (steps that find a control need an Appium server).
   boot [UDID]       Boot a simulator: the one given, or an iPhone one.
   link [LINK]       Put a pairing link on the clipboard to paste into the
-                    app. Without LINK, reads the output of \`quant link\`
+                    app. Without LINK, reads the output of \`whelmo link\`
                     from standard input.
   location LAT,LON  Move the simulator to a place, or \`location clear\`.
   grant             Allow location all the time in the simulator, without
@@ -73,8 +73,8 @@ Environment:
                     for (Xcode, Settings, Accounts). Simulators need none.
 
 Pair with a simulator, which shares this Mac's network:
-  quant service install --tcp 127.0.0.1:$PORT
-  quant link --host 127.0.0.1 | scripts/ios-device.sh link
+  whelmo service install --tcp 127.0.0.1:$PORT
+  whelmo link --host 127.0.0.1 | scripts/ios-device.sh link
 EOF
 }
 
@@ -254,7 +254,7 @@ sanity() {
 copy_link() {
 	local link="${1:-}"
 	if [ -z "$link" ]; then
-		[ -t 0 ] && fail "Give the link, or pipe \`quant link\` into this command."
+		[ -t 0 ] && fail "Give the link, or pipe \`whelmo link\` into this command."
 		link="$(grep -o 'quant://link[^[:space:]]*' | head -n 1 || true)"
 	fi
 	case "$link" in
@@ -268,7 +268,7 @@ copy_link() {
 	else
 		printf '%s' "$link" | pbcopy
 		say "The link is on this Mac's clipboard. With Handoff on for both, paste it into the link field on the iPhone, then tap Connect."
-		say "The iPhone reaches the vault over the network, so make the link with your Mac's address (\`quant link\` without --host 127.0.0.1)."
+		say "The iPhone reaches the vault over the network, so make the link with your Mac's address (\`whelmo link\` without --host 127.0.0.1)."
 	fi
 }
 

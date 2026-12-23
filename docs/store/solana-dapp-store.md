@@ -67,7 +67,7 @@ At this revision, whelmo is not a Solana wallet, dApp or transaction tool. The A
 
 PAIRING PREREQUISITES
 - A whelmo vault and daemon running on your computer and reachable from the phone directly or through a configured relay.
-- A quant://link from quant link on the computer or Connect a phone in desktop whelmo.
+- A quant://link from whelmo link on the computer or Connect a phone in desktop whelmo.
 - Open the link or paste it into whelmo, review the Connect card, tap Connect, then approve the matching code and write scopes on your computer. Opening a link alone does not pair a phone.
 - The app does not scan QR codes or request camera permission; open the link with the phone's camera or another reader.
 

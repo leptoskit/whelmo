@@ -14,7 +14,7 @@
 <key>CFBundleExecutable</key><string>App</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <!--
-  A link `quant link` prints. Opening one only offers Connect; it never pairs
+  A link `whelmo link` prints. Opening one only offers Connect; it never pairs
   or replaces a vault by itself. No camera permission is used.
 -->
 <key>CFBundleURLTypes</key><array><dict>

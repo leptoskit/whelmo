@@ -965,7 +965,7 @@ mod desktop {
 	/// A pairing link for a phone, and the QR code the window draws for it.
 	///
 	/// The link is built with the same `quant_relay::link::Link` writer that
-	/// `quant link` uses: `quant://link?addr=…&fp=…&vault=…`, with relay
+	/// `whelmo link` uses: `quant://link?addr=…&fp=…&vault=…`, with relay
 	/// parameters when the daemon has a relay. The QR code is carried as SVG
 	/// path data over a square module view box so the window draws it
 	/// locally in two vector paths without touching the network.

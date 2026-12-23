@@ -53,8 +53,9 @@ fn require_authorized(status: Status) -> Result<(), &'static str> {
 		Status::Authorized => Ok(()),
 		Status::NotDetermined => {
 			Err(
-				"Speech Recognition permission is undecided. Run `quant capture authorize-speech` \
-				 from a terminal in your Mac login session using the installed daemon executable.",
+				"Speech Recognition permission is undecided. Run `whelmo capture \
+				 authorize-speech` from a terminal in your Mac login session using the installed \
+				 daemon executable.",
 			)
 		}
 		Status::Denied => {
@@ -168,7 +169,7 @@ mod tests {
 		assert!(
 			authorize(Status::NotDetermined, || Ok(Status::NotDetermined))
 				.unwrap_err()
-				.contains("quant capture authorize-speech")
+				.contains("whelmo capture authorize-speech")
 		);
 		assert_eq!(
 			authorize(Status::NotDetermined, || Err("timed out")),
@@ -181,7 +182,7 @@ mod tests {
 		assert!(
 			require_authorized(Status::NotDetermined)
 				.unwrap_err()
-				.contains("quant capture authorize-speech")
+				.contains("whelmo capture authorize-speech")
 		);
 	}
 }

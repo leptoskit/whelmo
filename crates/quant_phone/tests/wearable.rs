@@ -1,5 +1,5 @@
 //! Wearable, BLE, and watch-companion sync flows through the `quant_phone`
-//! worker against a live pinned-TLS `quantd` daemon.
+//! worker against a live pinned-TLS `whelmod` daemon.
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;

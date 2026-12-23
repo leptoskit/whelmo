@@ -48,7 +48,7 @@ Make sense of your life. whelmo for Android is a local, private, and specific ph
 
 PAIRING PREREQUISITES
 - A whelmo vault and daemon running on your computer and reachable from the phone over your local network, or through a configured relay.
-- A quant://link from quant link on the computer or Connect a phone in desktop whelmo.
+- A quant://link from whelmo link on the computer or Connect a phone in desktop whelmo.
 - Open the link on the phone or paste it into whelmo. Review the Connect card, tap Connect, then approve the matching pairing code on your computer with the write scopes you choose. Opening a link alone does not pair a phone; you choose Connect and approve the code.
 - The app does not scan QR codes and requests no camera permission. Use the phone's camera or another QR reader to open the link.
 

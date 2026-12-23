@@ -234,17 +234,17 @@ jobs:
           name: quant-ios-ui-tests
           path: ${{ runner.temp }}/quant-ios-ui.xcresult
           if-no-files-found: ignore
-      - name: Build the quant CLI and daemon
+      - name: Build the whelmo CLI and daemon
         if: matrix.target == 'desktop'
         # The macOS app ships this binary, and the release runbook requires it.
-        run: cargo build --locked --release -p quant_cli --bin quant
+        run: cargo build --locked --release -p quant_cli --bin whelmo
       - name: Package the ad-hoc desktop development build
         if: matrix.target == 'desktop'
         run: |
           set -euo pipefail
           arch=$(uname -m)
           sha=$(git rev-parse HEAD)
-          scripts/package-macos.sh dev .leptoskit/macos/App.app target/release/quant \
+          scripts/package-macos.sh dev .leptoskit/macos/App.app target/release/whelmo \
             "$RUNNER_TEMP/quant-desktop-macos-$arch-$sha-dev.zip"
       - uses: actions/upload-artifact@v4
         if: matrix.target == 'desktop'
@@ -258,7 +258,7 @@ jobs:
         run: |
           set -euo pipefail
           cargo build --locked --release -p quant_cli --bins
-          cp target/release/quant.exe target/release/quantd.exe .leptoskit/windows/app/
+          cp target/release/whelmo.exe target/release/whelmod.exe .leptoskit/windows/app/
           sha=$(git rev-parse HEAD)
           (cd .leptoskit/windows/app && 7z a "$RUNNER_TEMP/quant-desktop-windows-x86_64-$sha-dev.zip" .)
       - uses: actions/upload-artifact@v4
