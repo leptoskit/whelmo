@@ -1,0 +1,95 @@
+name: internal-codepush
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
+      target:
+        type: string
+        required: true
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: whelmo-internal-codepush-${{ inputs.target }}
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    if: >-
+      github.repository == 'leptoskit/whelmo' && github.event_name == 'push' &&
+      github.ref == 'refs/heads/main' && !github.event.forced && !github.event.deleted &&
+      ((inputs.target == 'ios-internal' && vars.IOS_INTERNAL_RUNNER == 'true') ||
+       (inputs.target == 'android-internal' && vars.ANDROID_INTERNAL_RUNNER == 'true'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Reject repository or organization approval defaults
+        if: vars.INTERNAL_ENABLED != '' || vars.INTERNAL_APPROVAL_SHA256 != ''
+        run: exit 1
+      - &checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+      - name: Verify publication before entering private runners
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: bash scripts/release-trigger.sh check
+
+  prepare:
+    needs: validate
+    runs-on:
+      group: whelmo-${{ inputs.target }}-prepare
+      labels: [self-hosted, linux, x64]
+    environment: ${{ inputs.target }}-prepare
+    timeout-minutes: 60
+    env: &internal
+      RELEASE_TAG: ${{ inputs.tag }}
+      INTERNAL_TARGET: ${{ inputs.target }}
+      INTERNAL_ROOT: /srv/whelmo/${{ inputs.target }}
+      INTERNAL_ENABLED: ${{ vars.INTERNAL_ENABLED }}
+      INTERNAL_APPROVAL_SHA256: ${{ vars.INTERNAL_APPROVAL_SHA256 }}
+    outputs:
+      handoff: ${{ steps.candidate.outputs.handoff }}
+    steps:
+      - *checkout
+      - &source
+        name: Recheck original release and previous attempts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/store/internal/delivery.sh history
+      - name: Prepare private evidence for ${{ inputs.target }}
+        id: candidate
+        run: bash scripts/store/internal/delivery.sh prepare
+
+  sign:
+    needs: prepare
+    if: needs.prepare.outputs.handoff != ''
+    runs-on:
+      group: whelmo-${{ inputs.target }}-sign
+      labels: [self-hosted, linux, x64]
+    environment: ${{ inputs.target }}-sign
+    timeout-minutes: 15
+    env: *internal
+    steps:
+      - *checkout
+      - *source
+      - name: Reconstruct and authorize exact candidate without secrets
+        id: plan
+        env:
+          INTERNAL_HANDOFF: ${{ needs.prepare.outputs.handoff }}
+        run: bash scripts/store/internal/delivery.sh preflight
+      - name: Deliver internal revision for ${{ inputs.target }}
+        if: steps.plan.outputs.deliver == 'true'
+        env:
+          INTERNAL_HANDOFF: ${{ needs.prepare.outputs.handoff }}
+          OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
+        run: bash scripts/store/internal/delivery.sh deliver

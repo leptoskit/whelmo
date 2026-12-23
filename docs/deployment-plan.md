@@ -164,8 +164,11 @@ original run ID and review evidence together. Resume only from the same bytes.
 The separate [Mac App Store review path](store/mac-app-store.md) is off until
 the CLI, owner sandbox audit, listing, protected runners and custody are ready.
 Record the macOS tree, profile and entitlements hashes, PKG digest and review
-receipt independently of the Developer ID download. CodePush and customer
-rollout remain separate gates.
+receipt independently of the Developer ID download. Keep [internal mobile
+delivery](store/internal-codepush.md) disabled until dedicated internal
+natives have shipped and the owner has approved the SDK, private origin,
+evidence and opt-in cohort. Keep global CodePush off. Customer rollout
+remains a separate gate.
 
 ### Update before freezing
 
