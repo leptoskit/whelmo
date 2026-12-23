@@ -233,3 +233,142 @@ done
 echo 'exit 127' >bin/lk
 if plan ios 2>log; then fail 'missing CLI did not fail closed'; fi
 echo 'ok - exact bootstrap echoes, unavailable CLI, OTA, rejection and invalid plans'
+
+# The release gate above created a real disposable merge history and stable tag.
+# Keep the approved request and its evidence outside that checkout.
+private=$(mktemp -d)
+private=$(cd "$private" && pwd -P)
+trap 'rm -rf "$work" "$private"' EXIT
+cat >bin/lk <<'MOCK'
+#!/usr/bin/env bash
+set -euo pipefail
+[[ $# == 8 && $1 == release && $2 == plan && $3 == --input &&
+	$5 == --request-sha256 && $6 == "$STORE_REQUEST_SHA256" &&
+	$7 == --merged-commit && $8 == "$GITHUB_SHA" && $8 == "$(git rev-parse HEAD)" &&
+	$(shasum -a 256 <"$4" | awk '{print $1}') == "$6" ]]
+jq -e --arg tree "$(git rev-parse 'HEAD^{tree}')" '.candidate.commit == ("tree:"+$tree)' "$4" >/dev/null
+echo called >>plan-calls
+if [[ ${NATIVE_PATCH:-} == true ]]; then
+	echo 'native changes cannot ship as a guest patch' >&2
+	exit 1
+fi
+jq --arg sha "$8" '
+	.candidate.commit=$sha |
+	if .previous == null then del(.previous) else . end |
+	if .shipped != null and .shipped.evidence == null then del(.shipped.evidence) else . end |
+	if .previous != null and .previous.evidence == null then del(.previous.evidence) else . end |
+	. + {route:"store",release_id:"mock",reasons:["unknown evidence"]}' "$4" |
+	jq -f plan-echo
+MOCK
+echo . >plan-echo
+for revision in shipped previous; do
+	mkdir -p "$revision/native"
+	printf '{"fixture":"%s"}\n' "$revision" >"$revision/receipt.json"
+	for file in native/inputs.json host.json runtime.json app.wasm data.json codepush.json; do
+		printf 'fixture\n' >"$revision/$file"
+	done
+done
+hash() { shasum -a 256 <"$1" | awk '{print $1}'; }
+jq -n --arg tree "$(git rev-parse 'HEAD^{tree}')" --arg native "$(git rev-parse HEAD~3)" \
+	--arg guest "$(git rev-parse HEAD~2)" --arg native_sha "$(hash shipped/receipt.json)" --arg guest_sha "$(hash previous/receipt.json)" '
+	{app_id:"dev.leptoskit.quant",target:"ios",platform:"ios",distribution:"app-store",intent:"minor",
+	candidate:{commit:("tree:"+$tree),version:"1.0.1",build:2},
+	shipped:{commit:$native,version:"1.0.0",build:1,evidence:{path:"shipped/receipt.json",sha256:$native_sha}},
+	previous:{commit:$guest,version:"1.0.0",build:1,evidence:{path:"previous/receipt.json",sha256:$guest_sha}}}' >approved
+archive_plan() {
+	jq "$1" approved >fixture-request
+	STORE_REQUEST_SHA256=$(hash fixture-request)
+	export STORE_REQUEST_SHA256
+	archive="$private/requests/app-store/$STORE_REQUEST_SHA256"
+	mkdir -p "$archive"
+	cp fixture-request "$archive/request.json"
+	cp -R shipped previous "$archive/"
+}
+protected_plan() { bash "$ROOT/scripts/release-plan.sh" ios app-store "$private"; }
+reject_plan() {
+	if protected_plan >log 2>&1; then fail "approved an invalid review request: $1"; fi
+}
+archive_plan '.intent="bootstrap" | .shipped=null | del(.previous)'
+protected_plan
+archive_plan 'del(.previous,.shipped.evidence)'
+protected_plan
+archive_plan '.previous=null | .shipped.evidence=null'
+protected_plan
+archive_plan '.previous.evidence=null | .shipped.evidence=null'
+protected_plan
+archive_plan .
+protected_plan
+echo 'ok - explicit bootstrap, omitted optional fields and distinct shipped/previous receipt pins'
+: >plan-calls
+STORE_REQUEST_SHA256='' reject_plan missing-digest
+WHELMO_RELEASE_PLAN=false reject_plan disabled
+OP_SERVICE_ACCOUNT_TOKEN=fixture reject_plan credentials
+private="$PWD" reject_plan checkout
+echo "$GITHUB_SHA" >.git/shallow
+reject_plan shallow
+rm .git/shallow
+printf ' ' >>"$archive/request.json"
+reject_plan raw-digest
+cp fixture-request "$archive/request.json"
+mv "$private/requests" "$private/original"
+ln -s original "$private/requests"
+reject_plan linked-archive-parent
+rm "$private/requests"
+mv "$private/original" "$private/requests"
+for path in shipped previous/receipt.json shipped/native previous/app.wasm; do
+	mv "$archive/$path" saved
+	ln -s "$PWD/$path" "$archive/$path"
+	reject_plan "linked $path"
+	rm "$archive/$path"
+	mv saved "$archive/$path"
+done
+rm "$archive/previous/receipt.json"
+reject_plan missing-guest-receipt
+cp previous/receipt.json "$archive/previous/"
+echo corrupt >>"$archive/previous/receipt.json"
+reject_plan changed-guest-receipt
+cp previous/receipt.json "$archive/previous/"
+echo corrupt >>"$archive/shipped/receipt.json"
+reject_plan changed-native-receipt
+cp shipped/receipt.json "$archive/shipped/"
+rm "$archive/request.json"
+ln -s "$PWD/fixture-request" "$archive/request.json"
+reject_plan request-link
+rm "$archive/request.json"
+for path in 'receipt.json' 'shipped/other.json' 'shipped/receiptXjson' '/shipped/receipt.json' \
+	'../receipt.json' './receipt.json' 'previous/../shipped/receipt.json' 'shipped//receipt.json' \
+	'shipped/native/receipt.json' '.hidden/receipt.json' 'shipped./receipt.json' 'ship ped/receipt.json'; do
+	archive_plan ".shipped.evidence.path=\"$path\""
+	reject_plan "$path"
+	grep -q 'invalid request' log || fail "unsafe path passed request validation: $path"
+done
+archive_plan '.previous.evidence=.shipped.evidence'
+reject_plan shared-directory
+archive_plan '.previous.evidence=.shipped.evidence | .previous.evidence.path="SHIPPED/receipt.json"'
+reject_plan case-alias
+grep -q 'invalid request' log || fail 'case alias passed request validation'
+echo 'ok - linked evidence folders and files, traversal, duplicate directories and tampered receipts rejected'
+for edit in '.intent="bootstrap"' 'del(.shipped)' '.shipped=null' '.intent="auto"' '.target="desktop"' \
+	'.platform="macos"' '.distribution="google-play"' '.app_id="other"' '.candidate.version="1.0.2"' \
+	'.candidate.build=3' '.candidate.commit=env.GITHUB_SHA' '.candidate.commit="tree:1234"' \
+	'.shipped.commit=env.GITHUB_SHA' '.previous.commit=env.HEAD_SHA' '.shipped.build=2' \
+	'.previous.evidence.path="../receipt.json"' \
+	'.shipped.evidence.sha256="invalid"' '.,.'; do
+	archive_plan "$edit"
+	reject_plan "$edit"
+done
+[[ ! -s plan-calls ]] || fail 'invalid request reached the CLI'
+echo 'ok - missing approval, stale identity, shallow or unrelated history and unsafe evidence rejected before planning'
+archive_plan '.intent="patch"'
+NATIVE_PATCH=true reject_plan native-patch
+grep -q 'native changes' log || fail 'native patch rejection must come from the planner'
+archive_plan .
+for edit in '.route="ota"' '.route="reject"' '.release_id=""' 'del(.reasons)' '.reasons="bad"' \
+	'.intent="major"' '.previous=null' '.previous.evidence.sha256="changed"' '.shipped.version="0.1.0"' \
+	'del(.previous.evidence)' 'del(.shipped.evidence)' '.shipped.evidence.path="previous/receipt.json"' \
+	'.candidate.commit="other"' '.shipped.commit=env.GITHUB_SHA' '.candidate.build=3' 'del(.shipped)' \
+	'.distribution="direct"' '.app_id="other"' '.,.'; do
+	echo "$edit" >plan-echo
+	reject_plan "$edit"
+done
+echo 'ok - invalid native patch, malformed plan, OTA, reject and changed request echoes blocked'

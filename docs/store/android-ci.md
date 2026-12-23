@@ -275,7 +275,7 @@ run's public evidence and rotate any exposed credential.
 
 **Inactive.** Keep both opt-ins and private runner selectors unset. The
 checked-in CLI 0.5.1 is blocked. Before activation, review and pin a released
-CLI and matching SDK in the installer, verify the planner and both artifact
+CLI and matching SDK on the protected images, verify the planner and both artifact
 commands against fixtures, and test the runner trust and recovery policy.
 The two stores can run together or independently. The manual dry run cannot
 enter either path. Neither path handles Wear OS.
@@ -299,7 +299,10 @@ enter either path. Neither path handles Wear OS.
 2. Supply root-owned immutable `/etc/whelmo/play.json` or
    `/etc/whelmo/solana.json` on both runners for the store. The JSON lock
    contains `lk_version` (stable X.Y.Z) and `lk_sha256` of the installed
-   executable. Pin JDK 17 with jar and jarsigner, Android build-tools 36.0.0
+   executable. Preinstall identical `lk` and `leptoskit` executables, MonoSecret
+   0.5.4 and 1Password CLI 2.41.1. Preinstall the pinned Rust and Android
+   SDK components on signing runners, including the NDK with `ANDROID_NDK_HOME`
+   set. Protected review skips the signing-only download steps. Pin JDK 17 with jar and jarsigner, Android build-tools 36.0.0
    with aapt, aapt2 and apksigner on PATH, and bundletool 1.18.3 with
    `BUNDLETOOL_JAR` pointing to the root-owned jar matching the workflow hash.
    For Play, pin `play_config_sha256` of root-owned `/etc/whelmo/play.toml`.
@@ -355,10 +358,14 @@ review opt-ins and approvals are rejected.
 
 - Set `WHELMO_RELEASE_PLAN=true` and either `ANDROID_PLAY_REVIEW=true` or
   `ANDROID_SOLANA_REVIEW=true`. Before signing and again at delivery each
-  store requires a matching bootstrap plan for `dev.leptoskit.quant`, target
+  store requires a matching approved plan for `dev.leptoskit.quant`, target
   and platform `android`, and its own distribution. Play requires
   `google-play` and Solana requires `solana-dapp-store`. The CLI pin must
   support the selected distribution. Cross-store plans fail closed.
+- Follow [approved store requests](../release.md#approved-store-requests).
+  Set `ANDROID_PLAY_REQUEST_SHA256` or `ANDROID_SOLANA_REQUEST_SHA256` in
+  both environments for that store. Use the same digest as REQUEST_SHA256
+  in its approval and retain the request archive beside the custody slots.
 - For Solana set `ANDROID_PLAY_APP_CERT_SHA256`,
   `ANDROID_SOLANA_APP_MINT`, `ANDROID_SOLANA_PUBLISHER` and
   `ANDROID_SOLANA_WHATS_NEW`. The APK signer must differ from both Play
@@ -373,8 +380,8 @@ review opt-ins and approvals are rejected.
   a store after reconciliation. Never generate consent automatically.
 
 ```text
-confirmed:play:dev.leptoskit.quant:v<VERSION>:<BUILD>:tree:<TREE>:lock:<LOCK>:<UPLOAD>:production-exists:declarations:managed-publishing-on:review-only
-confirmed:solana:dev.leptoskit.quant:v<VERSION>:<BUILD>:tree:<TREE>:lock:<LOCK>:<APK>:<UPLOAD>:<PLAY_APP>:<MINT>:<PUBLISHER>:<NOTES_SHA256>:eligible:first-listing:kyb:wallet-funded:spend-approved:app-nft:release-approved:public-on-approval
+confirmed:play:dev.leptoskit.quant:v<VERSION>:<BUILD>:tree:<TREE>:lock:<LOCK>:<UPLOAD>:production-exists:declarations:managed-publishing-on:review-only:request:<REQUEST_SHA256>
+confirmed:solana:dev.leptoskit.quant:v<VERSION>:<BUILD>:tree:<TREE>:lock:<LOCK>:<APK>:<UPLOAD>:<PLAY_APP>:<MINT>:<PUBLISHER>:<NOTES_SHA256>:eligible:first-listing:kyb:wallet-funded:spend-approved:app-nft:release-approved:public-on-approval:request:<REQUEST_SHA256>
 ```
 
 ### Retry and recovery

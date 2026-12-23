@@ -152,7 +152,10 @@ merge on main publishes and calls the protected signing workflows.
 Each platform queues signing by SHA separately from manual runs.
 Record the PR, CI run, release and per-job results,
 and follow [release recovery](release.md#verification-and-recovery) for retries.
-The optional bootstrap planner stays off until the pinned CLI supports it.
+Keep review off until the pinned CLI supports [approved store requests](release.md#approved-store-requests).
+Record the request SHA-256, shipped native and previous guest commits, archived
+evidence digests, intent and store plan for each destination. Confirm actual
+availability before advancing its baseline. Pending uploads and tags do not count.
 Signing ends at verification by default. The optional [protected iOS review
 handoff](store/ios-ci.md#protected-app-review) requires a compatible pinned CLI,
 a store plan, owner declarations bound to the reviewed release PR tree before
