@@ -1,48 +1,89 @@
 # whelmo desktop app
 
-A menu-bar remote control for `quant daemon`. The daemon does all the capturing; this app shows what it is doing, saves the last few minutes of the rolling audio buffer, pauses and resumes capture, and opens a small window to approve agents and read the audit log. It is built with [leptoskit](https://github.com/leptoskit/leptoskit), and the same app has an Android target, [the phone collector](phone.md).
+A desktop app for `quant daemon`, with a panel in the menu bar for quick actions. The daemon does all the capturing; this app shows what it is doing, saves the last few minutes of the rolling audio buffer, pauses and resumes capture, and has a window for everything else, from your history to approving agents. It is built with [leptoskit](https://github.com/leptoskit/leptoskit), and the same app has an Android target, [the phone collector](phone.md).
+
+Opening whelmo opens its window. On a Mac it is in the Dock and in Command-Tab while the window is open, with its menus at the top of the screen. Closing the window leaves whelmo in the menu bar, and **Open whelmo at login** starts it there with no window.
 
 It is meant to cost nothing while it sits in the menu bar: no Dock icon, no window until you open one, and a status check every 60 seconds (every 10 while the menu or window is open), with the thread asleep in between.
 
 ## What it does
 
-The menu-bar menu:
+Click whelmo in the menu bar and a small panel slides down from it. The window stays closed, and what you were doing stays in front. In the panel:
 
-- A status line, such as "Recording · 4 sources", "Paused until 15:30", or "Waiting for approval · K7QD-M2XA".
+- What whelmo is doing, such as "Recording · 4 sources" or "Paused until 15:30", with a **Recording** switch.
+- **Save the last 5, 15, 30 or 60 minutes, 100 minutes, or 3 hours** of the rolling audio buffer, with one press. When nothing was recorded in that window, it says so.
+- **Pause for 15, 30 or 60 minutes**. Pausing and resuming need an owner session, so a locked vault asks for its passphrase right there.
+- **Rewind**, **Words only** or **Everything**: how much whelmo keeps of what it hears from now on ([listening modes](#listening-modes)). This also needs an owner session. **Only during calls** and **Off** are in the window's Capture page; while one of them is on, the panel says so.
 - A warning for each macOS permission a source is waiting for, which opens the right pane of System Settings.
-- **Save the last 5, 15, 30, or 60 minutes** of the rolling audio buffer. When nothing was recorded in that window, it says so.
-- **Pause for 30 minutes**, **1 hour**, or **until resumed**; or **Resume**.
-- **Open whelmo…** and **Quit whelmo**.
+- The latest two clips, to play.
+- **Open whelmo** and **Quit**.
 
-The window has nine sections: **Now** (the daemon's version, each capture source, and the "Open whelmo at login" switch), **Capture** (what this Mac records, and what it never does), **History** (everything captured, a day at a time, and deleting any of it), **Calls** (notes and transcripts), **Clips** (play and rename saved moments), **Agents** (approve a pending pairing with the scopes and lookback you choose, deny it, or revoke a grant), **Questions** (what agents asked and answered), **Devices** (set up Touch ID and manage the owner devices that can unlock), and **Audit** (the last 50 entries and whether the hash chain verifies).
+A second click, a click anywhere else, Escape, or going to another app or Space puts it away. Its interface starts with the first click and is kept, so later openings are immediate.
+
+A right click opens a plain menu instead, with the same saves, **Pause for 30 minutes**, **1 hour** or **until resumed**, **Resume**, **Open whelmo…** and **Quit whelmo**.
+
+### On Windows and Linux
+
+whelmo also has a tray icon there, with the same panel and menu. The window can be closed and whelmo stays in the tray; opening it again brings back the same copy. "Open whelmo at login" starts it in the tray, with no window.
+
+- **Windows.** A click opens the panel above the taskbar, beside the icon. A right click opens the menu.
+- **Linux.** The desktop draws the icon and its menu, and decides where the panel opens. A desktop without a tray, such as GNOME without the [AppIndicator extension](https://extensions.gnome.org/extension/615/appindicator-support/), has no icon to click. There, closing the window quits whelmo as before. `quant --panel` shows the panel from anywhere, so you can give it a keyboard shortcut in the desktop's settings.
+
+The window has ten sections: **Now** (the daemon's version and each capture source), **Capture** (what this Mac records, and what it never does), **History** (everything captured, a day at a time, and deleting any of it), **Calls** (notes and transcripts), **Clips** (play and rename saved moments), **Agents** (approve a pending pairing with the scopes and lookback you choose, deny it, or revoke a grant), **Questions** (what agents asked and answered), **Devices** (set up Touch ID and manage the owner devices that can unlock), **Settings** (light or dark, and opening at login), and **Audit** (the last 50 entries and whether the hash chain verifies).
+
+### Light and dark
+
+**Settings** sets how whelmo looks: **Auto** (the same as the computer), **Light** or **Dark**. The choice is whelmo's own. It never changes the computer's setting, so whelmo can be light on a dark desktop, or dark on a light one. It is kept in `desktop.appearance.json` beside the app's identity file, and a new install matches the computer.
+
+Every colour has a light and a dark value in `crates/quant_app/src/palette.rs`. Name one in a class through `tint!`, as in `tint!("bg-card text-muted")`, rather than writing a hex colour. Tests in that file and in `ui.rs` and `phone.rs` check that every word can be read in both.
 
 ### Capture
 
 The Capture tab says what this Mac records, in plain words, with a switch for each part. It needs an owner session, like every change to capture, and each switch saves straight to the daemon; the tab redraws from what the daemon stored, so it never shows a setting whelmo is not using.
 
 - **Pause** for 15 minutes, an hour, or until you resume, from the top of the tab.
-- **Listening.** **Rewind** keeps the last 24 hours of sound (choose the microphone, what the Mac plays, or both). The **Listener** transcribes speech near the Mac as it happens. A note beside them says that people nearby are recorded too.
+- **Listening.** One choice for how much of what it hears whelmo keeps ([below](#listening-modes)), and whether it hears the microphone, what the Mac plays, or both. A note says that people nearby are recorded too.
 - **Calls.** **Notice calls** watches which app holds the microphone (Zoom, FaceTime and calls relayed from an iPhone, Teams, Slack, WhatsApp, Discord, Webex, Telegram, Signal and others, plus Meet or Zoom in a browser when **Calls in a browser** is on). It reads only Core Audio's list of processes that are recording, never audio, and needs macOS 14.2 or later. Each call becomes a `comms.call` record. With **Keep call audio and a transcript** on (the default), the call's stretch of the Rewind buffer, from 5 seconds before it was noticed to 2 seconds after it ended, is saved as an `audio.clip` titled "Call on Zoom" and transcribed on the Mac. The microphone and what the Mac played are mixed into one file, so both sides are heard. Calls under 20 seconds are ignored. If Rewind is off or paused, the call is still listed, marked **Not recorded** with the reason. A note beside the switches covers consent: in many places everyone on a call must agree before it is recorded.
 - **Screenshots.** On or off, how often (every 5, 10 or 30 seconds, or every minute, when the screen changed), and when: any time, or set hours with an optional weekdays-only switch. Outside those hours the screen source reports "paused: outside screenshot hours".
 - **Never captured.** Skip private browsing windows; the apps that are never captured (password managers from the start), each with **Capture again**; apps used in the last week, to exclude with one tap; and a field to exclude any app by bundle id.
 
-The same settings are JSON under `quant capture show` (`calls`, and `screen.schedule` with `from_hour`, `to_hour` and `days`, 1 for Monday).
+The same settings are JSON under `quant capture show` (`rewind`, `calls`, and `screen.schedule` with `from_hour`, `to_hour` and `days`, 1 for Monday).
+
+### Listening modes
+
+| Mode                  | When it listens | What is kept                                                                                   |
+| --------------------- | --------------- | ---------------------------------------------------------------------------------------------- |
+| **Off**               | Never           | Nothing. Calls are noticed, but not recorded.                                                  |
+| **Only during calls** | During calls    | Each call's sound and transcript.                                                              |
+| **Rewind** (default)  | Always          | Nothing, unless you save a moment or a call is kept. Sound deletes itself after 24 hours.      |
+| **Words only**        | Always          | What was said, as text. The sound goes about two hours after it was heard, once written down.  |
+| **Everything**        | Always          | The sound and the text, until you delete them or for 30 days, 90 days or a year. Not silences. |
+
+Set the mode in the window or with `quant capture listen words`; `quant capture listen` alone shows it, and `--keep-days 30` limits how long **Everything** keeps sound. Saving the last minutes and keeping calls work in every mode but **Off**; **Words only** can save back only as far as its sound goes. A change applies to what is heard from then on: it neither brings back sound that was not kept nor deletes sound that was.
+
+Speech is written down on this computer, one minute at a time and a little behind, with Apple's on-device recognizer or a Whisper model. It needs the same [permission or model](#capture-permissions) as saved clips. While something is missing, the Capture tab and `quant capture listen` say what, and sound waits up to its 24 hours for it. When the microphone only picked up the computer's own speakers, the words are kept once.
+
+**Everything** uses about 11 MB an hour for each input that is not silent. When the disk has less than 5 GB free, whelmo stops keeping sound past 24 hours and says so on **Now**; it goes on writing down what is said.
+
+History shows each conversation as one row, with **Show all** for the full text and **Play** when its sound was kept. Deleting the row deletes the text and the sound under it.
+
+These modes replace the **Listener** switch. A Listener that was already on keeps running until you turn it off or pick a mode.
 
 ### Call notes
 
 Use your usual calling app, microphone and camera. whelmo does not join the room
 or send a recording notice. Get everyone’s permission before recording.
 
-1. In **Capture**, select **Rewind only during calls** for call-only buffering
-   (`rewind.calls_only`, off by default) and leave **Listener** off. Listener
-   and screenshots run independently. Rewind opens the selected inputs on a
+1. In **Capture**, select **Only during calls** (`rewind.calls_only`) if
+   whelmo should not listen outside calls. Screenshots run independently. It
+   opens the selected inputs on a
    positive microphone poll and closes them on the first miss or error. The
    usual two-second polling interval and device startup can miss opening words
    or include a little sound after hangup. There is no lead-in. Even short
-   calls can leave temporary chunks until Rewind expiry. The 20-second minimum
+   calls can leave temporary chunks for up to 24 hours. The 20-second minimum
    applies to the saved call.
-2. Enable **Notice calls**, **Keep call audio and a transcript** and
-   **Rewind**. Choose both inputs to hear both sides. Enable **Calls in a
+2. Enable **Notice calls** and **Keep call audio and a transcript**, with any
+   listening mode but **Off**. Choose both inputs to hear both sides. Enable **Calls in a
    browser** for Meet, Zoom or Teams in a tab. Any matching app using the
    microphone can trigger detection, including browser dictation.
 3. Check **Calls** during the meeting. Refresh after hangup and open a
@@ -73,8 +114,8 @@ controls. Use a span deletion to remove everything from that time.
 History shows what whelmo captured on every device, newest first: speech and its transcript, calls (with their transcript, a **Recorded** or **Not recorded** badge, and **Play** when the audio was kept), saved moments, screenshots (a run of screenshots of one app folds into one row), which apps were in front, where the phone was, and readings. It needs an owner session, because it is unredacted, and locking the window drops it from memory.
 
 - **Find.** Step through the days with the arrows (up to 60 days back), tap an hour in the strip to narrow to it, filter by kind, or search what was said, typed or on screen.
-- **Delete one item.** Each row has **Delete**; the first tap asks, the second deletes. Deleting speech, a call, or a moment also deletes the Rewind audio under it, and any summary that quoted it. Deleting a call deletes the audio and transcript kept from it.
-- **Delete a span.** **Forget the last 15 minutes**, **hour**, or **24 hours**, or select an hour and **Delete this hour**. A span delete takes everything that overlaps it on every device, including the Rewind buffer, input counts, and series readings, so nothing captured then survives at its edges.
+- **Delete one item.** Each row's three dots open a menu with **Delete**, and so does a right-click where the platform reports one; the first tap asks, the second deletes. Deleting speech, a call, or a moment also deletes the Rewind audio under it, and any summary that quoted it. Deleting a call deletes the audio and transcript kept from it.
+- **Delete a span.** **Delete recent**, at the top of the page, offers the last 15 minutes, the last hour or the last 24 hours. You can also select an hour in the strip and press **Delete this hour**. Each asks first, and leaving the page counts as a no. A span delete takes everything that overlaps it on every device, including the Rewind buffer, input counts, and series readings, so nothing captured then survives at its edges.
 
 The same is available from a terminal: `quant history --from -2h` lists items with their ids, `quant forget <id>…` deletes them, and `quant purge --stream '*' --from <start> --to <end> --overlapping` deletes a span. Deletes are audited (`forget` and `purge`), and SQLite's `secure_delete` overwrites the deleted rows.
 
@@ -90,13 +131,13 @@ The same is available from a terminal: `quant history --from -2h` lists items wi
 
 | Path                   | What it is                                                                                                                                                  |
 | ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `quant_service`        | Native Rust: the worker thread with the signed `quant_client` and the owner session, the menu-bar item (`leptoskit_plugin_tray`), and the window's service. |
-| `quant_app`            | The window, a leptoskit Wasm guest written with builder calls. It only talks to `quant_service`.                                                            |
+| `quant_service`        | Native Rust: the worker thread with the signed `quant_client` and the owner session, the menu-bar item (`leptoskit_plugin_tray`), and the service both views talk to. |
+| `quant_app`            | The window and the panel, a leptoskit Wasm guest written with builder calls. It only talks to `quant_service`.                                              |
 | `quant_model`          | What the window and the service say to each other.                                                                                                          |
 | `platforms/macos/`     | The shared AppKit host and the build hook that generates each target's Info.plist before signing.                                                          |
 | `assets/tray/icon.png` | The menu-bar icon: the whelmo mark as a black-on-transparent template image, 36 × 36 pixels (18 points at 2×), drawn from `assets/brand/mono.svg`.         |
 
-The desktop host launches as an AppKit accessory and starts the resident core in `quant_service`, which owns the status item and the daemon worker thread. The window's guest is created the first time the window opens and reaches the core through a leptoskit app service (`rust-service-factory`), so an app that stays in the menu bar never loads it.
+The desktop host launches as an AppKit accessory and starts the resident core in `quant_service`, which owns the status item and the daemon worker thread. The window's guest is created the first time the window opens and reaches the core through a leptoskit app service (`rust-service-factory`), so an app that stays in the menu bar never loads it. The panel is a second guest of the same module, created the first time the panel opens. The service tells each guest which of the two to draw.
 
 ## Build and run
 
@@ -143,8 +184,8 @@ speech recognition. The standalone `quant` executable embeds its own
 and separate purpose strings for Microphone and Speech Recognition. macOS
 handles the Screen Recording prompt separately.
 
-To request Apple Speech permission for saved Rewind clips and uploaded ambient
-audio, run the following in a terminal in your Mac login session. Use the same
+To request Apple Speech permission for saved Rewind clips, uploaded ambient
+audio, and the **Words only** and **Everything** [listening modes](#listening-modes), run the following in a terminal in your Mac login session. Use the same
 installed `quant` executable as the LaunchAgent. If it is outside your `PATH`,
 use its full path in place of `quant`.
 
@@ -153,8 +194,9 @@ quant capture authorize-speech
 ```
 
 macOS prompts if it has no decision yet. The command reports the permission
-result for that invocation and exits without opening the vault or recording
-audio. If access was denied, check **System Settings → Privacy & Security →
+result for that invocation, transcribes a sentence made by the Mac's own voice
+to show that it works, and exits without opening the vault or recording audio.
+If access was denied, check **System Settings → Privacy & Security →
 Speech Recognition** for the entry macOS used. If access is restricted, ask the
 Mac's administrator. Background transcription checks the current permission
 and reports failures in the transcript status. A saved clip is transcribed once
@@ -236,11 +278,11 @@ recovery.
 
 ### Open at login
 
-The Status section has an "Open whelmo at login" checkbox, off by default and never prompted for. Toggling it registers a per-user login entry through `leptoskit_plugin_autostart`: a LaunchAgent at `~/Library/LaunchAgents/dev.leptoskit.quant.plist` pointing at this app's own executable, written only when the owner turns it on. The capture daemon installed by `quant service install` uses its own LaunchAgent label (`dev.leptoskit.quant.daemon`, at `~/Library/LaunchAgents/dev.leptoskit.quant.daemon.plist`), so toggling this switch does not interfere with the daemon's entry. The switch reflects the entry actually present, and the app does nothing at first launch. A local build points at its `.leptoskit` path; a signed copy in `/Applications` registers its real location.
+**Settings** has an "Open whelmo at login" switch, off by default and never prompted for. Toggling it registers a per-user login entry through `leptoskit_plugin_autostart`: a LaunchAgent at `~/Library/LaunchAgents/dev.leptoskit.quant.plist` pointing at this app's own executable with `--background`, which keeps the window closed, written only when the owner turns it on. The capture daemon installed by `quant service install` uses its own LaunchAgent label (`dev.leptoskit.quant.daemon`, at `~/Library/LaunchAgents/dev.leptoskit.quant.daemon.plist`), so toggling this switch does not interfere with the daemon's entry. The switch reflects the entry actually present, and the app does nothing at first launch. A local build points at its `.leptoskit` path; a signed copy in `/Applications` registers its real location.
 
 ### Snapshots
 
-Setting `QUANT_SNAPSHOT=<directory>` makes the app draw its own menu-bar menu and window into PNGs there, without needing Screen Recording permission. `QUANT_SNAPSHOT_STEPS` scripts what it does first (see `Snapshots` in `platforms/macos/App.swift`). It is a development aid and does nothing unless set.
+Setting `QUANT_SNAPSHOT=<directory>` makes the app draw its own menu-bar menu, panel and window into PNGs there, without needing Screen Recording permission. `QUANT_SNAPSHOT_STEPS` scripts what it does first (see `Snapshots` in `platforms/macos/App.swift`). It is a development aid and does nothing unless set.
 
 For screenshots with disconnected sample data, follow the [UI preview guide](ui-preview.md).
 

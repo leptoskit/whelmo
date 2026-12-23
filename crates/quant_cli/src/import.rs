@@ -1,5 +1,5 @@
-//! `quant import`: pull existing history from Screenpipe or `ActivityWatch`
-//! into the vault, through the normal signed ingest path.
+//! `quant import`: pull existing history from Screenpipe, `ActivityWatch` or
+//! Google Maps into the vault, through the normal signed ingest path.
 
 use std::path::PathBuf;
 use std::time::Duration;
@@ -15,6 +15,8 @@ use quant_client::Client;
 use quant_client::Identity;
 use quant_client::when;
 use quant_import::ActivityWatchOptions;
+use quant_import::GoogleMapsOptions;
+use quant_import::GoogleMapsReport;
 use quant_import::ImportReport;
 use quant_import::Importer;
 use quant_import::ScreenpipeOptions;
@@ -29,6 +31,35 @@ pub enum Source {
 	/// `ActivityWatch`, from its server or an exported JSON file.
 	#[command(name = "activitywatch")]
 	ActivityWatch(ActivityWatchArgs),
+	/// Google Maps location history (Timeline), from exports.
+	///
+	/// Export it on the phone, then copy the file to this computer. Android:
+	/// Settings, Location, Location services, Timeline, Export Timeline data.
+	/// iPhone: Google Maps, your picture, Settings, Location & privacy, Export
+	/// Timeline data. A Google Takeout from before Timeline moved onto phones
+	/// has more detail and place names; pass it as well if you have one.
+	GoogleMaps(GoogleMapsArgs),
+}
+
+/// `quant import google-maps`.
+#[derive(Args)]
+pub struct GoogleMapsArgs {
+	/// Export files, folders holding them, or Takeout zips.
+	#[arg(required = true)]
+	paths: Vec<PathBuf>,
+	/// Import from this time: `2019-06-01` or RFC 3339.
+	#[arg(long, allow_hyphen_values = true)]
+	since: Option<String>,
+	/// Import up to this time, in the same forms.
+	#[arg(long, allow_hyphen_values = true)]
+	until: Option<String>,
+	/// Send everything again, also what an earlier import brought in: for
+	/// after deleting it from the vault.
+	#[arg(long)]
+	again: bool,
+	/// Print what would be imported, and write nothing.
+	#[arg(long)]
+	dry_run: bool,
 }
 
 /// The window and mode every import shares.
@@ -106,6 +137,7 @@ fn scopes(source: &Source) -> Vec<String> {
 	let families: &[&str] = match source {
 		Source::Screenpipe(_) => &["apps", "screen", "audio"],
 		Source::ActivityWatch(_) => &["apps", "device"],
+		Source::GoogleMaps(_) => &["location"],
 	};
 	families
 		.iter()
@@ -115,10 +147,6 @@ fn scopes(source: &Source) -> Vec<String> {
 
 /// Run one import.
 pub async fn run(cx: &Ctx, source: Source) -> Result<()> {
-	let (since, until, every) = match &source {
-		Source::Screenpipe(args) => args.window.resolve()?,
-		Source::ActivityWatch(args) => args.window.resolve()?,
-	};
 	let wanted = scopes(&source);
 	let client = paired_client(cx, &wanted).await?;
 	let mut importer = Importer::new(client, Identity::default_dir())
@@ -127,43 +155,51 @@ pub async fn run(cx: &Ctx, source: Source) -> Result<()> {
 	importer.on_progress(|report| {
 		println!("  {} so far…", brief(report));
 	});
-	let report = match &source {
+	let (report, dry_run) = match source {
 		Source::Screenpipe(args) => {
-			importer
-				.screenpipe(ScreenpipeOptions {
-					db: args.db.clone(),
-					since,
-					until,
-					follow: args.window.follow,
-					every,
-					dry_run: args.window.dry_run,
-				})
-				.await
+			let (since, until, every) = args.window.resolve()?;
+			let options = ScreenpipeOptions {
+				db: args.db,
+				since,
+				until,
+				follow: args.window.follow,
+				every,
+				dry_run: args.window.dry_run,
+			};
+			(importer.screenpipe(options).await, args.window.dry_run)
 		}
 		Source::ActivityWatch(args) => {
-			importer
-				.activitywatch(ActivityWatchOptions {
-					url: args.url.clone(),
-					file: args.file.clone(),
-					since,
-					until,
-					follow: args.window.follow,
-					every,
-					dry_run: args.window.dry_run,
-				})
-				.await
+			let (since, until, every) = args.window.resolve()?;
+			let options = ActivityWatchOptions {
+				url: args.url,
+				file: args.file,
+				since,
+				until,
+				follow: args.window.follow,
+				every,
+				dry_run: args.window.dry_run,
+			};
+			(importer.activitywatch(options).await, args.window.dry_run)
 		}
-	}
-	.map_err(|error| hint(error, &wanted))?;
-	print_report(&report, args(&source).dry_run);
+		Source::GoogleMaps(args) => {
+			let now = Timestamp::now();
+			let options = GoogleMapsOptions {
+				paths: args.paths,
+				since: when::parse_opt(args.since.as_deref(), now).map_err(anyhow::Error::msg)?,
+				until: when::parse_opt(args.until.as_deref(), now).map_err(anyhow::Error::msg)?,
+				again: args.again,
+				dry_run: args.dry_run,
+			};
+			let report = importer
+				.google_maps(options)
+				.await
+				.map_err(|error| hint(error, &wanted))?;
+			print!("{}", google_maps(&report, args.dry_run));
+			return Ok(());
+		}
+	};
+	print_report(&report.map_err(|error| hint(error, &wanted))?, dry_run);
 	Ok(())
-}
-
-fn args(source: &Source) -> &WindowArgs {
-	match source {
-		Source::Screenpipe(args) => &args.window,
-		Source::ActivityWatch(args) => &args.window,
-	}
 }
 
 /// This profile's client, pairing one the first time like `quant mcp` does.
@@ -202,7 +238,10 @@ fn scope_flags(scopes: &[String]) -> String {
 fn hint(error: quant_import::ImportError, wanted: &[String]) -> anyhow::Error {
 	let forbidden = matches!(
 		&error,
-		quant_import::ImportError::Remote(quant_client::ClientError::Api { status: 403, .. })
+		quant_import::ImportError::Remote(quant_client::ClientError::Api {
+			status: 401 | 403,
+			..
+		})
 	);
 	if forbidden {
 		return anyhow::Error::msg(format!(
@@ -249,4 +288,64 @@ fn print_report(report: &ImportReport, dry_run: bool) {
 			report.stored, report.duplicate
 		);
 	}
+}
+
+/// The summary a Google Maps import ends with.
+fn google_maps(report: &GoogleMapsReport, dry_run: bool) -> String {
+	let mut lines = Vec::new();
+	let count = |stream: &str, one: &str, many: &str| {
+		let count = report.import.counts.get(stream).copied().unwrap_or(0);
+		format!("{count} {}", if count == 1 { one } else { many })
+	};
+	lines.push(format!(
+		"Read {} file(s): {}, {} and {}.",
+		report.files,
+		count("location.visit", "visit", "visits"),
+		count("location.trip", "trip", "trips"),
+		count("location.fix", "position", "positions"),
+	));
+	let total: usize = report.import.counts.values().sum();
+	let covering = match (report.import.from, report.import.to) {
+		(Some(from), Some(to)) => {
+			let day = |at: Timestamp| at.to_zoned(jiff::tz::TimeZone::system()).date();
+			format!(", {} to {}", day(from), day(to))
+		}
+		_ => String::new(),
+	};
+	if dry_run {
+		lines.push(format!(
+			"Would import {}{covering}. Dry run: nothing was written.",
+			total.saturating_sub(report.import.duplicate)
+		));
+	} else {
+		lines.push(format!("Imported {} new{covering}.", report.import.stored));
+	}
+	if report.import.duplicate > 0 {
+		lines.push(format!("{} were already there.", report.import.duplicate));
+	}
+	if report.repeated > 0 {
+		lines.push(format!(
+			"{} were in more than one of the files and counted once.",
+			report.repeated
+		));
+	}
+	if report.unusable > 0 {
+		lines.push(format!(
+			"{} had no usable time or place and were left out.",
+			report.unusable
+		));
+	}
+	for problem in &report.problems {
+		lines.push(format!("Could not read {problem}"));
+	}
+	if !dry_run && report.import.stored > 0 {
+		lines.push(
+			"See it with `quant history --stream location --from <date> --to <date>`. An agent \
+			 only reaches back as far as its grant's lookback allows."
+				.into(),
+		);
+	}
+	lines
+		.iter()
+		.fold(String::new(), |out, line| out + line + "\n")
 }

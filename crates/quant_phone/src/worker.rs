@@ -79,6 +79,9 @@ use crate::words;
 /// The shortest wait between two deliveries, and the first wait after one
 /// fails. The collector asks for at least a minute between bursts.
 const UPLOAD_PAUSE: Duration = Duration::from_secs(60);
+/// The wait instead while the phone is charging and more is waiting than one
+/// burst holds, so years of imported health data arrive overnight.
+const CHARGING_PAUSE: Duration = Duration::from_secs(10);
 /// The longest wait after repeated failures.
 const LONGEST_PAUSE: Duration = Duration::from_mins(15);
 /// How long a link that answered is trusted before asking again.
@@ -91,6 +94,9 @@ const FIRST_USAGE: SignedDuration = SignedDuration::from_hours(24);
 const USAGE_SPAN: SignedDuration = SignedDuration::from_hours(24);
 /// Stretches shorter than this are not worth a read yet.
 const USAGE_MINIMUM: SignedDuration = SignedDuration::from_secs(60);
+/// Older health data waits while this many readings are still to be
+/// delivered.
+const HISTORY_BACKLOG: usize = 1_000;
 
 /// Where the phone or watch keeps its files, and how it words times.
 #[derive(Clone, Debug)]
@@ -378,8 +384,12 @@ impl Pause {
 	}
 
 	fn rest(&mut self) {
+		self.rest_for(UPLOAD_PAUSE);
+	}
+
+	fn rest_for(&mut self, pause: Duration) {
 		self.failures = 0;
-		self.until = Some(Instant::now() + UPLOAD_PAUSE);
+		self.until = Some(Instant::now() + pause);
 	}
 
 	fn failed(&mut self) {
@@ -532,8 +542,10 @@ impl Worker {
 		let Request { job, ticket } = request;
 		let reply = match job {
 			Job::Reading(frame) => {
-				self.reading(&frame).await;
-				Reply::ok()
+				match self.reading(&frame).await {
+					Ok(()) => Reply::ok(),
+					Err(problem) => Reply::failed(problem),
+				}
 			}
 			Job::Wake => {
 				self.tick(false).await;
@@ -583,9 +595,37 @@ impl Worker {
 			}
 			Command::UsagePlan => return Ok(self.usage_plan(Timestamp::now())),
 			Command::HealthPlan => return Ok(self.health_plan(Timestamp::now())),
-			Command::SetHealthToken { token } => {
+			Command::FollowHealth {
+				token,
+				types,
+				now_ms,
+			} => {
+				let now_ms = now_ms.min(Timestamp::now().as_millisecond());
 				self.saved.health_token = token;
+				self.saved.health_types = types;
+				self.saved.health_until_ms = self.saved.health_until_ms.max(Some(now_ms));
+				self.saved.health_history.start(types, now_ms);
 				self.save()?;
+			}
+			Command::HealthHistoryPlan { types, full } => {
+				if self.saved.health_history.set_full(full) {
+					self.save()?;
+				}
+				return Ok(self.history_plan(types, Timestamp::now()));
+			}
+			Command::HealthHistoryRead {
+				data_type,
+				since_ms,
+				samples,
+			} => {
+				let now_ms = Timestamp::now().as_millisecond();
+				if self
+					.saved
+					.health_history
+					.read(data_type, since_ms, samples, now_ms)
+				{
+					self.save()?;
+				}
 			}
 			Command::AdvanceHealthUntil { until_ms } => {
 				let now_ms = Timestamp::now().as_millisecond();
@@ -1683,35 +1723,55 @@ impl Worker {
 		})
 	}
 
-	/// The next health-store sync window and saved incremental changes token.
+	/// Where following the health store left off.
 	fn health_plan(&self, now: Timestamp) -> Option<ReplyData> {
 		if !self.saved.collecting || self.spool.is_none() {
 			return None;
 		}
-		let earliest = now - FIRST_USAGE;
-		let since = self
-			.saved
-			.health_until_ms
-			.and_then(|ms| Timestamp::from_millisecond(ms).ok())
-			.filter(|since| *since <= now)
-			.map_or(earliest, |since| since.max(now - FIRST_USAGE * 7));
-		let until = now.min(since + USAGE_SPAN);
-		Some(ReplyData::HealthWindow {
-			since_ms: since.as_millisecond(),
-			until_ms: until.as_millisecond(),
+		let now_ms = now.as_millisecond();
+		Some(ReplyData::HealthPlan {
+			since_ms: self.saved.health_until_ms.unwrap_or(now_ms).min(now_ms),
+			now_ms,
 			token: self.saved.health_token.clone(),
+			types: self.saved.health_types,
+		})
+	}
+
+	/// The next stretch of older health data, once there is room for it. It
+	/// waits while the phone is hot or many readings are still to be
+	/// delivered, so years of data never crowd out what is happening now.
+	fn history_plan(&self, types: u32, now: Timestamp) -> Option<ReplyData> {
+		if !self.saved.collecting {
+			return None;
+		}
+		let pending = self.spool.as_ref()?.pending().ok()?;
+		let stretch = self
+			.saved
+			.health_history
+			.next(types, now.as_millisecond())?;
+		if self.power.budget().max_batches == 0
+			|| pending.records + pending.batches >= HISTORY_BACKLOG
+		{
+			return Some(ReplyData::HealthHistoryLater);
+		}
+		Some(ReplyData::HealthHistory {
+			data_type: stretch.data_type,
+			since_ms: stretch.since_ms,
+			until_ms: stretch.until_ms,
 		})
 	}
 
 	/// Queue one reading. A problem is shown on its source; it never stops
-	/// the others.
-	async fn reading(&mut self, frame: &[u8]) {
+	/// the others. Only a health reading that was not kept is an error: the
+	/// screen moves through the health store once, so it has to know which
+	/// part to read again.
+	async fn reading(&mut self, frame: &[u8]) -> Result<(), String> {
 		// Decode once at top level so local readings don't decode the frame
 		// twice. Handle companion watch-sync envelopes here so PairLink can
 		// trigger async pairing and ReadingFrame can ferry an inner frame
 		// under the watch's own DeviceId without mutating phone state.
 		let Some(decoded) = Reading::decode(frame) else {
-			return;
+			return Ok(());
 		};
 		if let Reading::WatchSync(inner) = decoded {
 			if let Ok(envelope) = serde_json::from_slice::<CompanionEnvelope>(inner) {
@@ -1725,7 +1785,7 @@ impl Worker {
 						if should_pair && let Err(problem) = self.pair(trimmed).await {
 							self.say(problem, true);
 						}
-						return;
+						return Ok(());
 					}
 					CompanionEnvelope::ReadingFrame {
 						device_id,
@@ -1744,10 +1804,10 @@ impl Worker {
 							let counter = self.sources.entry(Source::WatchSync).or_default();
 							counter.problem =
 								Some("The companion watch frame could not be decoded".to_owned());
-							return;
+							return Ok(());
 						};
 						self.reading_from_watch(watch_device, &nested);
-						return;
+						return Ok(());
 					}
 				}
 			}
@@ -1759,9 +1819,11 @@ impl Worker {
 				self.watch_name.as_deref().unwrap_or("watch"),
 			);
 			self.reading_from_watch(watch_device, inner);
-			return;
+			return Ok(());
 		}
-		let _ = self.reading_local(decoded);
+		let read_once = matches!(decoded, Reading::Health { .. });
+		self.reading_local(decoded)
+			.or_else(|problem| if read_once { Err(problem) } else { Ok(()) })
 	}
 
 	/// Queue one ferried reading from a companion watch under `watch_device`.
@@ -1802,8 +1864,8 @@ impl Worker {
 						is_changes,
 						payload,
 					} => {
-						health_reading(spool, watch_device, is_changes, payload)
-							.map(|(stored, _)| (stored, None))
+						health_reading(spool, watch_device, is_changes, payload, |_| true)
+							.map(|health| (health.stored, None))
 					}
 					Reading::Wearable(batch) => {
 						wearable_reading(spool, watch_device, batch).map(
@@ -1821,7 +1883,7 @@ impl Worker {
 							&mut ignored_boot,
 							now,
 							payload,
-							false,
+							Pedometer::Ferried,
 						)
 						.map(|(stored, _)| (stored, None))
 					}
@@ -1858,13 +1920,14 @@ impl Worker {
 		}
 	}
 
-	fn reading_local(&mut self, reading: Reading<'_>) -> u64 {
+	fn reading_local(&mut self, reading: Reading<'_>) -> Result<(), String> {
 		if !self.saved.collecting {
-			return 0;
+			return Err("Collecting is turned off".to_owned());
 		}
 		let source = reading.source();
 		let now = Timestamp::now();
 		let mut health_token_update = HealthTokenUpdate::Unchanged;
+		let mut health_types = 0;
 		let mut heart_rate = None;
 		let mut steps_delta: u64 = 0;
 		let mut seen_ble: Vec<String> = Vec::new();
@@ -1900,12 +1963,15 @@ impl Worker {
 						is_changes,
 						payload,
 					} => {
-						health_reading(spool, self.saved.device, is_changes, payload).map(
-							|(stored, update)| {
-								health_token_update = update;
-								(stored, None, None)
-							},
-						)
+						let history = &self.saved.health_history;
+						health_reading(spool, self.saved.device, is_changes, payload, |sample| {
+							!history.will_read(sample.data_type().code(), sample.start_ms)
+						})
+						.map(|health| {
+							health_token_update = health.token;
+							health_types = health.types;
+							(health.stored, None, None)
+						})
 					}
 					Reading::Wearable(batch) => {
 						wearable_reading(spool, self.saved.device, batch).map(
@@ -1917,6 +1983,11 @@ impl Worker {
 						)
 					}
 					Reading::Pedometer(payload) => {
+						let steps = if self.saved.health_store_counts_steps(now) {
+							Pedometer::Shown
+						} else {
+							Pedometer::Stored
+						};
 						let before = self.saved.pedometer_last_boot_steps;
 						let res = pedometer_reading(
 							spool,
@@ -1924,7 +1995,7 @@ impl Worker {
 							&mut self.saved.pedometer_last_boot_steps,
 							now,
 							payload,
-							true,
+							steps,
 						)
 						.map(|(stored, steps)| {
 							steps_delta = steps;
@@ -1959,11 +2030,9 @@ impl Worker {
 			}
 		};
 
-		let mut total_stored = 0;
 		let counter = self.sources.entry(source).or_default();
 		match outcome {
 			Ok((stored, problem, usage_until)) => {
-				total_stored = stored;
 				counter.readings += stored;
 				if stored > 0 {
 					counter.last = Some(now);
@@ -1999,6 +2068,7 @@ impl Worker {
 					self.saved.usage_until_ms = Some(until_ms);
 					immediate_save = true;
 				}
+				self.saved.health_history.found(health_types);
 				match health_token_update {
 					HealthTokenUpdate::Unchanged => {}
 					HealthTokenUpdate::Clear => {
@@ -2023,10 +2093,13 @@ impl Worker {
 				if immediate_save && let Err(problem) = self.save() {
 					self.say(problem, true);
 				}
+				Ok(())
 			}
-			Err(problem) => counter.problem = Some(problem),
+			Err(problem) => {
+				counter.problem = Some(problem.clone());
+				Err(problem)
+			}
 		}
-		total_stored
 	}
 
 	/// Look at the vault if that is due, then deliver what is waiting.
@@ -2077,7 +2150,11 @@ impl Worker {
 				self.upload_problem = delivered
 					.throttled
 					.then(|| "The vault asked this phone to slow down".to_owned());
-				self.upload_pause.rest();
+				if delivered.yielded && !delivered.throttled && self.power.on_external_power() {
+					self.upload_pause.rest_for(CHARGING_PAUSE);
+				} else {
+					self.upload_pause.rest();
+				}
 			}
 			Err(DrainError::Remote(error)) => {
 				self.upload_pause.failed();
@@ -2085,7 +2162,7 @@ impl Worker {
 				match &error {
 					ClientError::Unreachable { .. } => {
 						self.link = Link::Unreachable {
-							reason: error.to_string(),
+							reason: unreachable(&error),
 						};
 					}
 					// The grant may have been revoked or have run out.
@@ -2158,7 +2235,7 @@ impl Worker {
 				Err(error) if error.code() == Some("unauthenticated") => {}
 				Err(error) => {
 					return Link::Unreachable {
-						reason: error.to_string(),
+						reason: unreachable(&error),
 					};
 				}
 			}
@@ -2168,7 +2245,7 @@ impl Worker {
 			Ok(pairing) => pairing,
 			Err(error) => {
 				return Link::Unreachable {
-					reason: error.to_string(),
+					reason: unreachable(&error),
 				};
 			}
 		};
@@ -2269,6 +2346,11 @@ impl Worker {
 			ble_devices: self.ble_devices.clone(),
 			battery_percent: self.power.battery_percent(),
 			device_id: Some(self.saved.device.0.to_string()),
+			health_history: self
+				.saved
+				.health_history
+				.progress()
+				.and_then(|progress| words::health_history(progress, tz)),
 		};
 		self.shared.publish(snapshot, answers);
 	}
@@ -2369,15 +2451,33 @@ enum HealthTokenUpdate {
 	Set(String),
 }
 
+/// What one health reading added.
+struct HealthStored {
+	stored: u64,
+	token: HealthTokenUpdate,
+	/// The data types it held, as the health plugin's mask.
+	types: u32,
+}
+
+fn types_of(samples: &[health::Sample]) -> u32 {
+	samples
+		.iter()
+		.map(health::Sample::data_type)
+		.collect::<health::DataTypes>()
+		.bits()
+}
+
 fn health_reading(
 	spool: &Spool,
 	device: DeviceId,
 	is_changes: bool,
 	payload: &[u8],
-) -> Result<(u64, HealthTokenUpdate), String> {
+	wanted_change: impl Fn(&health::Sample) -> bool,
+) -> Result<HealthStored, String> {
 	if is_changes {
-		let changes = health::Changes::decode(payload)
+		let mut changes = health::Changes::decode(payload)
 			.map_err(|error| format!("The health changes reply could not be read: {error}"))?;
+		changes.upserted.retain(wanted_change);
 		let report = spool
 			.health_samples(device, &changes.upserted)
 			.map_err(|error| error.to_string())?;
@@ -2388,14 +2488,22 @@ fn health_reading(
 		} else {
 			HealthTokenUpdate::Unchanged
 		};
-		Ok((report.stored as u64, next))
+		Ok(HealthStored {
+			stored: report.stored as u64,
+			token: next,
+			types: types_of(&changes.upserted),
+		})
 	} else {
 		let page = health::Page::decode(payload)
 			.map_err(|error| format!("The health page could not be read: {error}"))?;
 		let report = spool
 			.health_samples(device, &page.samples)
 			.map_err(|error| error.to_string())?;
-		Ok((report.stored as u64, HealthTokenUpdate::Unchanged))
+		Ok(HealthStored {
+			stored: report.stored as u64,
+			token: HealthTokenUpdate::Unchanged,
+			types: types_of(&page.samples),
+		})
 	}
 }
 
@@ -2427,13 +2535,25 @@ fn wearable_reading(
 	))
 }
 
+/// What to do with the steps a pedometer counted.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Pedometer {
+	/// Store them.
+	Stored,
+	/// Show them on the screen only, because another source stores them.
+	Shown,
+	/// Store them unless they count from the watch's last restart, which this
+	/// phone knows nothing about.
+	Ferried,
+}
+
 fn pedometer_reading(
 	spool: &Spool,
 	device: DeviceId,
 	last_boot_steps: &mut Option<u64>,
 	now: Timestamp,
 	payload: &[u8],
-	use_boot_delta: bool,
+	steps: Pedometer,
 ) -> Result<(u64, u64), String> {
 	// `pedometer::NEXT` replies with a 4-byte `bounded_reply` tag followed by
 	// the 32-byte `Reading` (or `[1, 0, 0, 0]` on timeout). Accept raw 32-byte
@@ -2453,15 +2573,16 @@ fn pedometer_reading(
 		.map_err(|error| format!("The pedometer reading could not be read: {error}"))?;
 	match reading {
 		pedometer::Reading::Interval { reported_steps, .. } => {
+			if steps == Pedometer::Shown {
+				return Ok((0, reported_steps));
+			}
 			let stored = spool
 				.pedometer_reading(device, now, &reading)
 				.map_err(|error| error.to_string())?;
 			Ok((stored as u64, reported_steps))
 		}
 		pedometer::Reading::BootCounter { reported_steps, .. } => {
-			if !use_boot_delta {
-				// Ferried boot-counter readings lack phone-side boot state;
-				// ignore raw cumulative counters rather than inflating steps.
+			if steps == Pedometer::Ferried {
 				return Ok((0, 0));
 			}
 			let delta = match *last_boot_steps {
@@ -2473,6 +2594,9 @@ fn pedometer_reading(
 				Some(_) => reported_steps,
 			};
 			*last_boot_steps = Some(reported_steps);
+			if steps == Pedometer::Shown {
+				return Ok((0, delta));
+			}
 			let stored = spool
 				.pedometer_delta_steps(device, now, delta)
 				.map_err(|error| error.to_string())?;
@@ -2515,6 +2639,24 @@ fn problem(error: &ClientError) -> String {
 		ClientError::Api { error, .. } if !error.message.is_empty() => error.message.clone(),
 		error => error.to_string(),
 	}
+}
+
+/// Why the vault can't be reached, in words that say what to do. The address
+/// and the system's own error text stay out of it.
+fn unreachable(error: &ClientError) -> String {
+	let ClientError::Unreachable { source, .. } = error else {
+		return problem(error);
+	};
+	match source.kind() {
+		std::io::ErrorKind::ConnectionRefused => {
+			"nothing answers there, so check that whelmo is open on your computer"
+		}
+		std::io::ErrorKind::TimedOut => {
+			"it took too long to answer, so check that both are on the same network"
+		}
+		_ => "this phone can't find a way there, so check that both are on the same network",
+	}
+	.to_owned()
 }
 
 /// A companion read or message error, kept apart from collection's own problem

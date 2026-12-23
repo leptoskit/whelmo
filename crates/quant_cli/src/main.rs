@@ -358,7 +358,7 @@ enum Command {
 		#[arg(long)]
 		setup: bool,
 	},
-	/// Import existing history from Screenpipe or `ActivityWatch`.
+	/// Import existing history from Screenpipe, `ActivityWatch` or Google Maps.
 	Import {
 		#[command(subcommand)]
 		source: import::Source,

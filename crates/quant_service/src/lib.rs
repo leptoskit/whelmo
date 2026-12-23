@@ -4,51 +4,27 @@
 //! thread holds the app's own signed client (profile `desktop`, kind
 //! `device`, scopes `audio:write audio:read audio:raw`) and, once the owner
 //! unlocks it, an owner session kept only in memory. The menu-bar item and
-//! the window's guest both go through it; neither touches the daemon.
+//! the guests of the window and the panel all go through it; none touches the
+//! daemon.
 //!
-//! The macOS host starts the resident core (the worker and the menu-bar
-//! item) at launch, and creates the window's guest only when the window
-//! first opens. The guest's leptoskit service, from [`from_app_dirs`],
-//! attaches to that core; on a host without a menu bar it starts the core.
+//! The host starts the resident core (the worker and the menu-bar or tray
+//! item) at launch, and creates each view's guest only when that view first
+//! shows. On macOS a guest's leptoskit service, from [`from_app_dirs`],
+//! attaches to that core; on Linux and Windows the plugin from
+//! [`window::plugin`] does.
 
+pub mod appearance;
 mod autostart;
 mod daemon;
-#[cfg_attr(
-	not(target_os = "macos"),
-	allow(
-		unused_imports,
-		dead_code,
-		clippy::unused_self,
-		reason = "the menu bar and its C entry points exist only on macOS"
-	)
-)]
 mod desktop;
 mod drive;
 mod history;
 mod playback;
-#[cfg_attr(
-	not(target_os = "macos"),
-	allow(
-		unused_imports,
-		dead_code,
-		clippy::unused_self,
-		reason = "the menu bar and its C entry points exist only on macOS"
-	)
-)]
 mod resident;
 mod service;
 mod settings;
 #[cfg(any(target_os = "linux", windows))]
 pub mod window;
-#[cfg_attr(
-	not(target_os = "macos"),
-	allow(
-		unused_imports,
-		dead_code,
-		clippy::unused_self,
-		reason = "the menu bar and its C entry points exist only on macOS"
-	)
-)]
 mod words;
 
 use std::path::Path;

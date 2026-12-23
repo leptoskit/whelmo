@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+use leptoskit::prelude::Element;
 use leptoskit::prelude::GetUntracked;
 use leptoskit::prelude::RwSignal;
 use leptoskit::prelude::Set;
@@ -18,6 +19,7 @@ use quant_model::HistoryQuery;
 use quant_model::HistoryRow;
 use quant_model::HistoryView;
 use quant_model::Link;
+use quant_model::Listening;
 use quant_model::Moment;
 use quant_model::Notice;
 use quant_model::OwnerView;
@@ -33,6 +35,19 @@ use crate::ui::HistoryPanel;
 use crate::ui::PhonePanel;
 use crate::ui::State;
 
+/// A guest narrower than this is the quick panel; the window never is.
+const PANEL_WIDTH: f32 = 400.0;
+
+/// The view to draw. No service runs here to say which it is, and the size
+/// the host gives the guest tells the two apart.
+pub(crate) fn view(state: &State) -> Element {
+	if leptoskit::guest::viewport().is_some_and(|(width, _)| width > 0.0 && width < PANEL_WIDTH) {
+		crate::ui::Panel(state.clone())
+	} else {
+		crate::ui::Screen(state.clone())
+	}
+}
+
 pub(crate) fn state() -> State {
 	let data = snapshot();
 	let owner = data.owner.clone();
@@ -40,9 +55,10 @@ pub(crate) fn state() -> State {
 	let phone = RwSignal::new(PhonePanel::Closed);
 	let calls = RwSignal::new(crate::ui::CallPanel::default());
 	let history = RwSignal::new(HistoryPanel::default());
-	let rows = RwSignal::new(history_rows());
+	let rows = RwSignal::new(crate::ui::sample::history_rows());
 	let capture = RwSignal::new(CapturePanel::default());
 	let settings = RwSignal::new(capture_settings());
+	let quick = crate::ui::Quick::new();
 	let mut state = State::new(Arc::new(move |command| {
 		if let Command::ChangeCapture(change) = &command {
 			settings.update(|settings| change_settings(settings, change));
@@ -52,14 +68,13 @@ pub(crate) fn state() -> State {
 					match source.name.as_str() {
 						"calls" => source.running = applied.calls,
 						"rewind" => {
-							source.running = applied.rewind && !applied.calls_only;
+							source.running = applied.listening.always_on();
 							source.detail = Some(
-								if source.running {
-									"Buffering audio"
-								} else if applied.rewind && applied.calls && applied.keep_calls {
-									"waiting for a call"
-								} else {
-									"disabled"
+								match applied.listening {
+									Listening::Off => "disabled",
+									Listening::Calls => "waiting for a call",
+									Listening::Rewind => "Buffering audio",
+									Listening::Words | Listening::Everything => "Listening",
 								}
 								.into(),
 							);
@@ -68,6 +83,16 @@ pub(crate) fn state() -> State {
 						_ => {}
 					}
 				}
+				data.sources.retain(|source| source.name != "words");
+				if applied.listening.writes() {
+					data.sources.push(SourceRow {
+						name: "words".into(),
+						running: true,
+						detail: None,
+						settings: None,
+					});
+				}
+				data.listening = Some(applied.listening);
 			});
 		}
 		if matches!(
@@ -152,11 +177,12 @@ pub(crate) fn state() -> State {
 				}
 				Command::Resume => {
 					data.paused = false;
-					data.headline = "Recording · 3 sources".into();
+					data.headline = "Recording · 4 sources".into();
 				}
 				Command::Lock => data.owner = None,
 				Command::Unlock { .. } => data.owner.clone_from(&owner),
 				Command::OpenAtLogin { enabled } => data.opens_at_login = Some(enabled),
+				Command::Appearance { choice } => data.appearance = choice,
 				_ => {}
 			}
 			data.version += 1;
@@ -165,6 +191,7 @@ pub(crate) fn state() -> State {
 			Command::Play { .. } => "The preview uses sample transcripts without audio.".to_owned(),
 			Command::Save { minutes: 60 } => "Saved the last hour. It's in Clips.".to_owned(),
 			Command::Save { minutes: 1 } => "Saved the last minute. It's in Clips.".to_owned(),
+			Command::Save { minutes: 180 } => "Saved the last 3 hours. It's in Clips.".to_owned(),
 			Command::Save { minutes } => {
 				format!("Saved the last {minutes} minutes. It's in Clips.")
 			}
@@ -189,12 +216,16 @@ pub(crate) fn state() -> State {
 		signal.update(|data| {
 			data.notice = Some(Notice { text, error: false });
 		});
+		if let Command::Save { minutes } = command {
+			crate::ui::finish_save(quick, minutes);
+		}
 	}));
 	state.snapshot = signal;
 	state.phone = phone;
 	state.calls = calls;
 	state.history = history;
 	state.capture = capture;
+	state.quick = quick;
 	state
 }
 
@@ -207,11 +238,11 @@ fn capture_settings() -> CaptureSettings {
 		}
 	};
 	CaptureSettings {
-		rewind: true,
-		calls_only: true,
+		listening: Listening::Rewind,
 		rewind_hours: 24,
 		rewind_mic: true,
 		rewind_system: true,
+		keep_days: None,
 		listener: false,
 		calls: true,
 		keep_calls: true,
@@ -238,11 +269,14 @@ fn capture_settings() -> CaptureSettings {
 /// What the service would store for a change, without a daemon.
 fn change_settings(settings: &mut CaptureSettings, change: &CaptureChange) {
 	match change {
-		CaptureChange::CallsOnly { on } => settings.calls_only = *on,
-		CaptureChange::Rewind { on } => settings.rewind = *on,
+		CaptureChange::Listen { mode } => {
+			settings.listening = *mode;
+			settings.listener = false;
+		}
+		CaptureChange::KeepSound { days } => settings.keep_days = *days,
 		CaptureChange::RewindMic { on } => settings.rewind_mic = *on,
 		CaptureChange::RewindSystem { on } => settings.rewind_system = *on,
-		CaptureChange::Listener { on } => settings.listener = *on,
+		CaptureChange::StopListener => settings.listener = false,
 		CaptureChange::Calls { on } => settings.calls = *on,
 		CaptureChange::KeepCalls { on } => settings.keep_calls = *on,
 		CaptureChange::CallBrowsers { on } => settings.call_browsers = *on,
@@ -273,113 +307,6 @@ fn change_settings(settings: &mut CaptureSettings, change: &CaptureChange) {
 			}
 		}
 	}
-}
-
-/// Illustrative history: a morning of speech, a call, screens and a walk.
-fn history_rows() -> Vec<HistoryRow> {
-	let row = |id: &str,
-	           kind: HistoryKind,
-	           title: &str,
-	           time: &str,
-	           duration: Option<&str>,
-	           text: Option<&str>,
-	           source: Option<&str>,
-	           hour: u8| {
-		HistoryRow {
-			ids: vec![id.into()],
-			kind,
-			title: title.into(),
-			time: time.into(),
-			duration: duration.map(Into::into),
-			text: text.map(Into::into),
-			source: source.map(Into::into),
-			hour,
-			play: None,
-			badge: None,
-		}
-	};
-	let mut screens = row(
-		"h4",
-		HistoryKind::Screen,
-		"Notes · 6 screenshots",
-		"10:02 – 10:20",
-		None,
-		Some("Weekly plan: finish the onboarding copy, then the budget review."),
-		None,
-		10,
-	);
-	screens.ids = (0..6).map(|n| format!("h4-{n}")).collect();
-	let mut call = row(
-		"h2",
-		HistoryKind::Call,
-		"Call on Chrome",
-		"Today 11:05",
-		Some("24 min"),
-		Some("The goal for Friday is to get the new onboarding flow into the hands of 20 teams."),
-		None,
-		11,
-	);
-	call.play = Some("m0".into());
-	let mut zoom = row(
-		"zoom",
-		HistoryKind::Call,
-		"Call on Zoom",
-		"Today 09:30",
-		Some("16 min"),
-		Some("We reviewed the mobile layout and the new search shortcuts."),
-		None,
-		9,
-	);
-	zoom.play = Some("m2".into());
-	zoom.badge = Some("Recorded".into());
-	let mut missed = row(
-		"missed",
-		HistoryKind::Call,
-		"Call on Teams",
-		"Today 08:55",
-		Some("8 min"),
-		Some("Rewind had no audio for this call."),
-		None,
-		8,
-	);
-	missed.badge = Some("Not recorded".into());
-	call.badge = Some("Recorded".into());
-	vec![
-		row(
-			"h1",
-			HistoryKind::Speech,
-			"Speech",
-			"11:48",
-			Some("2 min"),
-			Some("Let's keep the first version small and see how it feels after a week."),
-			None,
-			11,
-		),
-		call,
-		row(
-			"h3",
-			HistoryKind::Moment,
-			"A good idea, before it slips away",
-			"10:42",
-			Some("5 min"),
-			Some("What if the best memory is the one you don't have to think about keeping?"),
-			None,
-			10,
-		),
-		screens,
-		zoom,
-		missed,
-		row(
-			"h5",
-			HistoryKind::Place,
-			"Location",
-			"08:40",
-			None,
-			Some("Walked 2.1 km along the canal"),
-			Some("Phone"),
-			8,
-		),
-	]
 }
 
 fn sample_call(id: &str) -> quant_model::CallNotes {
@@ -457,7 +384,7 @@ fn history_view(query: &HistoryQuery, rows: &[HistoryRow]) -> HistoryView {
 	let mut hours = vec![0; 12];
 	for row in rows {
 		if let Some(count) = hours.get_mut(usize::from(row.hour)) {
-			*count += u32::try_from(row.ids.len() * 7).unwrap_or(0);
+			*count += u32::try_from(row.ids.len()).unwrap_or(0);
 		}
 	}
 	HistoryView {
@@ -477,12 +404,14 @@ fn history_view(query: &HistoryQuery, rows: &[HistoryRow]) -> HistoryView {
 fn snapshot() -> Snapshot {
 	Snapshot {
 		version: 1,
-		headline: "Recording · 3 sources".into(),
+		headline: "Recording · 4 sources".into(),
 		link: Link::Ready,
 		daemon: Some("0.1.0".into()),
 		opens_at_login: Some(false),
+		listening: Some(Listening::Rewind),
+		appearance: quant_model::Appearance::System,
 		sources: [
-			("rewind", "waiting for a call"),
+			("rewind", "Buffering audio"),
 			("calls", "Notices Zoom, Meet and FaceTime calls"),
 			("apps", "Which app is in front, and for how long"),
 			("screen", "Text on screen, read when it changes"),
@@ -491,7 +420,7 @@ fn snapshot() -> Snapshot {
 		.map(|(name, detail)| {
 			SourceRow {
 				name: name.into(),
-				running: name != "rewind",
+				running: true,
 				detail: Some(detail.into()),
 				settings: None,
 			}
@@ -501,28 +430,28 @@ fn snapshot() -> Snapshot {
 			(
 				"m0",
 				"Call on Chrome",
-				"Today, 11:05",
+				"Today 11:05",
 				"24 min",
 				"The goal for Friday is to get the new onboarding flow into the hands of 20 teams.",
 			),
 			(
 				"m1",
 				"A good idea, before it slips away",
-				"Today, 10:42",
+				"Today 10:42",
 				"5 min",
 				"What if the best memory is the one you don't have to think about keeping?",
 			),
 			(
 				"m2",
 				"The Friday plan",
-				"Today, 09:15",
+				"Today 09:15",
 				"15 min",
 				"Start small, keep the useful part, and leave room to change your mind.",
 			),
 			(
 				"m3",
 				"A walk and a thought",
-				"Yesterday, 16:30",
+				"Yesterday 16:30",
 				"5 min",
 				"A little distance makes the next step easier to see.",
 			),
