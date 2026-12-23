@@ -258,18 +258,47 @@ are rejected.
 
 To release, review the MonoChange PR with the next unused code and verify
 the configured certificates. Merge to `main` and let the trusted release
-workflow publish `v<app.version>`. Approve the protected environments. Never
+workflow publish `v<app.version>`. Approve only the intended signing jobs. Never
 retag an existing release to replace a published build. See the
 [release runbook](../release.md) for changeset preparation, tags, manual
 replacement increments, separate Wear OS codes and Play code history. The
 trusted inline guard verifies the published tag resolves to the validated main
-commit before repository code runs. For signing-only runs, download
-the verified GitHub Actions artifact and submit it through the
-appropriate store console manually only after the release gates and console
-declarations are complete. If a build or verification fails, fix the inputs or
-signing setup and use a fresh higher version code where applicable; do not
+commit before repository code runs. Signing alone never authorizes submission.
+For the first Play release, follow the closed test procedure below. If a build
+or verification fails, fix the inputs or signing setup and use a fresh higher
+version code where applicable. Do not
 reuse a consumed code or roll back by tagging an older commit. Keep the failed
 run's public evidence and rotate any exposed credential.
+
+### First Play release (Closed testing only)
+
+Google does not offer a [managed publishing hold](https://support.google.com/googleplay/android-developer/answer/9859654?hl=en)
+for the first release. Approval can make the build available to the selected
+audience without another owner action. **Do not use Production or promote the
+build publicly.** If Closed testing is unavailable or the owner cannot confirm
+the track and its limited tester list, stop. There is no fallback track.
+
+1. Complete the [listing and release gates](google-play.md) with the owner.
+   Check the existing `dev.leptoskit.quant` package, Play App Signing upload
+   certificate and a higher unused `build.json` versionCode across uploaded
+   bundles and all tracks, including testing and Wear OS.
+2. Leave `ANDROID_PLAY_REVIEW`, `ANDROID_PLAY_APPROVAL` and
+   `ANDROID_PLAY_REQUEST_SHA256` unset in both `android-play-review` and
+   `android-play-submit`. Leave the repository selector
+   `ANDROID_PLAY_PRIVATE_RUNNER` unset. Approve only the protected
+   `build-play` signing job in `android-play-review` for the verified GitHub
+   release. The manual dry run cannot sign. Stop if submission is requested.
+3. Download `quant-android-play-aab` from that run. Verify `SHA256SUMS` and
+   match `metadata.json` to the release commit, tag, package, version, code,
+   upload certificate and AAB digest. Use those exact signed bytes.
+4. In Play Console select [Closed testing](https://support.google.com/googleplay/android-developer/answer/9845334?hl=en)
+   for the phone app. Restrict access to the owner-approved testers and
+   prepare the release there. In **Publishing overview**, check the track,
+   versionCode and entire change set. Stop if Production, another track or
+   unrelated changes are included, or if the audience is uncertain.
+5. Send only those changes for review. Monitor **Publishing overview** and the
+   closed track. Record review approval and availability to opted-in testers
+   separately. Neither establishes a public release or production history.
 
 ## Protected phone review
 
@@ -343,11 +372,12 @@ enter either path. Neither path handles Wear OS.
 ### Exact owner approval before merge
 
 Review the listing, declarations, unused phone code, prior release and
-[deployment gates](../deployment-plan.md) for each destination. The owner
-must complete the first Play listing and production release manually. Before
-each subsequent approval, verify the production release in Play Console and
-keep managed publishing **on** from submission through approval until the
-owner chooses to publish. For Solana, confirm eligibility first, including the absence
+[deployment gates](../deployment-plan.md) for each destination. Keep Play
+review disabled unless the owner independently verifies a previously published
+production release in Play Console. A closed test cannot satisfy
+`production-exists`. For each later production review, keep managed publishing
+**on** from submission through approval until the owner chooses to publish.
+For Solana, confirm eligibility first, including the absence
 of Solana functionality, first listing, KYB, the funded wallet, app NFT, mint,
 publisher, spend and release text. **Approval makes Solana public.** Leave
 the store disabled whenever any confirmation is unavailable.
