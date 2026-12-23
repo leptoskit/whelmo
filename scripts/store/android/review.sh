@@ -117,6 +117,20 @@ else
 fi
 [[ ${STORE_REQUEST_SHA256:-} =~ ^[a-f0-9]{64}$ ]] || fail 'missing protected request digest'
 approval+=":request:$STORE_REQUEST_SHA256"
+check_play_window() {
+	local now
+	now=$(date +%s)
+	((issued <= now && now < expires && expires - issued <= 604800)) ||
+		fail 'Play managed publishing approval must be current and valid for at most seven days'
+}
+if [[ $store == play ]]; then
+	[[ ${STORE_APPROVAL:-} =~ :issued:([1-9][0-9]{9}):expires:([1-9][0-9]{9})$ ]] ||
+		fail 'missing Play managed publishing approval window'
+	issued=${BASH_REMATCH[1]}
+	expires=${BASH_REMATCH[2]}
+	approval+=":issued:$issued:expires:$expires"
+	check_play_window
+fi
 [[ ${STORE_APPROVAL:-} == "confirmed:$approval" ]] || fail 'missing exact owner approval for this store and release'
 identity="$approval:$GITHUB_SHA:$GITHUB_RUN_ID"
 slot="$volume/$store-$build"
@@ -131,6 +145,7 @@ if [[ $phase == route || $phase == preflight ]]; then
 	[[ $(monosecret --version) == 'monosecret 0.5.4' && $(op --version) == 2.41.1 ]] ||
 		fail 'pinned runner tools required'
 	bash scripts/release-plan.sh android "$distribution" "$volume"
+	if [[ $store == play ]]; then check_play_window; fi
 	mkdir "$work"
 fi
 if [[ $phase == route && ! -e $slot && ! -L $slot ]]; then
@@ -172,8 +187,44 @@ route)
 preflight | submit) ;;
 *) fail 'unknown review phase' ;;
 esac
+
+# Only a bound, private SDK journal can authorize a read-only retry. An
+# interrupted confirmation may have no observation yet, never a completion.
+play_observation() {
+	local journal="$state/$ANDROID_STORE_PACKAGE-production-$build.json"
+	[[ -d $slot/attempted && ! -L $slot/attempted && -d $state && ! -L $state &&
+		$(stat -c '%u:%a' "$slot/attempted") == "$EUID:700" &&
+		$(stat -c '%u:%a' "$state") == "$EUID:700" &&
+		-f $journal && ! -L $journal && -s $journal &&
+		$(stat -c '%u:%a:%h' "$journal") == "$EUID:600:1" ]] || return 1
+	# Count stream events before decoding so duplicate keys cannot silently
+	# overwrite an earlier observation. Expect one event per field and one end.
+	jq --stream -ers --arg package "$ANDROID_STORE_PACKAGE" --arg version "$version" \
+		--argjson build "$build" --arg sha "$sha" --arg mode "$1" '
+		length as $events | [fromstream(.[])] | select(length == 1) | .[0] |
+		select(type == "object" and $events == length + 1) |
+		select(del(.edit, .observed) == {package:$package,track:"production",version:$version,
+			build:$build,sha256:$sha,confirming:true}) |
+		select((.build | tostring) == ($build | tostring)) |
+		select(.edit | type == "string" and test("\\S")) |
+		if $mode == "resume" and .observed == null then "unconfirmed"
+		else .observed | select(IN("IN_REVIEW","APPROVED_NOT_PUBLISHED","PUBLISHED")) end
+	' "$journal"
+}
+
+report_play() {
+	case $1 in
+	IN_REVIEW) echo 'Play IN_REVIEW. Managed publishing holds public release for the owner.' ;;
+	APPROVED_NOT_PUBLISHED) echo 'Play APPROVED_NOT_PUBLISHED. Approved and held for manual publication.' ;;
+	PUBLISHED) echo '::warning::Play PUBLISHED. This build is already live. Check managed publishing immediately.' ;;
+	esac
+}
+
 if [[ -e $slot/completed || -L $slot/completed ]]; then
 	[[ $phase == preflight && -d $slot/completed && ! -L $slot/completed ]] || fail 'invalid or completed release'
+	if [[ $store == play ]]; then
+		play_observation completed >/dev/null 2>&1 || fail 'missing or invalid completed Play receipt'
+	fi
 	echo 'submit=false' >>"$GITHUB_OUTPUT"
 	exit 0
 fi
@@ -182,6 +233,9 @@ if [[ -e $slot/attempted || -L $slot/attempted ]]; then
 	[[ -d $slot/attempted && ! -L $slot/attempted && -d $state && ! -L $state &&
 		$(stat -c '%u:%a' "$state") == "$EUID:700" && -n $(find "$state" -type f -size +0c -print -quit) &&
 		-z $(find "$state" -type l -print -quit) ]] || fail 'ambiguous submission without trusted resume state'
+	if [[ $store == play ]]; then
+		play_observation resume >/dev/null 2>&1 || fail 'missing or conflicting Play resume state'
+	fi
 	operation=resume
 elif [[ ${PREVIOUS_SUBMISSION:-} == true ]]; then
 	fail 'missing prior submission claim'
@@ -230,8 +284,11 @@ if [[ $phase == preflight ]]; then
 		command -v apksigner >/dev/null || fail 'missing apksigner'
 	fi
 	bash "$here/verify-artifacts.sh" "$kind" "$artifact" "$build" "$version" "$cert"
-	if [[ $store == play ]]; then args+=(--preflight --track production); fi
-	"$lk_bin" "${args[@]}"
+	if [[ $store == play ]]; then
+		"$lk_bin" "${args[@]}" --preflight --track production >/dev/null 2>&1 || fail 'Play preflight failed'
+	else
+		"$lk_bin" "${args[@]}"
+	fi
 	receipt "$operation:$sha:$GITHUB_RUN_ATTEMPT" >"$work/preflight"
 	echo 'submit=true' >>"$GITHUB_OUTPUT"
 	exit 0
@@ -250,8 +307,19 @@ else
 		--first-listing-confirmed --kyb-confirmed --wallet-funded --spend-approved --app-nft-confirmed
 		--release-approved --public-on-approval-confirmed)
 fi
-OP_SERVICE_ACCOUNT_TOKEN="$provider" monosecret --file "$here/review.toml" \
+submitted=false
+if [[ $store == play ]]; then check_play_window; fi
+if OP_SERVICE_ACCOUNT_TOKEN="$provider" monosecret --file "$here/review.toml" \
 	--reason "whelmo $store review for $GITHUB_SHA build $build" run --profile "$store" "${fields[@]}" -- \
-	bash "$here/submit.sh" "$store" "$operation" "$slot" "$lk_bin" "${args[@]}" >/dev/null 2>&1 ||
-	fail 'submission failed, reconcile the private state before retrying'
+	bash "$here/submit.sh" "$store" "$operation" "$slot" "$lk_bin" "${args[@]}" >/dev/null 2>&1; then
+	submitted=true
+fi
+if [[ $store == play ]]; then
+	if observed=$(play_observation completed 2>/dev/null); then
+		if [[ $submitted == true || $observed == PUBLISHED ]]; then report_play "$observed"; fi
+	elif [[ $submitted == true ]]; then
+		fail 'missing or invalid Play observation, reconcile the private state before retrying'
+	fi
+fi
+[[ $submitted == true ]] || fail 'submission failed, reconcile the private state before retrying'
 mkdir "$slot/completed"

@@ -343,9 +343,11 @@ enter either path. Neither path handles Wear OS.
 ### Exact owner approval before merge
 
 Review the listing, declarations, unused phone code, prior release and
-[deployment gates](../deployment-plan.md) for each destination. For Play,
-verify a production release already exists and keep managed publishing **on**
-throughout review. For Solana, confirm eligibility first, including the absence
+[deployment gates](../deployment-plan.md) for each destination. The owner
+must complete the first Play listing and production release manually. Before
+each subsequent approval, verify the production release in Play Console and
+keep managed publishing **on** from submission through approval until the
+owner chooses to publish. For Solana, confirm eligibility first, including the absence
 of Solana functionality, first listing, KYB, the funded wallet, app NFT, mint,
 publisher, spend and release text. **Approval makes Solana public.** Leave
 the store disabled whenever any confirmation is unavailable.
@@ -378,9 +380,16 @@ review opt-ins and approvals are rejected.
   as UTF-8 with no added newline. Use lowercase hex throughout for digests.
   Revoke stale approvals and clear both the opt-in and selector to disable
   a store after reconciliation. Never generate consent automatically.
+- For Play, record the owner's actual confirmation time and expiry as
+  ten-digit Unix seconds in UTC. The window starts at `ISSUED`, ends just
+  before `EXPIRES` and cannot exceed 604800 seconds (seven days). Both
+  environments must use the same window. The signing receipt binds it to
+  the reviewed tree, package, version, build, request, final commit, run and
+  AAB digest. Delivery checks it immediately before MonoSecret runs and
+  again in the child before using the service account.
 
 ```text
-confirmed:play:dev.leptoskit.quant:v<VERSION>:<BUILD>:tree:<TREE>:lock:<LOCK>:<UPLOAD>:production-exists:declarations:managed-publishing-on:review-only:request:<REQUEST_SHA256>
+confirmed:play:dev.leptoskit.quant:v<VERSION>:<BUILD>:tree:<TREE>:lock:<LOCK>:<UPLOAD>:production-exists:declarations:managed-publishing-on:review-only:request:<REQUEST_SHA256>:issued:<ISSUED>:expires:<EXPIRES>
 confirmed:solana:dev.leptoskit.quant:v<VERSION>:<BUILD>:tree:<TREE>:lock:<LOCK>:<APK>:<UPLOAD>:<PLAY_APP>:<MINT>:<PUBLISHER>:<NOTES_SHA256>:eligible:first-listing:kyb:wallet-funded:spend-approved:app-nft:release-approved:public-on-approval:request:<REQUEST_SHA256>
 ```
 
@@ -399,10 +408,29 @@ or ambiguous state stops delivery. Preserve all evidence and reconcile with
 the store and owner. Never delete a claim, re-sign, re-upload, or spend again
 to clear an uncertain outcome.
 
-The pinned Play CLI must return success only for `IN_REVIEW`,
-`APPROVED_NOT_PUBLISHED` or an already `PUBLISHED` release. The workflow
-never requests public Play rollout. The owner checks the console before
-publishing. Solana review has no equivalent manual release gate. Offline
+Play completion requires CLI success and a private SDK receipt at
+`attempted/state/dev.leptoskit.quant-production-<BUILD>.json`. Keep both
+directories at 0700 and the single regular receipt at 0600, owned by the
+runner. Links are forbidden. The receipt must match the package, production
+track, version, integer build and lowercase AAB SHA-256, contain a nonempty
+edit ID, confirm the attempt and record one of these observations.
+
+- `IN_REVIEW` means review is underway with managed publishing enabled.
+- `APPROVED_NOT_PUBLISHED` means the owner still controls publication.
+- `PUBLISHED` means **already live**. Check Play Console immediately.
+  A valid receipt triggers this warning even on CLI failure. The failed
+  job stays failed.
+
+Never print the receipt, edit ID or provider logs. A confirmed attempt
+without an observation can only resume with the pinned CLI's read-only
+`--resume`. Missing, conflicting or unsafe state blocks recovery. If the
+approval expires after capture, stop and reconcile manually with the owner.
+Do not change the original window or replace the retained bytes. A completed
+retry validates the saved observation and skips delivery without querying
+Play again. Check current status in Play Console before taking any action.
+The workflow never requests public Play rollout.
+
+Solana review has no equivalent manual release gate. Offline
 tests exercise these contracts with mocks, including interrupted attempts.
 They provide no evidence of live eligibility, account state or deployment.
 

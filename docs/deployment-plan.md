@@ -861,8 +861,12 @@ signing credentials and expected certificates are provisioned. The manual
 `main` dry run is credential-free and verifies inputs only. Wear OS stays separate.
 [Protected Android review](store/android-ci.md#protected-phone-review) remains
 disabled until the CLI and private runners are pinned, the gates above pass,
-and the owner approves each store for the reviewed release tree. Play requires
-an existing production release and managed publishing kept on. Solana requires
+and the owner approves each store for the reviewed release tree. The owner
+handles the first Play listing and production release manually. For later
+releases, confirm managed publishing for at most seven days and keep it on
+through approval. Check the [private Play receipt](store/android-ci.md#retry-and-recovery)
+before recording the outcome. Treat `PUBLISHED` as already live even if
+submission failed. The workflow never starts a public rollout. Solana requires
 eligibility, spend approval and acceptance of publication upon approval.
 After any submission attempt, preserve the private receipt, original bytes
 and CLI state. Reconcile the remote status before resuming the original run.
