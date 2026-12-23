@@ -8,6 +8,8 @@ fail() {
 	echo "iOS review: $*" >&2; exit 1
 }
 phase=${1:?missing phase}
+provider=${OP_SERVICE_ACCOUNT_TOKEN:-}
+unset OP_SERVICE_ACCOUNT_TOKEN
 mode=${IOS_REVIEW_MODE:-disabled}
 [[ $GITHUB_EVENT_NAME == push && $GITHUB_REPOSITORY == leptoskit/whelmo &&
 	$GITHUB_REF == refs/heads/main &&
@@ -50,8 +52,11 @@ app=6848247378
 bundle=dev.leptoskit.quant
 tree=$(git rev-parse 'HEAD^{tree}')
 [[ $tree =~ ^[0-9a-f]{40}$ ]] || fail 'invalid release tree'
+[[ ${STORE_REQUEST_SHA256:-} =~ ^[0-9a-f]{64}$ && ${IOS_REVIEW_LK_SHA256:-} =~ ^[0-9a-f]{64}$ ]] ||
+	fail 'missing protected request or CLI digest'
 candidate="ios:$app:$bundle:$IOS_REVIEW_TEAM_ID:$RELEASE_TAG:$build"
-identity="$candidate:tree:$tree:$GITHUB_SHA:$GITHUB_RUN_ID"
+pins="lk:$IOS_REVIEW_LK_SHA256:request:$STORE_REQUEST_SHA256"
+identity="$candidate:tree:$tree:$pins:$GITHUB_SHA:$GITHUB_RUN_ID"
 # The reviewed PR and squash commit share a tree. Custody additionally binds
 # the actual merge commit and originating publication, even on automatic retries.
 if [[ $mode == auto ]]; then
@@ -59,7 +64,7 @@ if [[ $mode == auto ]]; then
 else
 	approval="confirmed:$candidate:$GITHUB_SHA:$GITHUB_RUN_ID"
 fi
-[[ ${IOS_REVIEW_DECLARATIONS:-} == "$approval" ]] ||
+[[ ${IOS_REVIEW_DECLARATIONS:-} == "$approval:$pins" ]] ||
 	fail 'owner confirmation required for this exact release'
 
 # A missing mount must never turn into a fresh local ledger on a new runner.
@@ -79,9 +84,16 @@ receipt() { printf '%s\n%s\n' "$identity" "$1"; }
 # Temporary proofs belong to one protected job attempt. Only the IPA and
 # durable receipt survive runner cleanup.
 proof="${RUNNER_TEMP:?}/quant-ios-review-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+if [[ $phase != retain ]]; then
+	lk_bin=$(command -v lk)
+	[[ $lk_bin == /* && $LEPTOSKIT_VERSION != 0.5.1 && $(digest "$lk_bin") == "$IOS_REVIEW_LK_SHA256" &&
+		$(lk --version) == "leptoskit $LEPTOSKIT_VERSION" ]] || fail 'lk does not match the pinned CLI'
+fi
+if [[ $phase == route || $phase == preflight ]]; then
+	[[ -z $provider ]] || fail 'credential-free plan required'
+	bash scripts/release-plan.sh ios app-store "$volume"
+fi
 if [[ $phase == route ]]; then
-	[[ $(lk --version) == "leptoskit $LEPTOSKIT_VERSION" ]] || fail 'lk does not match the pinned CLI'
-	bash scripts/release-plan.sh ios
 	mkdir "$proof"
 	if [[ ! -e $slot && ! -L $slot ]]; then
 		[[ $mode != resume && -z ${IOS_REVIEW_SHA256:-} && ${PREVIOUS_REVIEW:-} != true ]] ||
@@ -155,12 +167,12 @@ preflight)
 	;;
 submit)
 	receipt "$sha" | cmp -s - "$proof/preflight" || fail 'current credential-free preflight required'
-	[[ -n ${OP_SERVICE_ACCOUNT_TOKEN:-} ]] || fail 'missing protected service token'
+	[[ -n $provider ]] || fail 'missing protected service token'
 	args+=(--submit --declarations-confirmed)
 	if [[ $operation == resume ]]; then args+=(--resume); fi
 	# Claim the upload only after credential resolution, before any Apple call.
 	# shellcheck disable=SC2016 # The scoped child checks its own environment.
-	monosecret run --file scripts/store/ios/monosecret.toml --profile submission --scope submission \
+	OP_SERVICE_ACCOUNT_TOKEN="$provider" monosecret run --file scripts/store/ios/monosecret.toml --profile submission --scope submission \
 		--reason "whelmo iOS review for $GITHUB_SHA build $build" -- \
 		bash -euo pipefail -c '
 			slot=$1 mode=$2

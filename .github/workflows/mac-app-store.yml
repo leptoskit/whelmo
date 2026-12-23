@@ -23,7 +23,7 @@ jobs:
     steps:
       # This job has no environment. Reject repository and organization fallbacks.
       - name: Require protected approval
-        if: vars.MAS_REVIEW != '' || vars.MAS_APPROVAL != ''
+        if: vars.MAS_REVIEW != '' || vars.MAS_APPROVAL != '' || vars.MAS_REQUEST_SHA256 != '' || vars.MAS_LK_SHA256 != ''
         run: exit 1
       - &checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -60,6 +60,7 @@ jobs:
       MAS_PROFILE_SHA256: ${{ vars.MAS_PROFILE_SHA256 }}
       MAS_ENTITLEMENTS_SHA256: ${{ vars.MAS_ENTITLEMENTS_SHA256 }}
       MAS_LK_SHA256: ${{ vars.MAS_LK_SHA256 }}
+      STORE_REQUEST_SHA256: ${{ vars.MAS_REQUEST_SHA256 }}
       MAS_VOLUME: /Volumes/whelmo-mac-app-store
     steps:
       - *checkout

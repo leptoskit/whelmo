@@ -4,11 +4,16 @@
 
 use std::path::Path;
 
+use jiff::SignedDuration;
+use jiff::Timestamp;
+use leptoskit_plugin_health::DataType;
 use quant_core::DeviceId;
 use quant_core::paths::write_private;
 use quant_model::phone::CompanionCapability;
 use serde::Deserialize;
 use serde::Serialize;
+
+use crate::history::History;
 
 /// The phone's settings.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -29,9 +34,15 @@ pub struct Saved {
 	/// Connect.
 	#[serde(default)]
 	pub health_token: Option<String>,
-	/// Where the next windowed health-store read starts, in Unix milliseconds.
+	/// The health data types being followed, as the health plugin's mask.
+	#[serde(default)]
+	pub health_types: u32,
+	/// When the health store was last followed, in Unix milliseconds.
 	#[serde(default)]
 	pub health_until_ms: Option<i64>,
+	/// How far back health data from before that has been read.
+	#[serde(default)]
+	pub health_history: History,
 	/// Last cumulative step count seen from a boot-scoped pedometer counter
 	/// (Android / `HarmonyOS`), used to compute incremental deltas.
 	#[serde(default)]
@@ -55,7 +66,9 @@ impl Default for Saved {
 			collecting: true,
 			usage_until_ms: None,
 			health_token: None,
+			health_types: 0,
 			health_until_ms: None,
+			health_history: History::default(),
 			pedometer_last_boot_steps: None,
 			companion_requested: Vec::new(),
 		}
@@ -63,6 +76,17 @@ impl Default for Saved {
 }
 
 impl Saved {
+	/// Whether steps already come from the health store, which counts the
+	/// ones this phone's pedometer does. False once the store has not been
+	/// read for a day, as when the owner takes access away.
+	pub fn health_store_counts_steps(&self, now: Timestamp) -> bool {
+		self.health_history.supplies(DataType::Steps.code())
+			&& self
+				.health_until_ms
+				.and_then(|ms| Timestamp::from_millisecond(ms).ok())
+				.is_some_and(|seen| now.duration_since(seen) < SignedDuration::from_hours(24))
+	}
+
 	/// Read the settings, or start new ones when there are none yet.
 	pub fn load(path: &Path) -> std::io::Result<Self> {
 		match std::fs::read(path) {
@@ -112,6 +136,21 @@ mod tests {
 		let again = Saved::load(&path).unwrap();
 		assert_eq!(again, changed);
 		assert_eq!(again.device, first.device);
+	}
+
+	#[test]
+	fn the_health_store_counts_steps_only_while_it_is_read() {
+		let now = Timestamp::from_second(1_766_400_000).unwrap();
+		let steps = 1 << DataType::Steps.code();
+		let mut saved = Saved {
+			health_until_ms: Some(now.as_millisecond()),
+			..Saved::default()
+		};
+		saved.health_history.start(steps, now.as_millisecond());
+		assert!(!saved.health_store_counts_steps(now));
+		saved.health_history.found(steps);
+		assert!(saved.health_store_counts_steps(now));
+		assert!(!saved.health_store_counts_steps(now + SignedDuration::from_hours(25)));
 	}
 
 	#[test]

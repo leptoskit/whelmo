@@ -40,7 +40,7 @@ final class AppUITests: XCTestCase {
         XCTAssertFalse(app.buttons["Phone tab"].exists)
         XCTAssertFalse(app.buttons["Vault tab"].exists)
         XCTAssertFalse(app.buttons["Ask tab"].exists)
-        XCTAssertFalse(app.switches["Collect on this phone"].exists)
+        XCTAssertFalse(app.buttons["Collect on this phone"].exists)
         XCTAssertFalse(app.staticTexts["View stats on this phone"].exists)
         XCTAssertFalse(app.staticTexts["Ask your approved agents"].exists)
         XCTAssertFalse(app.buttons["Allow location"].exists)
@@ -61,6 +61,19 @@ final class AppUITests: XCTestCase {
         app.buttons["Connect"].tap()
         XCTAssertTrue(app.staticTexts["Paste a pairing link first. Desktop whelmo makes one under Devices."]
             .waitForExistence(timeout: Self.stepTimeout))
+
+        // The field keeps every letter typed into it, and can be emptied again.
+        let link = app.textFields["Pairing link"]
+        link.tap()
+        for typed in ["q", "qu", "qua", "quan", "quant"] {
+            // One letter at a time, at the speed of a person: leptoskit 0.5.1 drops letters typed
+            // before the app has answered the last one. Type the word in one go after the next release.
+            link.typeText(String(typed.suffix(1)))
+            wait(for: [expectation(for: NSPredicate(format: "value == %@", typed), evaluatedWith: link)],
+                timeout: Self.stepTimeout)
+        }
+        for _ in 1...5 { link.typeText(XCUIKeyboardKey.delete.rawValue) }
+        XCTAssertNotEqual(link.value as? String, "quant", "The field could not be emptied")
         app.buttons["Back"].tap()
         XCTAssertTrue(
             app.staticTexts["YOUR PRIVATE MEMORY"].waitForExistence(timeout: Self.stepTimeout)
@@ -113,7 +126,7 @@ final class AppUITests: XCTestCase {
             "The phone did not reach the out-of-reach screen"
         )
         XCTAssertTrue(app.staticTexts["Your vault is out of reach"].exists)
-        XCTAssertTrue(app.switches["Collect on this phone"].exists)
+        XCTAssertTrue(app.buttons["Collect on this phone"].exists)
         XCTAssertFalse(app.buttons["Explore sample vault"].exists)
         XCTAssertFalse(app.staticTexts["SAMPLE DATA"].exists)
 
@@ -124,7 +137,7 @@ final class AppUITests: XCTestCase {
             app.staticTexts["View stats on this phone"].waitForExistence(timeout: Self.stepTimeout)
         )
         XCTAssertTrue(app.buttons["Request access"].exists)
-        XCTAssertTrue(app.switches["Select stats access"].exists)
+        XCTAssertTrue(app.buttons["Select stats access"].exists)
         XCTAssertFalse(app.buttons["24 hours"].exists)
         XCTAssertFalse(app.buttons["Allow location"].exists)
 
@@ -133,14 +146,14 @@ final class AppUITests: XCTestCase {
             app.staticTexts["Ask your approved agents"].waitForExistence(timeout: Self.stepTimeout)
         )
         XCTAssertTrue(app.buttons["Request access"].exists)
-        XCTAssertTrue(app.switches["Select Ask agents"].exists)
+        XCTAssertTrue(app.buttons["Select Ask agents"].exists)
         XCTAssertFalse(app.textFields["Question for selected agent"].exists)
         XCTAssertFalse(app.buttons["Allow location"].exists)
 
         // Returning to Collect leaves collection and its controls in place.
         app.buttons["Phone tab"].tap()
         XCTAssertTrue(
-            app.switches["Collect on this phone"].waitForExistence(timeout: Self.stepTimeout)
+            app.buttons["Collect on this phone"].waitForExistence(timeout: Self.stepTimeout)
         )
         XCTAssertTrue(app.staticTexts["What this phone records"].exists)
 
@@ -184,6 +197,7 @@ final class AppUITests: XCTestCase {
         )
         waitForLaunchAnimation(app)
         XCTAssertTrue(app.buttons["Explore sample vault"].exists)
+        keepPicture("Welcome")
         app.buttons["Explore sample vault"].tap()
 
         XCTAssertTrue(
@@ -200,7 +214,7 @@ final class AppUITests: XCTestCase {
         XCTAssertFalse(app.buttons["Phone tab"].exists)
         XCTAssertFalse(app.buttons["Vault tab"].exists)
         XCTAssertFalse(app.buttons["Ask tab"].exists)
-        XCTAssertFalse(app.switches["Collect on this phone"].exists)
+        XCTAssertFalse(app.buttons["Collect on this phone"].exists)
         XCTAssertFalse(app.buttons["Allow location"].exists)
         XCTAssertFalse(app.buttons["Manage access"].exists)
         XCTAssertFalse(app.buttons["Refresh"].exists)
@@ -209,6 +223,7 @@ final class AppUITests: XCTestCase {
         // completely offline.
         XCTAssertTrue(app.staticTexts["Heart rate"].waitForExistence(timeout: Self.stepTimeout))
         XCTAssertTrue(app.staticTexts["Range: Sample day 08:00 – Sample day 20:00"].exists)
+        keepPicture("Sample vault")
         app.buttons["Show past 7 days"].tap()
         XCTAssertTrue(
             app.staticTexts["Range: Sample Mon 08:00 – Sample Sun 20:00"]
@@ -219,6 +234,7 @@ final class AppUITests: XCTestCase {
             app.staticTexts["Mean 66 bpm · Min 52 bpm · Max 124 bpm"]
                 .waitForExistence(timeout: Self.stepTimeout)
         )
+        keepPicture("Sample heart rate")
         app.buttons["All streams"].tap()
         XCTAssertTrue(app.staticTexts["Focus"].waitForExistence(timeout: Self.stepTimeout))
 
@@ -234,6 +250,7 @@ final class AppUITests: XCTestCase {
         )
         XCTAssertFalse(app.textFields["Question for selected agent"].exists)
         XCTAssertFalse(app.buttons["Send question"].exists)
+        keepPicture("Sample Ask")
 
         // Exiting Sample vault returns directly to the actual unpaired Welcome
         // screen.
@@ -265,6 +282,115 @@ final class AppUITests: XCTestCase {
         app.buttons["Not now"].tap()
         XCTAssertFalse(app.staticTexts["Connect to this vault?"].exists)
         XCTAssertTrue(app.staticTexts["YOUR PRIVATE MEMORY"].exists)
+    }
+
+    /// Auto follows the phone, and Light or Dark stays as chosen when whelmo
+    /// is opened again, whichever of the two the phone itself uses. Each page is
+    /// kept as a picture in the result bundle.
+    ///
+    /// Runs last: a failure here can leave the phone connected.
+    func testZAppearanceIsKept() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launch()
+        XCTAssertTrue(
+            app.staticTexts["YOUR PRIVATE MEMORY"].waitForExistence(timeout: Self.launchTimeout),
+            "An unpaired phone did not open on the welcome screen"
+        )
+        waitForLaunchAnimation(app)
+        app.open(Self.syntheticLink)
+        XCTAssertTrue(
+            app.staticTexts["Connect to this vault?"].waitForExistence(timeout: Self.stepTimeout)
+        )
+        waitForLaunchAnimation(app)
+        app.buttons["Connect to the vault in the link"].tap()
+        XCTAssertTrue(app.buttons["Phone tab"].waitForExistence(timeout: 60))
+
+        // The choice outlives the app on a phone, so an earlier run can leave one.
+        choose("Auto", in: app)
+        let phoneIsLight = screenIsLight()
+        for choice in ["Dark", "Light"] {
+            choose(choice, in: app)
+            waitForScreen(light: choice == "Light", "\(choice) did not change the screen")
+            for tab in ["Vault", "Ask", "Phone"] {
+                app.buttons["\(tab) tab"].tap()
+                XCTAssertEqual(screenIsLight(), choice == "Light", "\(tab) was not \(choice)")
+                keepPicture("\(tab), \(choice)")
+            }
+
+            app.terminate()
+            app.launch()
+            XCTAssertTrue(
+                app.buttons["Phone tab"].waitForExistence(timeout: Self.launchTimeout),
+                "The phone did not open on its own screen"
+            )
+            waitForLaunchAnimation(app)
+            waitForScreen(light: choice == "Light", "\(choice) was not kept")
+        }
+
+        choose("Auto", in: app)
+        waitForScreen(light: phoneIsLight, "Auto did not follow the phone")
+
+        let another = app.buttons["Use another link"]
+        scroll(to: another, in: app) { app.swipeDown() }
+        another.tap()
+        XCTAssertTrue(app.staticTexts["YOUR PRIVATE MEMORY"]
+            .waitForExistence(timeout: Self.stepTimeout))
+    }
+
+    /// Picks a choice on the Appearance card, the last one on the Phone page.
+    private func choose(_ choice: String, in app: XCUIApplication) {
+        let button = app.buttons[choice]
+        scroll(to: button, in: app) { app.swipeUp() }
+        button.tap()
+        let chosen = expectation(
+            for: NSPredicate(format: "isSelected == true"), evaluatedWith: app.buttons[choice]
+        )
+        wait(for: [chosen], timeout: Self.stepTimeout)
+    }
+
+    private func scroll(to element: XCUIElement, in app: XCUIApplication, by swipe: () -> Void) {
+        XCTAssertTrue(element.waitForExistence(timeout: Self.stepTimeout))
+        for _ in 0..<12 where !element.isHittable { swipe() }
+        XCTAssertTrue(element.isHittable, "\(element) could not be scrolled into view")
+    }
+
+    private func waitForScreen(light: Bool, _ message: String) {
+        let end = Date().addingTimeInterval(Self.stepTimeout)
+        while screenIsLight() != light, Date() < end {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.25))
+        }
+        XCTAssertEqual(screenIsLight(), light, message)
+    }
+
+    /// Whether the background is light, from a strip down the left edge, which
+    /// no card reaches.
+    private func screenIsLight() -> Bool {
+        guard let screen = XCUIScreen.main.screenshot().image.cgImage,
+              let strip = screen.cropping(to: CGRect(
+                  x: 0, y: screen.height / 4, width: 6, height: screen.height / 2
+              ))
+        else {
+            XCTFail("The screen could not be read")
+            return false
+        }
+        var pixel = [UInt8](repeating: 0, count: 4)
+        pixel.withUnsafeMutableBytes { bytes in
+            let context = CGContext(
+                data: bytes.baseAddress, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            )
+            context?.draw(strip, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        }
+        return pixel[0...2].reduce(0) { $0 + Int($1) } > 3 * 128
+    }
+
+    private func keepPicture(_ name: String) {
+        let picture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        picture.name = name
+        picture.lifetime = .keepAlways
+        add(picture)
     }
 
     /// The launch animation covers the screen for a moment. Its wordmark is

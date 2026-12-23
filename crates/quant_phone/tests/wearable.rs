@@ -154,13 +154,20 @@ impl WorkerHarness {
 		}
 	}
 
-	async fn open_storage(&mut self) {
+	/// Open an empty spool and answer the key that opens it again.
+	async fn open_storage(&mut self) -> String {
 		let key_reply = self.send(Job::Command(Command::NewStorageKey)).await;
 		let Some(ReplyData::StorageKey { key }) = key_reply.data else {
 			panic!("expected storage key");
 		};
+		self.open_storage_with(&key, true).await;
+		key
+	}
+
+	async fn open_storage_with(&mut self, key: &str, fresh: bool) {
+		let key = key.to_owned();
 		assert!(
-			self.send(Job::Command(Command::OpenStorage { key, fresh: true }))
+			self.send(Job::Command(Command::OpenStorage { key, fresh }))
 				.await
 				.ok
 		);
@@ -192,6 +199,22 @@ impl WorkerHarness {
 		self.shared.snapshot_since(0).unwrap()
 	}
 
+	/// Start the service again on what this one left behind.
+	fn restart(mut self) -> Self {
+		self.stop();
+		let config = Config {
+			data: self.dir.path().join("data"),
+			name: "Pixel 9".into(),
+			tz: TimeZone::UTC,
+			is_watch: false,
+		};
+		self.shared = Arc::new(Shared::default());
+		let (jobs, thread) = quant_phone::spawn(config, Arc::clone(&self.shared)).unwrap();
+		self.jobs = Some(jobs);
+		self.thread = Some(thread);
+		self
+	}
+
 	fn stop(&mut self) {
 		drop(self.jobs.take());
 		if let Some(thread) = self.thread.take() {
@@ -219,6 +242,10 @@ fn bounded_boot_counter(timestamp: f64, reported_steps: u64) -> Vec<u8> {
 
 #[path = "wearable/complication.rs"]
 mod complication;
+#[path = "wearable/health.rs"]
+mod health;
+#[path = "wearable/store.rs"]
+mod store;
 
 #[tokio::test]
 async fn watch_and_companion_sync_pair_collect_and_deliver() {
@@ -260,7 +287,7 @@ async fn watch_and_companion_sync_pair_collect_and_deliver() {
 	assert!(worker.send(Job::Command(Command::Upload)).await.ok);
 	assert_eq!(worker.snapshot().link, Link::Ready);
 
-	// HealthPlan, AdvanceHealthUntil & SetHealthToken round-trip.
+	// HealthPlan, AdvanceHealthUntil & FollowHealth round-trip.
 	let until_ms = Timestamp::now().as_millisecond() - 10_000;
 	assert!(
 		worker
@@ -270,21 +297,27 @@ async fn watch_and_companion_sync_pair_collect_and_deliver() {
 	);
 	assert!(
 		worker
-			.send(Job::Command(Command::SetHealthToken {
+			.send(Job::Command(Command::FollowHealth {
 				token: Some("hc-token-1".into()),
+				types: 0b1_0000,
+				now_ms: until_ms,
 			}))
 			.await
 			.ok
 	);
 	let plan = worker.send(Job::Command(Command::HealthPlan)).await;
 	match plan.data {
-		Some(ReplyData::HealthWindow {
-			since_ms, token, ..
+		Some(ReplyData::HealthPlan {
+			since_ms,
+			token,
+			types,
+			..
 		}) => {
 			assert_eq!(since_ms, until_ms);
 			assert_eq!(token.as_deref(), Some("hc-token-1"));
+			assert_eq!(types, 0b1_0000);
 		}
-		other => panic!("expected HealthWindow, got {other:?}"),
+		other => panic!("expected HealthPlan, got {other:?}"),
 	}
 
 	// Power reading surfaces battery_percent on Snapshot.

@@ -275,7 +275,7 @@ run's public evidence and rotate any exposed credential.
 
 **Inactive.** Keep both opt-ins and private runner selectors unset. The
 checked-in CLI 0.5.1 is blocked. Before activation, review and pin a released
-CLI and matching SDK in the installer, verify the planner and both artifact
+CLI and matching SDK on the protected images, verify the planner and both artifact
 commands against fixtures, and test the runner trust and recovery policy.
 The two stores can run together or independently. The manual dry run cannot
 enter either path. Neither path handles Wear OS.
@@ -299,7 +299,10 @@ enter either path. Neither path handles Wear OS.
 2. Supply root-owned immutable `/etc/whelmo/play.json` or
    `/etc/whelmo/solana.json` on both runners for the store. The JSON lock
    contains `lk_version` (stable X.Y.Z) and `lk_sha256` of the installed
-   executable. Pin JDK 17 with jar and jarsigner, Android build-tools 36.0.0
+   executable. Preinstall identical `lk` and `leptoskit` executables, MonoSecret
+   0.5.4 and 1Password CLI 2.41.1. Preinstall the pinned Rust and Android
+   SDK components on signing runners, including the NDK with `ANDROID_NDK_HOME`
+   set. Protected review skips the signing-only download steps. Pin JDK 17 with jar and jarsigner, Android build-tools 36.0.0
    with aapt, aapt2 and apksigner on PATH, and bundletool 1.18.3 with
    `BUNDLETOOL_JAR` pointing to the root-owned jar matching the workflow hash.
    For Play, pin `play_config_sha256` of root-owned `/etc/whelmo/play.toml`.
@@ -340,9 +343,11 @@ enter either path. Neither path handles Wear OS.
 ### Exact owner approval before merge
 
 Review the listing, declarations, unused phone code, prior release and
-[deployment gates](../deployment-plan.md) for each destination. For Play,
-verify a production release already exists and keep managed publishing **on**
-throughout review. For Solana, confirm eligibility first, including the absence
+[deployment gates](../deployment-plan.md) for each destination. The owner
+must complete the first Play listing and production release manually. Before
+each subsequent approval, verify the production release in Play Console and
+keep managed publishing **on** from submission through approval until the
+owner chooses to publish. For Solana, confirm eligibility first, including the absence
 of Solana functionality, first listing, KYB, the funded wallet, app NFT, mint,
 publisher, spend and release text. **Approval makes Solana public.** Leave
 the store disabled whenever any confirmation is unavailable.
@@ -355,10 +360,14 @@ review opt-ins and approvals are rejected.
 
 - Set `WHELMO_RELEASE_PLAN=true` and either `ANDROID_PLAY_REVIEW=true` or
   `ANDROID_SOLANA_REVIEW=true`. Before signing and again at delivery each
-  store requires a matching bootstrap plan for `dev.leptoskit.quant`, target
+  store requires a matching approved plan for `dev.leptoskit.quant`, target
   and platform `android`, and its own distribution. Play requires
   `google-play` and Solana requires `solana-dapp-store`. The CLI pin must
   support the selected distribution. Cross-store plans fail closed.
+- Follow [approved store requests](../release.md#approved-store-requests).
+  Set `ANDROID_PLAY_REQUEST_SHA256` or `ANDROID_SOLANA_REQUEST_SHA256` in
+  both environments for that store. Use the same digest as REQUEST_SHA256
+  in its approval and retain the request archive beside the custody slots.
 - For Solana set `ANDROID_PLAY_APP_CERT_SHA256`,
   `ANDROID_SOLANA_APP_MINT`, `ANDROID_SOLANA_PUBLISHER` and
   `ANDROID_SOLANA_WHATS_NEW`. The APK signer must differ from both Play
@@ -371,10 +380,17 @@ review opt-ins and approvals are rejected.
   as UTF-8 with no added newline. Use lowercase hex throughout for digests.
   Revoke stale approvals and clear both the opt-in and selector to disable
   a store after reconciliation. Never generate consent automatically.
+- For Play, record the owner's actual confirmation time and expiry as
+  ten-digit Unix seconds in UTC. The window starts at `ISSUED`, ends just
+  before `EXPIRES` and cannot exceed 604800 seconds (seven days). Both
+  environments must use the same window. The signing receipt binds it to
+  the reviewed tree, package, version, build, request, final commit, run and
+  AAB digest. Delivery checks it immediately before MonoSecret runs and
+  again in the child before using the service account.
 
 ```text
-confirmed:play:dev.leptoskit.quant:v<VERSION>:<BUILD>:tree:<TREE>:lock:<LOCK>:<UPLOAD>:production-exists:declarations:managed-publishing-on:review-only
-confirmed:solana:dev.leptoskit.quant:v<VERSION>:<BUILD>:tree:<TREE>:lock:<LOCK>:<APK>:<UPLOAD>:<PLAY_APP>:<MINT>:<PUBLISHER>:<NOTES_SHA256>:eligible:first-listing:kyb:wallet-funded:spend-approved:app-nft:release-approved:public-on-approval
+confirmed:play:dev.leptoskit.quant:v<VERSION>:<BUILD>:tree:<TREE>:lock:<LOCK>:<UPLOAD>:production-exists:declarations:managed-publishing-on:review-only:request:<REQUEST_SHA256>:issued:<ISSUED>:expires:<EXPIRES>
+confirmed:solana:dev.leptoskit.quant:v<VERSION>:<BUILD>:tree:<TREE>:lock:<LOCK>:<APK>:<UPLOAD>:<PLAY_APP>:<MINT>:<PUBLISHER>:<NOTES_SHA256>:eligible:first-listing:kyb:wallet-funded:spend-approved:app-nft:release-approved:public-on-approval:request:<REQUEST_SHA256>
 ```
 
 ### Retry and recovery
@@ -392,10 +408,29 @@ or ambiguous state stops delivery. Preserve all evidence and reconcile with
 the store and owner. Never delete a claim, re-sign, re-upload, or spend again
 to clear an uncertain outcome.
 
-The pinned Play CLI must return success only for `IN_REVIEW`,
-`APPROVED_NOT_PUBLISHED` or an already `PUBLISHED` release. The workflow
-never requests public Play rollout. The owner checks the console before
-publishing. Solana review has no equivalent manual release gate. Offline
+Play completion requires CLI success and a private SDK receipt at
+`attempted/state/dev.leptoskit.quant-production-<BUILD>.json`. Keep both
+directories at 0700 and the single regular receipt at 0600, owned by the
+runner. Links are forbidden. The receipt must match the package, production
+track, version, integer build and lowercase AAB SHA-256, contain a nonempty
+edit ID, confirm the attempt and record one of these observations.
+
+- `IN_REVIEW` means review is underway with managed publishing enabled.
+- `APPROVED_NOT_PUBLISHED` means the owner still controls publication.
+- `PUBLISHED` means **already live**. Check Play Console immediately.
+  A valid receipt triggers this warning even on CLI failure. The failed
+  job stays failed.
+
+Never print the receipt, edit ID or provider logs. A confirmed attempt
+without an observation can only resume with the pinned CLI's read-only
+`--resume`. Missing, conflicting or unsafe state blocks recovery. If the
+approval expires after capture, stop and reconcile manually with the owner.
+Do not change the original window or replace the retained bytes. A completed
+retry validates the saved observation and skips delivery without querying
+Play again. Check current status in Play Console before taking any action.
+The workflow never requests public Play rollout.
+
+Solana review has no equivalent manual release gate. Offline
 tests exercise these contracts with mocks, including interrupted attempts.
 They provide no evidence of live eligibility, account state or deployment.
 
