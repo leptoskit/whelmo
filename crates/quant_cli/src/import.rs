@@ -1,4 +1,4 @@
-//! `quant import`: pull existing history from Screenpipe, `ActivityWatch` or
+//! `whelmo import`: pull existing history from Screenpipe, `ActivityWatch` or
 //! Google Maps into the vault, through the normal signed ingest path.
 
 use std::path::PathBuf;
@@ -41,7 +41,7 @@ pub enum Source {
 	GoogleMaps(GoogleMapsArgs),
 }
 
-/// `quant import google-maps`.
+/// `whelmo import google-maps`.
 #[derive(Args)]
 pub struct GoogleMapsArgs {
 	/// Export files, folders holding them, or Takeout zips.
@@ -83,7 +83,7 @@ pub struct WindowArgs {
 	dry_run: bool,
 }
 
-/// `quant import screenpipe`.
+/// `whelmo import screenpipe`.
 #[derive(Args)]
 pub struct ScreenpipeArgs {
 	/// The Screenpipe database. Defaults to `~/.screenpipe/db.sqlite`.
@@ -93,7 +93,7 @@ pub struct ScreenpipeArgs {
 	window: WindowArgs,
 }
 
-/// `quant import activitywatch`.
+/// `whelmo import activitywatch`.
 #[derive(Args)]
 pub struct ActivityWatchArgs {
 	/// The aw-server REST API. Defaults to `http://localhost:5600`.
@@ -202,10 +202,10 @@ pub async fn run(cx: &Ctx, source: Source) -> Result<()> {
 	Ok(())
 }
 
-/// This profile's client, pairing one the first time like `quant mcp` does.
+/// This profile's client, pairing one the first time like `whelmo mcp` does.
 async fn paired_client(cx: &Ctx, scopes: &[String]) -> Result<Client> {
 	let (path, identity) =
-		cx.profile_identity(|| format!("quant import on {}", crate::hostname()))?;
+		cx.profile_identity(|| format!("whelmo import on {}", crate::hostname()))?;
 	let mut client = Client::new(cx.endpoint.clone(), identity);
 	if client.identity().client.is_some() {
 		return Ok(client);
@@ -215,14 +215,14 @@ async fn paired_client(cx: &Ctx, scopes: &[String]) -> Result<Client> {
 		Ok(response) => {
 			client.identity().save(&path)?;
 			println!(
-				"Pairing code: {}. Approve it with:\n  quant approve {}{}\nthen run the import \
+				"Pairing code: {}. Approve it with:\n  whelmo approve {}{}\nthen run the import \
 				 again.",
 				response.pairing_code,
 				response.pairing_code,
 				scope_flags(scopes)
 			);
 		}
-		Err(error) => eprintln!("quant: could not pair yet: {error}"),
+		Err(error) => eprintln!("whelmo: could not pair yet: {error}"),
 	}
 	Ok(client)
 }
@@ -245,7 +245,7 @@ fn hint(error: quant_import::ImportError, wanted: &[String]) -> anyhow::Error {
 	);
 	if forbidden {
 		return anyhow::Error::msg(format!(
-			"{error}\nthis profile cannot write what the import needs; pair it with:\n  quant \
+			"{error}\nthis profile cannot write what the import needs; pair it with:\n  whelmo \
 			 pair --kind device{} and approve the code",
 			scope_flags(wanted)
 		));
@@ -340,7 +340,7 @@ fn google_maps(report: &GoogleMapsReport, dry_run: bool) -> String {
 	}
 	if !dry_run && report.import.stored > 0 {
 		lines.push(
-			"See it with `quant history --stream location --from <date> --to <date>`. An agent \
+			"See it with `whelmo history --stream location --from <date> --to <date>`. An agent \
 			 only reaches back as far as its grant's lookback allows."
 				.into(),
 		);

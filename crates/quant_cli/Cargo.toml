@@ -1,6 +1,6 @@
 [package]
 name = "quant_cli"
-description = "The `quant` command: set up a vault, run the daemon, pair and approve agents, and query your life."
+description = "The `whelmo` command: set up a vault, run the daemon, pair and approve agents, and query your life."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -9,14 +9,20 @@ rust-version.workspace = true
 publish.workspace = true
 
 [[bin]]
-name = "quant"
+name = "whelmo"
 path = "src/main.rs"
 
-# The daemon on Windows, built without a console window so it can start at
-# login out of sight. Elsewhere it only points at `quant daemon`.
+# The command's name before the rename. It runs `whelmo`, so services, agent
+# registrations and scripts set up under the old name keep working.
 [[bin]]
-name = "quantd"
-path = "src/bin/quantd.rs"
+name = "quant"
+path = "src/bin/quant.rs"
+
+# The daemon on Windows, built without a console window so it can start at
+# login out of sight. Elsewhere it only points at `whelmo daemon`.
+[[bin]]
+name = "whelmod"
+path = "src/bin/whelmod.rs"
 
 [dependencies]
 anyhow = { workspace = true }

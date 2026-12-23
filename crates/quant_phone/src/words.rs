@@ -34,7 +34,7 @@ pub fn headline(link: &Link, storage: &Storage, collecting: bool, waiting: u64) 
 /// The command the owner runs on their computer to approve a device with
 /// explicit `scopes`. A wildcard is quoted so zsh does not try to expand it.
 pub fn approve_for(code: &str, scopes: &[&str]) -> String {
-	let mut command = format!("quant approve {code}");
+	let mut command = format!("whelmo approve {code}");
 	for scope in scopes {
 		command.push_str(" --scope ");
 		if scope.contains('*') {
@@ -244,17 +244,17 @@ mod tests {
 	fn the_approval_command_names_every_scope_the_phone_and_watch_ask_for() {
 		assert_eq!(
 			approve_for("K7QD-M2XA", &PHONE_SCOPES),
-			"quant approve K7QD-M2XA --scope location:write --scope apps:write --scope \
+			"whelmo approve K7QD-M2XA --scope location:write --scope apps:write --scope \
 			 device:write --scope health:write --scope motion:write --scope sensor:write"
 		);
 		assert_eq!(
 			approve_for("K7QD-M2XA", &WATCH_SCOPES),
-			"quant approve K7QD-M2XA --scope health:write --scope motion:write --scope \
+			"whelmo approve K7QD-M2XA --scope health:write --scope motion:write --scope \
 			 location:write --scope device:write --scope sensor:write"
 		);
 		assert_eq!(
 			approve_for("K7QD-M2XA", &["*:summary"]),
-			"quant approve K7QD-M2XA --scope '*:summary'"
+			"whelmo approve K7QD-M2XA --scope '*:summary'"
 		);
 	}
 

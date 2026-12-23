@@ -74,7 +74,7 @@ pub(crate) fn spawn(
 		Box::new(move |cx| calls::run(cx, &calls, gated.as_ref())),
 	);
 	// Screenshots, input counts and the live listener have no Linux side
-	// yet. They report nothing, so the window and `quant status` list only
+	// yet. They report nothing, so the window and `whelmo status` list only
 	// what this computer can record instead of three sources forever off.
 	let _ = (input, audio);
 	threads.into_handles()

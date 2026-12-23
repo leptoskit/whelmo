@@ -1,6 +1,6 @@
 //! The relay: what a daemon, a client, and a relay server agree on.
 //!
-//! A vault stays on the owner's machine. `quantd` keeps one WebSocket open to
+//! A vault stays on the owner's machine. `whelmod` keeps one WebSocket open to
 //! a relay; phones and agents open another; the relay joins the two and copies
 //! bytes. TLS runs end to end between client and daemon *inside* that pipe,
 //! so the relay sees only ciphertext. What is here is the part every side

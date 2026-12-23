@@ -63,7 +63,7 @@ Make sense of your life. whelmo for iPhone is a local, private, and specific col
 
 PAIRING PREREQUISITES
 - A whelmo vault and daemon running on your computer and reachable from the iPhone over your local network or through a configured relay.
-- A quant://link from quant link on the computer or Connect a phone in desktop whelmo.
+- A quant://link from whelmo link on the computer or Connect a phone in desktop whelmo.
 - Open the link or paste it into whelmo, review the vault destination, tap Connect, then approve the matching pairing code and write scopes on your computer. Opening a link alone does not pair a phone or replace a vault; you choose Connect and approve the code.
 - whelmo does not scan QR codes and requests no camera permission.
 

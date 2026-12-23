@@ -259,25 +259,25 @@ The daemon has to listen on the network, and the phone has to be able to
 reach it.
 
 ```sh
-quant service install --tcp 0.0.0.0:7717
+whelmo service install --tcp 0.0.0.0:7717
 ```
 
 On this Mac you can skip the terminal. Open whelmo's window, choose **Status**,
 and press **Connect a phone**. It shows the same `quant://link` that
-`quant link` prints, with the QR code drawn on this Mac, and a read-only field
+`whelmo link` prints, with the QR code drawn on this Mac, and a read-only field
 holding the link for a camera or scanner that cannot open `quant://` links.
 When the phone appears under **Agents**, check that its pairing code matches
 the one on the phone, then approve it.
 
 The window never starts or changes the daemon. If the card says whelmo is not
 listening for phones, or is bound only to loopback, run
-`quant service install --tcp 0.0.0.0:7717` (or
-`quant daemon --tcp 0.0.0.0:7717`) yourself, then open the card again. The link
+`whelmo service install --tcp 0.0.0.0:7717` (or
+`whelmo daemon --tcp 0.0.0.0:7717`) yourself, then open the card again. The link
 uses the TLS bind address and port the daemon actually advertises (including
 non-default ports and bracketed IPv6 hosts), rather than guessing port 7717.
 
 **Over Wi-Fi.** With the phone on the same network, open desktop whelmo (or run
-`quant link`). Scan the QR code shown by desktop whelmo with the phone's own
+`whelmo link`). Scan the QR code shown by desktop whelmo with the phone's own
 camera, or open the `quant://link` from a message or another app; whelmo shows
 the vault destination for review before sending anything. Pasting the link into
 the app remains available as a fallback. Either way, tap Connect.
@@ -285,14 +285,14 @@ the app remains available as a fallback. Either way, tap Connect.
 Opening the link only offers the Connect card. whelmo does not pair, replace a
 paired vault, start or stop collection, or discard readings until you tap
 Connect, and the vault still asks you to approve the phone's code in desktop
-whelmo or with `quant approve`.
+whelmo or with `whelmo approve`.
 
 **Over the USB cable.** No shared network is needed while the cable is in.
 Tap the link field in the app, then:
 
 ```sh
 scripts/android-device.sh usb
-quant link --host 127.0.0.1 | scripts/android-device.sh link
+whelmo link --host 127.0.0.1 | scripts/android-device.sh link
 ```
 
 The first command forwards the phone's `127.0.0.1:7717` to this computer.
@@ -305,7 +305,7 @@ The app shows a pairing code and the command that approves it. Check the code
 matches and run the command on your computer:
 
 ```sh
-quant approve <code> --scope location:write --scope apps:write --scope device:write --scope health:write --scope motion:write --scope sensor:write
+whelmo approve <code> --scope location:write --scope apps:write --scope device:write --scope health:write --scope motion:write --scope sensor:write
 ```
 
 Tap "I approved it", or wait a minute for the app to notice.
@@ -314,8 +314,8 @@ Tap "I approved it", or wait a minute for the app to notice.
 daemon can listen on loopback. Tap the link field in the app, then:
 
 ```sh
-quant service install --tcp 127.0.0.1:7717
-quant link --host 127.0.0.1 | scripts/ios-device.sh link
+whelmo service install --tcp 127.0.0.1:7717
+whelmo link --host 127.0.0.1 | scripts/ios-device.sh link
 ```
 
 Paste into the field and tap Connect. An iPhone pairs over Wi-Fi or a relay
@@ -340,12 +340,12 @@ To enable **Vault**, **Ask**, or both:
    shows one pairing code and approval command.
 2. On your computer, open **Agents** → **Waiting for approval** in desktop whelmo
    and approve the code with the scopes you want (or run the printed
-   `quant approve ...` command):
+   `whelmo approve ...` command):
    - `*:summary` (or narrower stream/family summary scopes) for **Vault**.
    - `companion:write` for **Ask**.
 3. Tap **I approved it** on the phone.
 
-Changing access later prepares an explicit `quant approve` update for that same
+Changing access later prepares an explicit `whelmo approve` update for that same
 companion code so existing access stays on until you approve the change.
 
 - **Vault** pages through every permitted stream in the vault catalog (including
@@ -490,9 +490,9 @@ On the phone, the Delivery card shows how many readings are waiting and when
 the vault last took some. On your computer:
 
 ```sh
-quant series location.fix --from -1h
-quant time apps.focus --by app --from today
-quant series device.battery --from -6h
+whelmo series location.fix --from -1h
+whelmo time apps.focus --by app --from today
+whelmo series device.battery --from -6h
 ```
 
 ## Limits
@@ -519,7 +519,7 @@ quant series device.battery --from -6h
 
 - **The app does not import Google Maps history itself.** The Leptoskit file
   picker hands over at most 4 MiB, and a few years of Timeline are larger.
-  Export it on the phone and run `quant import google-maps` on the computer
+  Export it on the phone and run `whelmo import google-maps` on the computer
   ([steps](../readme.md#google-maps-location-history)).
 
 ## iOS limits

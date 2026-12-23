@@ -30,7 +30,7 @@ use crate::micros;
 pub enum ClientKind {
 	/// An AI agent, usually through the MCP server.
 	Agent,
-	/// The `quant` command line.
+	/// The `whelmo` command line.
 	Cli,
 	/// A capturing device: a phone, a watch bridge, custom hardware.
 	Device,

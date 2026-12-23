@@ -515,7 +515,7 @@ fi
 	exit 1
 }
 case " $* " in
-*" build --locked --release -p quant_cli --bin quant "*) ;;
+*" build --locked --release -p quant_cli --bin whelmo "*) ;;
 *)
 	printf 'unexpected mock cargo invocation: %s\n' "$*" >&2
 	exit 1
@@ -523,15 +523,15 @@ case " $* " in
 esac
 mkdir -p target/release
 version=$(awk -F '"' '/^\[app\]$/{s=1;next} /^\[/{s=0} s && $0 ~ /^[[:space:]]*version[[:space:]]*=/ {print $2; exit}' leptoskit.toml)
-cat >target/release/quant <<EOF
+cat >target/release/whelmo <<EOF
 #!/usr/bin/env bash
 if [ "\${1:-}" = "--version" ]; then
-	printf 'quant %s\\n' "$version"
+	printf 'whelmo %s\\n' "$version"
 	exit 0
 fi
 exit 1
 EOF
-chmod 0755 target/release/quant
+chmod 0755 target/release/whelmo
 MOCK
 cat >"$MOCK_BIN/leptoskit" <<'MOCK'
 #!/usr/bin/env bash
@@ -886,7 +886,7 @@ segedit)
 	cat >"$out" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>dev.leptoskit.quant.daemon</string><key>CFBundleExecutable</key><string>quant</string><key>CFBundleName</key><string>whelmo</string><key>CFBundleShortVersionString</key><string>${MOCK_DAEMON_VERSION:-0.1.0}</string><key>CFBundleVersion</key><string>${MOCK_DAEMON_VERSION:-0.1.0}</string><key>NSMicrophoneUsageDescription</key><string>whelmo records audio you choose to capture.</string><key>NSSpeechRecognitionUsageDescription</key><string>whelmo transcribes recordings you choose.</string></dict></plist>
+<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>dev.leptoskit.quant.daemon</string><key>CFBundleExecutable</key><string>whelmo</string><key>CFBundleName</key><string>whelmo</string><key>CFBundleShortVersionString</key><string>${MOCK_DAEMON_VERSION:-0.1.0}</string><key>CFBundleVersion</key><string>${MOCK_DAEMON_VERSION:-0.1.0}</string><key>NSMicrophoneUsageDescription</key><string>whelmo records audio you choose to capture.</string><key>NSSpeechRecognitionUsageDescription</key><string>whelmo transcribes recordings you choose.</string></dict></plist>
 EOF
 	logline "segedit"
 	;;
@@ -1423,7 +1423,7 @@ assert_contains "$OUTPUT" 'Verified unsigned macOS release candidate dev.leptosk
 assert_file_contains "$WORK/logs/leptoskit.log" 'args=--app-target desktop build --release' "unsigned build uses leptoskit desktop release target"
 assert_file_contains "$WORK/logs/leptoskit.log" 'SDKROOT='"$WORK/sdk" "unsigned build sets SDKROOT"
 assert_file_contains "$WORK/logs/leptoskit.log" 'PATH_HAS_PLATFORM_HOOK=yes' "unsigned build puts platforms/macos on PATH"
-assert_file_contains "$WORK/logs/cargo.log" 'args=build --locked --release -p quant_cli --bin quant' "unsigned build builds quant CLI"
+assert_file_contains "$WORK/logs/cargo.log" 'args=build --locked --release -p quant_cli --bin whelmo' "unsigned build builds whelmo CLI"
 assert_file_contains "$WORK/logs/codesign.log" '--sign -' "unsigned dry run uses ad-hoc packaging only"
 assert_file_not_contains "$WORK/logs/codesign.log" '--options runtime' "unsigned dry run has no hardened runtime signing"
 assert_file_not_contains "$WORK/logs/codesign.log" '--timestamp' "unsigned dry run has no secure timestamp signing"
@@ -1438,8 +1438,8 @@ fi
 if find "$WORK/tmp" -name 'quant-macos-build.*' | grep -q .; then
 	fail "unsigned dry run left a temporary build directory"
 fi
-[ -d "$unsigned_repo/.leptoskit/macos/App.app" ] && [ -x "$unsigned_repo/target/release/quant" ] ||
-	fail "unsigned dry run did not build the desktop app and quant CLI"
+[ -d "$unsigned_repo/.leptoskit/macos/App.app" ] && [ -x "$unsigned_repo/target/release/whelmo" ] ||
+	fail "unsigned dry run did not build the desktop app and whelmo CLI"
 [ -z "$(git -C "$unsigned_repo" status --porcelain --untracked-files=all)" ] ||
 	fail "unsigned dry run dirtied the fixture repository"
 pass "unsigned manual dry run builds desktop and CLI with no credentials; ad-hoc package only"
@@ -1538,7 +1538,7 @@ assert_not_contains "$OUTPUT" 'RAW-LEPTOSKIT-OUTPUT-CANARY' "build.sh desktop fa
 ENV_OVERRIDES=(MOCK_CARGO_FAIL=1)
 run_with_mocks bash "$BUILD" --mode prepare --repo "$failure_repo" --commit "$failure_sha" --release-tag v0.1.0
 assert_status 1 "build.sh rejects CLI build failure"
-assert_contains "$OUTPUT" 'quant CLI release build failed' "build.sh CLI failure message"
+assert_contains "$OUTPUT" 'whelmo CLI release build failed' "build.sh CLI failure message"
 assert_not_contains "$OUTPUT" 'RAW-CARGO-OUTPUT-CANARY' "build.sh CLI failure hides raw output"
 [ ! -e "$WORK/logs/security.log" ] || fail "CLI build failure touched security"
 [ ! -e "$WORK/logs/codesign.log" ] || fail "CLI build failure ran codesign"
@@ -1554,12 +1554,12 @@ reset_mock_state
 run_with_mocks bash "$BUILD" --mode prepare --repo "$prepare_repo" --commit "$prepare_sha" --release-tag v0.1.0
 assert_status 0 "prepare mode builds desktop and CLI without credentials"
 assert_contains "$OUTPUT" 'Prepared unsigned macOS release candidate dev.leptoskit.quant 0.1.0 at '"$prepare_sha"' (arm64) for Developer ID signing; no credentials were read.' "prepare success message"
-[ -d "$prepare_repo/.leptoskit/macos/App.app" ] && [ -x "$prepare_repo/target/release/quant" ] ||
+[ -d "$prepare_repo/.leptoskit/macos/App.app" ] && [ -x "$prepare_repo/target/release/whelmo" ] ||
 	fail "prepare mode did not leave the unsigned app and CLI in place"
 [ ! -e "$WORK/logs/security.log" ] || fail "prepare mode must not touch security"
 [ ! -e "$WORK/logs/codesign.log" ] || fail "prepare mode must not run codesign"
 [ ! -e "$WORK/logs/secret-leak.log" ] || fail "prepare mode leaked signing environment"
-pass "prepare mode builds desktop and quant CLI before any signing secret"
+pass "prepare mode builds desktop and whelmo CLI before any signing secret"
 
 sign_repo="$prepare_repo"
 sign_sha="$prepare_sha"
@@ -1634,18 +1634,18 @@ expected_safe_output=$(printf 'Notarization submission ID: %s\nVerified accepted
 checksum_check=$(cd "$success_out" && shasum -a 256 -c Quant-macos-arm64.zip.sha256)
 assert_contains "$checksum_check" 'Quant-macos-arm64.zip: OK' "SHA256 file verifies with shasum"
 [ "$(grep -c -- '--force --sign 0123456789ABCDEF0123456789ABCDEF01234567' "$WORK/logs/codesign.log")" -eq 2 ] ||
-	fail "expected exactly two Developer ID signatures (quant CLI and app)"
+	fail "expected exactly two Developer ID signatures (whelmo CLI and app)"
 quant_sign_line=$(grep -nF -- '--force --sign 0123456789ABCDEF0123456789ABCDEF01234567' "$WORK/logs/codesign.log" | sed -n '1p' | cut -d: -f1)
 app_sign_line=$(grep -nF -- '--force --sign 0123456789ABCDEF0123456789ABCDEF01234567' "$WORK/logs/codesign.log" | sed -n '2p' | cut -d: -f1)
 [ -n "$quant_sign_line" ] && [ -n "$app_sign_line" ] && [ "$quant_sign_line" -lt "$app_sign_line" ] ||
-	fail "quant CLI must be signed before Quant.app"
-quant_sign_args=$(sed -n "${quant_sign_line}p" "$WORK/logs/codesign.log")
+	fail "whelmo CLI must be signed before Quant.app"
+cli_sign_args=$(sed -n "${quant_sign_line}p" "$WORK/logs/codesign.log")
 app_sign_args=$(sed -n "${app_sign_line}p" "$WORK/logs/codesign.log")
-assert_contains "$quant_sign_args" '--identifier dev.leptoskit.quant.daemon' "quant sign identifier"
-assert_contains "$quant_sign_args" '--options runtime' "quant sign hardened runtime"
-assert_contains "$quant_sign_args" '--timestamp' "quant sign secure timestamp"
-assert_contains "$quant_sign_args" 'platforms/macos/Daemon.entitlements' "quant sign daemon entitlements"
-assert_contains "$quant_sign_args" 'Contents/MacOS/quant' "quant sign target"
+assert_contains "$cli_sign_args" '--identifier dev.leptoskit.quant.daemon' "whelmo sign identifier"
+assert_contains "$cli_sign_args" '--options runtime' "whelmo sign hardened runtime"
+assert_contains "$cli_sign_args" '--timestamp' "whelmo sign secure timestamp"
+assert_contains "$cli_sign_args" 'platforms/macos/Daemon.entitlements' "whelmo sign daemon entitlements"
+assert_contains "$cli_sign_args" 'Contents/MacOS/whelmo' "whelmo sign target"
 assert_contains "$app_sign_args" '--options runtime' "app sign hardened runtime"
 assert_contains "$app_sign_args" '--timestamp' "app sign secure timestamp"
 assert_contains "$app_sign_args" 'App.entitlements' "app sign rendered entitlements"
@@ -1770,7 +1770,7 @@ run_sign_failure "Apple Development identity" 'p12 must contain exactly one Deve
 run_sign_failure "wrong team identity" 'Developer ID Application identity does not belong to team 3DM9TGDHP3' fail-wrong-team 'notarytool submit' MOCK_WRONG_TEAM_IDENTITY=1
 run_sign_failure "multiple identities" 'p12 must contain exactly one Developer ID Application signing identity for team 3DM9TGDHP3 with its private key' fail-multiple 'notarytool submit' MOCK_MULTIPLE_IDENTITIES=1
 run_sign_failure "import failure" 'could not import the Developer ID Application certificate' fail-import 'notarytool submit' MOCK_IMPORT_FAIL=1
-run_sign_failure "codesign signing failure" 'failed to sign the quant daemon CLI with Developer ID Application and hardened runtime' fail-codesign 'notarytool submit' MOCK_CODESIGN_SIGN_FAIL=1
+run_sign_failure "codesign signing failure" 'failed to sign the whelmo daemon CLI with Developer ID Application and hardened runtime' fail-codesign 'notarytool submit' MOCK_CODESIGN_SIGN_FAIL=1
 run_sign_failure "pre-notary package verification failure" 'package-macos.sh release verification failed before notarization' fail-package 'notarytool submit' MOCK_CODESIGN_VERIFY_FAIL=1
 run_sign_failure "notary rejection" 'notarization submission 11111111-2222-3333-4444-555555555555 was not accepted (status: Invalid)' fail-reject 'stapler staple' MOCK_NOTARY_REJECT=1
 assert_file_contains "$WORK/logs/xcrun.log" 'notarytool log' "rejected notarization still retrieves log"
@@ -1790,7 +1790,7 @@ ENV_OVERRIDES=()
 run_with_mocks bash "$VERIFY" --mode unsigned \
 	--repo "$sign_repo" \
 	--app "$sign_repo/.leptoskit/macos/App.app" \
-	--cli "$sign_repo/target/release/quant" \
+	--cli "$sign_repo/target/release/whelmo" \
 	--version 0.1.0 --commit "$sign_sha"
 assert_status 0 "verify.sh accepts prepared unsigned app and CLI"
 assert_contains "$OUTPUT" 'Verified unsigned macOS bundle dev.leptoskit.quant 0.1.0 at '"$sign_sha"' (arm64)' "verify.sh unsigned output"
@@ -1803,7 +1803,7 @@ cp "$WORK/verify-app-plist.tmp" "$sign_repo/.leptoskit/macos/App.app/Contents/In
 run_with_mocks bash "$VERIFY" --mode unsigned \
 	--repo "$sign_repo" \
 	--app "$sign_repo/.leptoskit/macos/App.app" \
-	--cli "$sign_repo/target/release/quant" \
+	--cli "$sign_repo/target/release/whelmo" \
 	--version 0.1.0 --commit "$sign_sha"
 assert_status 1 "verify.sh unsigned rejects wrong build number"
 assert_contains "$OUTPUT" 'CFBundleVersion' "verify.sh unsigned build mismatch message"
@@ -1813,7 +1813,7 @@ ENV_OVERRIDES=(MOCK_LIPO_ARCHS=x86_64)
 run_with_mocks bash "$VERIFY" --mode unsigned \
 	--repo "$sign_repo" \
 	--app "$sign_repo/.leptoskit/macos/App.app" \
-	--cli "$sign_repo/target/release/quant" \
+	--cli "$sign_repo/target/release/whelmo" \
 	--version 0.1.0 --commit "$sign_sha"
 assert_status 1 "verify.sh unsigned rejects non-arm64 app"
 assert_contains "$OUTPUT" 'App must be Apple silicon arm64 only' "verify.sh unsigned arch message"
@@ -1821,7 +1821,7 @@ ENV_OVERRIDES=()
 run_with_mocks bash "$VERIFY" --mode unsigned \
 	--repo "$sign_repo" \
 	--app "$sign_repo/.leptoskit/macos/App.app" \
-	--cli "$sign_repo/target/release/quant" \
+	--cli "$sign_repo/target/release/whelmo" \
 	--version 9.9.9 --commit "$sign_sha"
 assert_status 1 "verify.sh unsigned rejects wrong version"
 assert_contains "$OUTPUT" 'workspace.package.version' "verify.sh unsigned version message"
@@ -1832,7 +1832,7 @@ cp "$WORK/verify-version-plist.tmp" "$sign_repo/.leptoskit/macos/App.app/Content
 run_with_mocks bash "$VERIFY" --mode unsigned \
 	--repo "$sign_repo" \
 	--app "$sign_repo/.leptoskit/macos/App.app" \
-	--cli "$sign_repo/target/release/quant" \
+	--cli "$sign_repo/target/release/whelmo" \
 	--version 0.1.0 --commit "$sign_sha"
 assert_status 1 "verify.sh unsigned rejects wrong bundle version"
 assert_contains "$OUTPUT" 'CFBundleShortVersionString' "verify.sh unsigned bundle version message"
@@ -1840,7 +1840,7 @@ cp "$WORK/verify-version-plist.saved" "$sign_repo/.leptoskit/macos/App.app/Conte
 run_with_mocks bash "$VERIFY" --mode unsigned \
 	--repo "$sign_repo" \
 	--app "$sign_repo/.leptoskit/macos/App.app" \
-	--cli "$sign_repo/target/release/quant" \
+	--cli "$sign_repo/target/release/whelmo" \
 	--version $'0.1.0\nextra' --commit "$sign_sha"
 assert_status 1 "verify.sh rejects multiline version"
 assert_contains "$OUTPUT" 'must be a single line' "verify.sh multiline message"

@@ -13,7 +13,7 @@ mod web;
 #[derive(Parser)]
 #[command(about = "Serve the whelmo owner console on IPv4 loopback")]
 struct Args {
-	/// Use the same vault directory as `quant daemon`. Defaults to
+	/// Use the same vault directory as `whelmo daemon`. Defaults to
 	/// `QUANT_HOME` or the platform's whelmo data directory.
 	#[arg(long)]
 	vault: Option<PathBuf>,

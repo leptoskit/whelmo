@@ -15,10 +15,10 @@ names intentionally keep the legacy `quant` spelling so existing vaults,
 grants, pairings, clients, scripts, updates and deployments continue without a
 migration. In particular:
 
-- **Binaries and bundles:** `quant`, `quantd`, `quant.exe`, `quantd.exe`,
-  `Quant.app`, and archive names such as `Quant-macos-arm64.zip` and
-  `Quant-notary.zip`. The user-facing app name and display name are whelmo; the
-  bundle file itself stays `Quant.app`.
+- **Bundles:** `Quant.app`, and archive names such as `Quant-macos-arm64.zip`
+  and `Quant-notary.zip`. The user-facing app name and display name are whelmo;
+  the bundle file itself stays `Quant.app`. The Linux and Windows windows are
+  still built as `quant` and `quant.exe`, after `[app].name`.
 - **Identifiers and paths:** `dev.leptoskit.quant` (including `.preview`,
   `.uitest` and `.daemon`), `leptoskit.toml`'s `[app].name = "quant"`,
   `quant.db`, repository and crate directories such as `quant/` and
@@ -32,7 +32,17 @@ migration. In particular:
 
 The brand, documentation, store listings, purchased public website domain
 `whelmo.com` and GitHub repository URL (`https://github.com/leptoskit/whelmo`)
-use whelmo. Cloud project `quant` and its `quant-ifiok.leptoskit.dev` hostname
+use whelmo.
+
+The command line does too. It is `whelmo`, and the daemon is `whelmod`
+(`whelmod.exe` on Windows, `whelmo daemon` elsewhere); they were `quant` and
+`quantd`. `cargo install` still installs a small `quant` that runs the `whelmo`
+beside it, so login services, agent registrations and scripts made under the
+old name keep working. `Quant.app` holds only `whelmo`: after replacing a bundle
+that held `quant`, run `whelmo service install` once
+([upgrade steps](desktop.md#install-and-upgrade)).
+
+Cloud project `quant` and its `quant-ifiok.leptoskit.dev` hostname
 keep their legacy names. Do not rename the legacy identifiers above as part of
 brand copy: existing installs, vaults, links, credentials and deployed
 resources depend on them. Historical release and verification evidence stays
@@ -44,7 +54,7 @@ recorded under the Quant name.
 | --- | --- | --- |
 | `landing` | SSR server and browser bundle; `deploy/landing/` | Staging, then public website via the main-only LeptosKit Cloud workflow (section 12) or the Fly reference path (section 6). No vault credentials or database. |
 | `relay` | Relay server image; `deploy/relay/` (the root `Dockerfile` is a copy for LeptosKit Cloud) | LeptosKit Cloud with one always-on replica (section 12), or Fly staging then an invite-gated pilot on one persistent instance (section 7). |
-| `desktop` | Signed macOS app plus the `quant` CLI/daemon | Local install, owner pilot, then signed public distribution after packaging gates pass. |
+| `desktop` | Signed macOS app plus the `whelmo` CLI/daemon | Local install, owner pilot, then signed public distribution after packaging gates pass. |
 | `desktop-preview` | whelmo Preview macOS app (`dev.leptoskit.quant.preview`) with labelled synthetic data and no vault service or Touch ID plugin | Local design review and screenshots only. See the [preview guide](ui-preview.md). |
 | `web` | Product browser frontend and local owner gateway | Loopback development builds. Distribution follows the web gate in section 10. |
 | `android` | Debug APK in CI. A signed phone AAB is the Play upload candidate. | Development builds on the owner's own phone only ([guide](phone.md)). No release until the Android gates in section 10 pass. |
@@ -75,10 +85,10 @@ claims are already present. Each affects only the destinations listed.
 | Containers | Set owned app names, region, domains, registry access and machine capacity. Both checked-in Fly app names are template values (`quant-landing` in `deploy/landing/fly.toml` and `relay` in `deploy/relay/fly.toml`), and neither file sets a primary region; the commands in sections 6 and 7 pass it explicitly. | Reviewed environment inventory and successful staging deployment. |
 | Landing | Keep public claims aligned with what is released, and keep the signed Apple silicon download gated off until the archive exists. The checked-in `MACOS_RELEASE_AVAILABLE` flag in [install.rs](../crates/landing_app/src/components/install.rs) is `false`, so the hero and start-section primary actions point to the [macOS source guide](start-here.md). Enable it only after `Quant-macos-arm64.zip` at the stable GitHub latest-release download URL is Developer ID signed, notarized and stapled, passes Gatekeeper, and is published (section 8); never publish a download link for an unverified or missing archive. The site also states that screenshots leave out known password managers and detected private windows rather than promising "never". | Reviewed landing copy, `/privacy` and `/support` against released platforms and behavior before promotion (section 6). While the gate is off, rendered pages contain the source guide and no release download URL. Before enabling the gate, a verified notarized ZIP at the download URL and a reviewed change to `MACOS_RELEASE_AVAILABLE`; after enabling, rerun the landing SSR and browser checks and confirm the download link resolves in staging. |
 | Relay | Prove persistent migrations, consistent backups, restore and client reconnection. | Restore drill, previous image digest and schema compatibility result. |
-| Desktop | Verify the separated daemon/UI login entries (resolved in code). The daemon's LaunchAgent label is `dev.leptoskit.quant.daemon`; the menu-bar app's login entry keeps the bundle identifier `dev.leptoskit.quant`. `quant service install` and `uninstall` move or remove an entry the old installer wrote under the old label, recognised by its `daemon` argument, and never touch the app's own entry. | On an installed build, toggling "Open whelmo at login" leaves the daemon's entry alone (section 8). |
+| Desktop | Verify the separated daemon/UI login entries (resolved in code). The daemon's LaunchAgent label is `dev.leptoskit.quant.daemon`; the menu-bar app's login entry keeps the bundle identifier `dev.leptoskit.quant`. `whelmo service install` and `uninstall` move or remove an entry the old installer wrote under the old label, recognised by its `daemon` argument, and never touch the app's own entry. | On an installed build, toggling "Open whelmo at login" leaves the daemon's entry alone (section 8). |
 | Desktop | The `desktop` job uploads `quant-desktop-macos-dev`, an ad-hoc ZIP containing the menu-bar app and daemon in the documented installation layout. Section 8 defines the Developer ID packaging path. | Fresh-machine installation, daemon discovery and signed upgrade/uninstall tests. |
 | Desktop | Produce a distribution signature. The SDK build currently applies an ad-hoc signature; `--release` alone is insufficient. | Developer ID signature, required entitlements, notarization and Gatekeeper checks. |
-| Desktop | Verify capture consent for the `quant` executable. The desktop packaging job checks its embedded `Info.plist`, including the `dev.leptoskit.quant.daemon` identifier, microphone and speech purpose strings, and versions. It verifies both signatures after extracting the development ZIP. | Verify first-use attribution, denial and revocation, and approved capture and transcription from an installed build (section 8). |
+| Desktop | Verify capture consent for the `whelmo` executable. The desktop packaging job checks its embedded `Info.plist`, including the `dev.leptoskit.quant.daemon` identifier, microphone and speech purpose strings, and versions. It verifies both signatures after extracting the development ZIP. | Verify first-use attribution, denial and revocation, and approved capture and transcription from an installed build (section 8). |
 | Desktop | Synchronize package/app versions and architecture support. | Workspace/config version, plist version/build number from the checked-in `build.json` counter, CLI version and native architecture recorded together. Store workflows and verification fail on version or build counter mismatches before protected secrets. |
 | Web/mobile | Verify the owner console and [watchOS packaging](../platforms/watchos/README.md), and measure the mobile and watch development builds. `web`, `android`, `ios`, `wearos`, `watchos`, `harmonyos` and `harmonyos-watch` are selectable for development builds. | Acceptance evidence for the exact candidate in section 10. |
 | Android and Wear OS | Confirm the SDK pin includes the foreground-service fix in https://github.com/leptoskit/leptoskit/pull/1027, which the pinned SDK already has. Before that fix, the Android app crashed about a second after launch on Android 14 and later because the SDK's background plugin restarted its foreground service without a service type (`InvalidForegroundServiceTypeException`), reproduced on Android 14 and Android 16 phones. | Before any Android or Wear OS build is handed to anyone, the app is seen to stay running on an Android 14 or later device with its collecting notification showing. |
@@ -252,12 +262,12 @@ leptoskit --app-target relay build --release
 leptoskit --app-target desktop lint --no-clippy --deny-warnings
 SDKROOT="$(xcrun --sdk macosx --show-sdk-path)" \
   leptoskit --app-target desktop build --release
-cargo build --locked --release -p quant_cli --bin quant
+cargo build --locked --release -p quant_cli --bin whelmo
 ```
 
 Run the desktop build on a supported Mac. The `desktop` job of
 `application-targets` also runs
-`cargo build --locked --release -p quant_cli --bin quant` and checks the
+`cargo build --locked --release -p quant_cli --bin whelmo` and checks the
 staged executable's [privacy metadata and signature](desktop.md#capture-permissions).
 A green `application-targets` run covers these checks for the candidate.
 Package/architecture checks and container builds are additional gates; a local
@@ -441,8 +451,8 @@ app releases and guest updates.
 Use a synthetic daemon and a second client, then repeat for the owner pilot:
 
 1. Configure the daemon with
-   `quant relay set wss://<relay-host> --invite <pilot-code>`. Confirm
-   `quant relay status` and outbound connection.
+   `whelmo relay set wss://<relay-host> --invite <pilot-code>`. Confirm
+   `whelmo relay status` and outbound connection.
 2. Pair and approve the client with limited scopes, lookback and expiry.
 3. Make the direct path unreachable and prove the request actually used the
    relay; a healthy direct request is not a relay test.
@@ -475,7 +485,7 @@ identity migration has been designed and tested.
 
 The ZIP contains a single `Quant.app`. Installing it in `/Applications` puts
 the menu-bar executable at `/Applications/Quant.app/Contents/MacOS/App` and the
-CLI and daemon at `/Applications/Quant.app/Contents/MacOS/quant`. Replace the
+CLI and daemon at `/Applications/Quant.app/Contents/MacOS/whelmo`. Replace the
 whole bundle on upgrade so removed resources cannot survive and invalidate
 the signature. See [installing, upgrading and removing whelmo](desktop.md#install-and-upgrade).
 
@@ -484,8 +494,8 @@ and Rust toolchain, on the architecture being packaged:
 
 ```sh
 leptoskit --app-target desktop build --release
-cargo build --locked --release -p quant_cli --bin quant
-scripts/package-macos.sh dev .leptoskit/macos/App.app target/release/quant \
+cargo build --locked --release -p quant_cli --bin whelmo
+scripts/package-macos.sh dev .leptoskit/macos/App.app target/release/whelmo \
   "/tmp/quant-desktop-macos-$(uname -m)-$(git rev-parse HEAD)-dev.zip"
 ```
 
@@ -504,12 +514,12 @@ and [hardened runtime resource access](https://developer.apple.com/documentation
 stage=$(mktemp -d)
 app="$stage/Quant.app"
 ditto .leptoskit/macos/App.app "$app"
-install -m 0755 target/release/quant "$app/Contents/MacOS/quant"
+install -m 0755 target/release/whelmo "$app/Contents/MacOS/whelmo"
 cp "$QUANT_APP_PROFILE" "$app/Contents/embedded.provisionprofile"
 sed "s/@TEAM_ID@/${QUANT_TEAM_ID}/g" platforms/macos/App.entitlements > "$stage/App.entitlements"
 codesign --force --sign "$QUANT_APP_SIGN_ID" --options runtime --timestamp \
   --identifier dev.leptoskit.quant.daemon --entitlements platforms/macos/Daemon.entitlements \
-  "$app/Contents/MacOS/quant"
+  "$app/Contents/MacOS/whelmo"
 codesign --force --sign "$QUANT_APP_SIGN_ID" --options runtime --timestamp \
   --entitlements "$stage/App.entitlements" "$app"
 scripts/package-macos.sh release "$QUANT_TEAM_ID" "$app" "$stage/Quant-notary.zip"
@@ -586,7 +596,7 @@ architectures whose final packages were tested.
   Record which executable macOS attributes Microphone, Screen Recording and
   Speech Recognition to. Verify first-use prompts where requested, denial,
   revocation after a grant, and approved capture and transcription. Run
-  `quant capture authorize-speech` in a terminal using the installed daemon
+  `whelmo capture authorize-speech` in a terminal using the installed daemon
   executable, then verify the LaunchAgent can transcribe a new synthetic clip.
   Record the attribution of both invocations and confirm startup and background
   transcription never show a Speech Recognition prompt. Repeat after a signed
@@ -605,7 +615,7 @@ architectures whose final packages were tested.
   sound. Revoke Speech Recognition and check that Capture says why nothing is
   written down. A daemon from before the modes ignores `rewind.keep`: after a
   rollback it buffers like **Rewind**, and sound already kept stays kept.
-- Screen OCR runs on demand in an internal mode of the signed `quant`
+- Screen OCR runs on demand in an internal mode of the signed `whelmo`
   executable. A fresh Vision worker has up to 15 seconds for Fast or 120
   seconds for Accurate to allow for model compilation. Once warmed up,
   OCR has a five-second deadline. When a Vision error supports fallback,
@@ -635,7 +645,7 @@ configuration; this plan does not introduce a second update channel.
 
 ### Backups and restore drills
 
-There is no `quant backup` or `quant restore` command today. Use a documented,
+There is no `whelmo backup` or `whelmo restore` command today. Use a documented,
 tested storage-copy procedure and keep its exact steps with the release record.
 
 For a vault, stop the daemon and other writers cleanly, then copy the complete
@@ -670,9 +680,9 @@ separate directory. Use the manifest, database, media and any SQLite sidecars
 from the same backup. Unlock the restored copy and verify known records and the
 audit chain before returning it to service.
 
-An interrupted `quant init` can leave files in the requested directory before
+An interrupted `whelmo init` can leave files in the requested directory before
 publishing `vault.json`. Keep that directory for inspection. If the operation
-was creating a fresh vault, rerun `quant init` with a new or empty directory.
+was creating a fresh vault, rerun `whelmo init` with a new or empty directory.
 The default vault directory keeps its existing `Quant` path and may already
 contain `clients/` and `logs/` directories. Initialization preserves both when
 creating the first local vault.
@@ -947,7 +957,7 @@ from the corresponding hardware.
 ### Local product web gateway
 
 Use the CLI from the SDK release pinned in `Cargo.toml` to build the
-product guest, then serve it on the owner's gateway while `quant daemon`
+product guest, then serve it on the owner's gateway while `whelmo daemon`
 is running.
 
 ```sh
@@ -1068,17 +1078,17 @@ to verify an integrated candidate. Any future network listener needs HTTPS.
   iPhone), physical-device battery, thermal, and OS permission measurements, and
   release signing/store gates remain open.
 - **Repeat with synthetic data:** set `QUANT_HOME` and `QUANT_CONFIG` to
-  separate disposable directories. Run `quant init --no-keychain` and start
-  `quant daemon --tcp 127.0.0.1:18771 --no-capture --no-relay` for the Android emulator,
-  pair a synthetic writer (`quant pair --kind cli --scope health:write` and
-  `quant approve <code>`) and pipe synthetic samples via
-  `quant ingest --stream health.heart_rate --format csv` (or `--records` for
-  JSON records), pair the emulator with `quant link --host 10.0.2.2 --port 18771`, approve the phone's companion
+  separate disposable directories. Run `whelmo init --no-keychain` and start
+  `whelmo daemon --tcp 127.0.0.1:18771 --no-capture --no-relay` for the Android emulator,
+  pair a synthetic writer (`whelmo pair --kind cli --scope health:write` and
+  `whelmo approve <code>`) and pipe synthetic samples via
+  `whelmo ingest --stream health.heart_rate --format csv` (or `--records` for
+  JSON records), pair the emulator with `whelmo link --host 10.0.2.2 --port 18771`, approve the phone's companion
   request with `*:summary` (**Vault**) and `companion:write` (**Ask**), pair and
-  approve an agent (`quant mcp`), and exercise `quant_inbox`, `quant_series`,
+  approve an agent (`whelmo mcp`), and exercise `quant_inbox`, `quant_series`,
   and `quant_inbox_answer`.
-- To withdraw access at the vault, use `quant clients` to identify the
-  companion and run `quant revoke <id>`. The vault closes its unanswered
+- To withdraw access at the vault, use `whelmo clients` to identify the
+  companion and run `whelmo revoke <id>`. The vault closes its unanswered
   messages. The phone clears companion state when it next checks the grant.
   **Remove access** on the phone deletes its local companion identity.
   Use the vault command when the grant itself needs to end. Both operations
@@ -1244,9 +1254,9 @@ least-privilege procedure (see above), point the owner's daemon at the relay,
 using the hostname from `lk cloud status`, and check it stays connected:
 
 ```sh
-quant relay set wss://<relay-host> --invite <code>
-quant relay status
-quant link        # the printed link now carries relay= and rid=
+whelmo relay set wss://<relay-host> --invite <code>
+whelmo relay status
+whelmo link        # the printed link now carries relay= and rid=
 ```
 
 ### Acceptance gates on the live service

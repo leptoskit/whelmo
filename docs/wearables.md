@@ -7,7 +7,7 @@ class so agents approved with `--deny health` never see biometric data.
 
 > **Status.** The Rust collector adapters, encrypted spool, pinned-TLS uploader,
 > companion sync envelopes, BLE GATT decoders, and `WearableApp` watch surfaces
-> are tested in CI against a live `quantd` daemon. Native watch packaging and
+> are tested in CI against a live `whelmod` daemon. Native watch packaging and
 > on-hardware battery/thermal measurements on Apple Watch, Wear OS / Galaxy
 > Watch, and Huawei Watch remain development builds until the gates in the
 > [deployment plan](deployment-plan.md#10-gates-for-future-product-web-and-mobile-releases)
@@ -39,7 +39,7 @@ phone cards onto a circular face, whelmo declares its watch app in
 2. **Choose sampling & delivery policies** (`SamplingPolicy::Passive` +
    `DeliveryMode::DirectWithCompanionFallback`):
    - **Standalone direct**: the watch keeps its own encrypted SQLCipher spool
-     and Ed25519 identity and uploads directly to `quantd` over pinned TLS
+     and Ed25519 identity and uploads directly to `whelmod` over pinned TLS
      (LAN or relay) when on Wi-Fi or LTE.
    - **Companion phone sync**: the phone app can push its vault pairing link to
      the watch (`watch-sync` topic `/quant/pair`), and when the watch has no

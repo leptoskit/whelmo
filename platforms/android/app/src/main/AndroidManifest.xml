@@ -23,7 +23,7 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
             <!--
-              A link `quant link` prints. The screen validates it again and
+              A link `whelmo link` prints. The screen validates it again and
               only offers Connect; opening one never pairs by itself. The app
               uses no camera permission, so another app or the phone's own QR
               reader opens it.

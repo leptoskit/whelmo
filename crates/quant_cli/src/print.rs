@@ -130,7 +130,11 @@ pub fn clients(clients: &[ClientView]) {
 
 pub fn status(status: &Status) {
 	with_stdout(|out, tz| {
-		let _ = writeln!(out, "quantd {} — vault {}", status.version, status.vault_id);
+		let _ = writeln!(
+			out,
+			"whelmod {} — vault {}",
+			status.version, status.vault_id
+		);
 		let _ = writeln!(out, "running since {}", local(status.started_at, tz));
 		let _ = writeln!(
 			out,
@@ -205,7 +209,7 @@ pub fn owner_devices(devices: &[OwnerDeviceView]) {
 		if devices.is_empty() {
 			let _ = writeln!(
 				out,
-				"No owner devices. `quant owner devices add …` enrols one."
+				"No owner devices. `whelmo owner devices add …` enrols one."
 			);
 		}
 		for device in devices {
@@ -482,7 +486,7 @@ pub fn claim(claim: &quant_core::Claim) {
 pub fn claims(claims: &[quant_core::Claim]) {
 	with_stdout(|out, _| {
 		if claims.is_empty() {
-			let _ = writeln!(out, "No claims yet. `quant tell \"…\"` states one.");
+			let _ = writeln!(out, "No claims yet. `whelmo tell \"…\"` states one.");
 		}
 		for claim in claims {
 			write_claim(out, claim);
@@ -571,7 +575,7 @@ pub fn learn_config(config: &serde_json::Value) {
 			let _ = writeln!(out, "On-device learning is off.");
 			let _ = writeln!(
 				out,
-				"`quant learn set --embed-endpoint http://127.0.0.1:11434 …` turns it on."
+				"`whelmo learn set --embed-endpoint http://127.0.0.1:11434 …` turns it on."
 			);
 			return;
 		}

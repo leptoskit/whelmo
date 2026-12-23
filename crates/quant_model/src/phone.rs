@@ -769,7 +769,7 @@ pub enum Command {
 	Upload,
 	/// Pair with the vault a `quant://link?…` link names.
 	Pair {
-		/// The link, as `quant link` prints it.
+		/// The link, as `whelmo link` prints it.
 		link: String,
 	},
 	/// Forget the vault and this phone's identity. Readings stay queued.
@@ -1555,7 +1555,7 @@ mod tests {
 				access: StatsAccess::Pending {
 					code: "K7QD-M2XA".into(),
 				},
-				approve: Some("quant approve K7QD-M2XA --scope '*:summary'".into()),
+				approve: Some("whelmo approve K7QD-M2XA --scope '*:summary'".into()),
 				problem: None,
 				summary: Some(VaultStats {
 					window: StatsWindow::Day,

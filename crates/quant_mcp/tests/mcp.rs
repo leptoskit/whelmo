@@ -168,7 +168,7 @@ async fn unapproved_agents_only_see_how_to_get_approved() {
 		status["result"]["content"][0]["text"]
 			.as_str()
 			.unwrap()
-			.contains("quant approve")
+			.contains("whelmo approve")
 	);
 	let refused = call(
 		&mut server,

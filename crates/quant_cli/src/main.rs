@@ -1,4 +1,4 @@
-//! `quant`: quantify your life, and decide which AI may read it.
+//! `whelmo`: remember your life, and decide which AI may read it.
 
 mod capture;
 mod daemon;
@@ -54,7 +54,7 @@ use quant_store::VaultPaths;
 
 #[derive(Parser)]
 #[command(
-	name = "quant",
+	name = "whelmo",
 	version,
 	about = "whelmo: remember your life, and decide which AI may read it."
 )]
@@ -87,7 +87,7 @@ enum Command {
 		no_keychain: bool,
 	},
 	/// Keep the vault key in the OS keychain (asks for the passphrase), so
-	/// the daemon can start at login without a terminal. Use it when `quant
+	/// the daemon can start at login without a terminal. Use it when `whelmo
 	/// init` could not reach the keychain, or after `--no-keychain`.
 	RememberKey,
 	/// Run the daemon in the foreground.
@@ -157,7 +157,7 @@ enum Command {
 		overlapping: bool,
 	},
 	/// Everything captured in a range, as the owner sees it (asks for the
-	/// passphrase). Delete what you find with `quant forget`.
+	/// passphrase). Delete what you find with `whelmo forget`.
 	History {
 		/// Start.
 		#[arg(long, default_value = "-1h", allow_hyphen_values = true)]
@@ -178,7 +178,7 @@ enum Command {
 	},
 	/// Permanently delete single records by id (asks for the passphrase).
 	Forget {
-		/// Record ids, as `quant history` prints them.
+		/// Record ids, as `whelmo history` prints them.
 		#[arg(required = true)]
 		ids: Vec<String>,
 	},
@@ -343,7 +343,7 @@ enum Command {
 		/// address or this machine's LAN address.
 		#[arg(long)]
 		host: Option<String>,
-		/// The port `quant daemon --tcp` listens on; defaults to the daemon's
+		/// The port `whelmo daemon --tcp` listens on; defaults to the daemon's
 		/// advertised TLS port, or 7717.
 		#[arg(long)]
 		port: Option<u16>,
@@ -590,7 +590,7 @@ enum QuestionsAction {
 	/// Show one question's full trail: the question, the answer, and every
 	/// read that served it.
 	Show {
-		/// The question id, as `quant questions` shows it.
+		/// The question id, as `whelmo questions` shows it.
 		id: QuestionId,
 	},
 }
@@ -690,7 +690,7 @@ impl Ctx {
 		let path = self.identity_path();
 		let identity = Identity::load(&path).with_context(|| {
 			format!(
-				"no identity for profile `{}`; run `quant pair --profile {}` first",
+				"no identity for profile `{}`; run `whelmo pair --profile {}` first",
 				self.profile, self.profile
 			)
 		})?;
@@ -982,7 +982,7 @@ fn init(cx: &Ctx, no_keychain: bool) -> Result<()> {
 		quant_store::Vault::create(cx.paths.clone(), &first, quant_crypto::KdfParams::DEFAULT)?;
 	if no_keychain {
 		println!(
-			"The vault key is not in the keychain; `quant daemon` will ask for the passphrase."
+			"The vault key is not in the keychain; `whelmo daemon` will ask for the passphrase."
 		);
 	} else if let Err(error) = quant_crypto::keychain::store(&vault.manifest.vault_id, vault.key())
 	{
@@ -991,21 +991,21 @@ fn init(cx: &Ctx, no_keychain: bool) -> Result<()> {
 	} else {
 		println!("Saved the vault key to the keychain so the daemon can start at login.");
 	}
-	println!("\nNext: `quant service install` to capture in the background, then");
-	println!("`quant mcp --setup` to connect an AI agent.");
+	println!("\nNext: `whelmo service install` to capture in the background, then");
+	println!("`whelmo mcp --setup` to connect an AI agent.");
 	Ok(())
 }
 
 /// What to do when the OS keychain cannot hold the vault key.
 const KEYCHAIN_HELP: &str = "On Linux the key goes in the Secret Service: GNOME Keyring, KWallet \
-                             or KeePassXC, unlocked at login. Start one, then run `quant \
-                             remember-key`. Until then, `quant daemon` asks for the passphrase \
+                             or KeePassXC, unlocked at login. Start one, then run `whelmo \
+                             remember-key`. Until then, `whelmo daemon` asks for the passphrase \
                              when it starts in a terminal.";
 
 fn remember_key(cx: &Ctx) -> Result<()> {
 	if !cx.paths.exists() {
 		bail!(
-			"no vault at {}; run `quant init` first",
+			"no vault at {}; run `whelmo init` first",
 			cx.paths.root.display()
 		);
 	}
@@ -1019,13 +1019,13 @@ fn remember_key(cx: &Ctx) -> Result<()> {
 
 async fn pair(cx: &Ctx, name: Option<String>, kind: Kind, scopes: &[String]) -> Result<()> {
 	let (path, identity) = cx.profile_identity(|| {
-		name.unwrap_or_else(|| format!("quant {} on {}", cx.profile, hostname()))
+		name.unwrap_or_else(|| format!("whelmo {} on {}", cx.profile, hostname()))
 	})?;
 	let mut client = Client::new(cx.endpoint.clone(), identity);
 	// An agent must say what it is; the CLI pairs as itself.
 	let agent = (kind == Kind::Agent).then(|| {
 		AgentIdentity {
-			product: "quant".into(),
+			product: "whelmo".into(),
 			vendor: "leptoskit".into(),
 			model: String::new(),
 			version: env!("CARGO_PKG_VERSION").into(),
@@ -1039,7 +1039,7 @@ async fn pair(cx: &Ctx, name: Option<String>, kind: Kind, scopes: &[String]) -> 
 	println!("Status: {:?}", response.status);
 	if response.status == quant_api::ClientStatus::Pending {
 		println!(
-			"\nApprove it with:\n  quant approve {}{}",
+			"\nApprove it with:\n  whelmo approve {}{}",
 			response.pairing_code,
 			scope_flags(scopes)
 		);
@@ -1408,7 +1408,7 @@ async fn mcp(cx: &Ctx, scopes: &[String], setup: bool) -> Result<()> {
 		let exe = std::env::current_exe()?;
 		println!("Register whelmo with Claude Code:\n");
 		println!(
-			"  claude mcp add quant -- {} mcp --profile {}",
+			"  claude mcp add whelmo -- {} mcp --profile {}",
 			exe.display(),
 			cx.profile
 		);
@@ -1417,7 +1417,7 @@ async fn mcp(cx: &Ctx, scopes: &[String], setup: bool) -> Result<()> {
 			scopes.join(", ")
 		);
 		println!(
-			"Approve it with `quant approve <code>`; the code is printed to stderr and shown by"
+			"Approve it with `whelmo approve <code>`; the code is printed to stderr and shown by"
 		);
 		println!("the agent's quant_access_status tool.");
 		println!(
@@ -1463,7 +1463,7 @@ async fn link(cx: &Ctx, host: Option<String>, port: Option<u16>) -> Result<()> {
 	);
 	println!("{link}\n");
 	println!("Paste this link into the whelmo app on your phone. The app shows a pairing code");
-	println!("and the command that approves it: `quant approve <code>` with the scopes the");
+	println!("and the command that approves it: `whelmo approve <code>` with the scopes the");
 	println!("phone should write, such as");
 	println!("--scope health:write --scope motion:write --scope location:write --scope apps:write");
 	println!("--scope device:write.");
@@ -1481,7 +1481,7 @@ fn build_cli_link(
 	lan_v6: impl FnOnce() -> Option<String>,
 ) -> Result<Link> {
 	let fingerprint = hello.tls_fingerprint.as_deref().context(
-		"the daemon is not listening on the network; start it with `quant daemon --tcp \
+		"the daemon is not listening on the network; start it with `whelmo daemon --tcp \
 		 0.0.0.0:7717`",
 	)?;
 	let advertised = hello
@@ -1500,7 +1500,7 @@ fn build_cli_link(
 						if ip.is_loopback() {
 							anyhow::bail!(
 								"the daemon's TLS listener is bound only to loopback ({}); \
-								 restart it with `quant daemon --tcp 0.0.0.0:{resolved_port}` or \
+								 restart it with `whelmo daemon --tcp 0.0.0.0:{resolved_port}` or \
 								 pass --host",
 								quant_relay::link::format_host_port(&adv_host, resolved_port)
 							);

@@ -50,7 +50,7 @@ Commands:
                     cable, at 127.0.0.1:PORT on the phone (default $PORT).
   link [LINK]       Type a pairing link into the field in focus on the phone.
                     Tap the link field first. Without LINK, reads the output
-                    of \`quant link\` from standard input.
+                    of \`whelmo link\` from standard input.
   grant             Grant location, notifications and Usage Access from here,
                     without tapping through the phone's prompts. For testing.
   status            What is installed, running and granted.
@@ -63,9 +63,9 @@ Options:
                     ANDROID_SERIAL environment variable does the same.
 
 Pair over the cable, with no shared Wi-Fi:
-  quant service install --tcp 0.0.0.0:$PORT
+  whelmo service install --tcp 0.0.0.0:$PORT
   scripts/android-device.sh usb
-  quant link --host 127.0.0.1 | scripts/android-device.sh link
+  whelmo link --host 127.0.0.1 | scripts/android-device.sh link
 EOF
 }
 
@@ -238,13 +238,13 @@ usb() {
 	need_device
 	"$ADB" reverse "tcp:$port" "tcp:$port" >/dev/null
 	say "The phone now reaches this computer's port $port at 127.0.0.1:$port, for as long as the cable stays in."
-	say "Pair with: quant link --host 127.0.0.1 --port $port | scripts/android-device.sh link"
+	say "Pair with: whelmo link --host 127.0.0.1 --port $port | scripts/android-device.sh link"
 }
 
 type_link() {
 	local link="${1:-}"
 	if [ -z "$link" ]; then
-		[ -t 0 ] && fail "Give the link, or pipe \`quant link\` into this command."
+		[ -t 0 ] && fail "Give the link, or pipe \`whelmo link\` into this command."
 		link="$(grep -o 'quant://link[^[:space:]]*' | head -n 1 || true)"
 	fi
 	case "$link" in

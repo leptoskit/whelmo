@@ -3,7 +3,7 @@ name: macos-store
 # Automatic macOS Developer ID verification with two focused outcomes:
 #   - release.yml workflow_call after publication: verify the release tag
 #     resolves to the exact event commit on main and matches app.version, build
-#     the desktop app and quant CLI without credentials, then sign, notarize,
+#     the desktop app and whelmo CLI without credentials, then sign, notarize,
 #     staple, Gatekeeper-check and repackage the accepted app as
 #     Quant-macos-arm64.zip inside the protected `macos-store` environment for
 #     team 3DM9TGDHP3 on Apple silicon;
@@ -371,7 +371,7 @@ jobs:
         shell: bash
         run: bash scripts/tests/test-macos-store.sh
 
-      - name: Build desktop and quant CLI before signing secrets
+      - name: Build desktop and whelmo CLI before signing secrets
         shell: bash
         env:
           CANDIDATE_COMMIT: ${{ needs.preflight.outputs.commit }}

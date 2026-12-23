@@ -142,8 +142,8 @@ pub async fn owner_set(
 }
 
 /// Keep a listener on the relay named in the vault's meta until `shutdown`.
-/// The settings are re-read whenever the connection drops, so `quant relay
-/// set` and `quant relay off` take effect without restarting the daemon.
+/// The settings are re-read whenever the connection drops, so `whelmo relay
+/// set` and `whelmo relay off` take effect without restarting the daemon.
 pub async fn listen(state: Arc<State>, shutdown: impl Future<Output = ()> + Send + 'static) {
 	let mut shutdown = Box::pin(shutdown);
 	let mut backoff = Duration::from_secs(1);

@@ -1,8 +1,8 @@
-//! `quantd`: the daemon on Windows, without a console window.
+//! `whelmod`: the daemon on Windows, without a console window.
 //!
-//! `quant daemon` is a console program, and Windows opens a console window
+//! `whelmo daemon` is a console program, and Windows opens a console window
 //! for one that starts at login. This is the same daemon built for the
-//! Windows subsystem, so it runs out of sight; `quant service install`
+//! Windows subsystem, so it runs out of sight; `whelmo service install`
 //! starts it at login and writes its log beside the vault.
 
 #![cfg_attr(windows, windows_subsystem = "windows")]
@@ -14,7 +14,7 @@ mod daemon;
 #[cfg(windows)]
 #[derive(clap::Parser)]
 #[command(
-	name = "quantd",
+	name = "whelmod",
 	version,
 	about = "The whelmo daemon, without a console window"
 )]
@@ -39,6 +39,6 @@ async fn main() -> anyhow::Result<()> {
 
 #[cfg(not(windows))]
 fn main() {
-	eprintln!("quantd is the Windows background daemon; run `quant daemon` here");
+	eprintln!("whelmod is the Windows background daemon; run `whelmo daemon` here");
 	std::process::exit(2);
 }

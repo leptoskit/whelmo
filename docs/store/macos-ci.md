@@ -41,7 +41,7 @@ complete by a green workflow run.
   secrets, no keychain, no Developer ID signing, no notarization and no Actions
   artifact or release upload. Its build step invokes
   `scripts/store/macos/build.sh --mode unsigned --repo ... --commit ...`, which
-  builds the desktop app and `quant` CLI, verifies the unsigned bundle and runs
+  builds the desktop app and `whelmo` CLI, verifies the unsigned bundle and runs
   `scripts/package-macos.sh dev` only to verify an ad-hoc development ZIP in a
   private temporary directory. No signed input exists, so no manual invocation
   can become signed.
@@ -97,7 +97,7 @@ repository's pinned `rust-toolchain.toml`, and the pinned CLIs match:
   does not install or require `op` either, and an amd64 host is rejected
   before any build or signing.
 - **Architecture:** only Apple silicon `arm64` is packaged. `verify.sh` checks
-  both `App` and `quant` with `lipo -archs` and rejects any other architecture;
+  both `App` and `whelmo` with `lipo -archs` and rejects any other architecture;
   the final artifact is named `Quant-macos-arm64.zip`.
 
 ## Build desktop and CLI before secrets
@@ -111,13 +111,13 @@ before the protected secret is exposed:
    and tag match, then runs the supported desktop build
    (`scripts/build-macos.sh desktop --release`, which invokes
    `leptoskit --app-target desktop build --release`) and the CLI/daemon build
-   (`cargo build --locked --release -p quant_cli --bin quant`). The macOS
+   (`cargo build --locked --release -p quant_cli --bin whelmo`). The macOS
    generation hook reads `build.json` and writes its counter to the app
    `Info.plist` `CFBundleVersion`. It calls
    `scripts/store/macos/verify.sh --mode unsigned` on the built `Quant.app` and
-   `quant`, refuses any signing or notarization credential variable, and leaves
+   `whelmo`, refuses any signing or notarization credential variable, and leaves
    the prepared artifacts in `.leptoskit/macos/App.app` and
-   `target/release/quant`.
+   `target/release/whelmo`.
 2. Only the following workflow step sets
    `OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}` and runs
    `monosecret run ... -- bash scripts/store/macos/sign.sh ...`. `sign.sh`
@@ -229,11 +229,11 @@ selects the single Developer ID Application identity for team `3DM9TGDHP3`
 from it, and never writes a keychain, `.p12`, password, profile, raw signing
 error output or verification output into the repository or any uploaded
 artifact. It stages a copy of `Quant.app`, installs the prepared
-`quant` CLI at `Contents/MacOS/quant`, embeds the provisioning profile as
+`whelmo` CLI at `Contents/MacOS/whelmo`, embeds the provisioning profile as
 `Contents/embedded.provisionprofile` and renders `App.entitlements` from
 `platforms/macos/App.entitlements` with team `3DM9TGDHP3`. It signs:
 
-- `Contents/MacOS/quant` with identifier `dev.leptoskit.quant.daemon`, hardened
+- `Contents/MacOS/whelmo` with identifier `dev.leptoskit.quant.daemon`, hardened
   runtime (`--options runtime`), a secure `--timestamp` and
   `platforms/macos/Daemon.entitlements` (Audio Input);
 - `Quant.app` with hardened runtime, `--timestamp` and the rendered
@@ -245,7 +245,7 @@ helpers use Bash with `plutil`, `lipo`, `ditto`, `security`, `codesign`,
 `xcrun`, `spctl` and `shasum` only; there is no other language runtime under
 `scripts/store/macos/`. The release verification checks the menu-bar bundle
 (`dev.leptoskit.quant`,
-`CFBundleExecutable=App`, `LSUIElement=true`, version, `App`/`app.wasm`/`quant`
+`CFBundleExecutable=App`, `LSUIElement=true`, version, `App`/`app.wasm`/`whelmo`
 layout), embedded CLI metadata (`dev.leptoskit.quant.daemon`, matching versions,
 non-blank microphone and speech purpose strings), matching single architecture,
 both code signatures (Developer ID Application certificate chain and team,

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Sign, notarize, staple, Gatekeeper-check and repackage the already-built
-# Quant desktop app and quant CLI from a verified stable release commit.
+# Quant desktop app and whelmo CLI from a verified stable release commit.
 # Credentials arrive only from the isolated MonoSecret `build` scope; they are
 # consumed into an ephemeral keychain, scrubbed from the environment and never
 # written to logs, the repository or any uploaded artifact. Raw signing,
@@ -161,11 +161,11 @@ version=$app_version
 	fail "--release-tag must be the stable tag v$version for this candidate"
 
 source_app="$repo/.leptoskit/macos/App.app"
-source_cli="$repo/target/release/quant"
+source_cli="$repo/target/release/whelmo"
 [ -d "$source_app" ] && [ ! -L "$source_app" ] ||
 	fail "prepared desktop app is missing; run build.sh --mode prepare before signing"
 [ -f "$source_cli" ] && [ -x "$source_cli" ] && [ ! -L "$source_cli" ] ||
-	fail "prepared quant CLI is missing; run build.sh --mode prepare before signing"
+	fail "prepared whelmo CLI is missing; run build.sh --mode prepare before signing"
 prepared_version=$(plutil -extract CFBundleShortVersionString raw -expect string -o - "$source_app/Contents/Info.plist" 2>/dev/null || true)
 prepared_build=$(plutil -extract CFBundleVersion raw -expect string -o - "$source_app/Contents/Info.plist" 2>/dev/null || true)
 reject_multiline "prepared bundle version" "$prepared_version"
@@ -176,8 +176,8 @@ reject_multiline "prepared bundle build" "$prepared_build"
 	fail "prepared desktop app build ${prepared_build:-missing} does not match build.json build $build_number"
 [ ! -e "$source_app/Contents/embedded.provisionprofile" ] ||
 	fail "prepared app already contains embedded.provisionprofile"
-[ ! -e "$source_app/Contents/MacOS/quant" ] ||
-	fail "prepared app already contains quant"
+[ ! -e "$source_app/Contents/MacOS/whelmo" ] ||
+	fail "prepared app already contains whelmo"
 [ -f "$repo/platforms/macos/App.entitlements" ] || fail "platforms/macos/App.entitlements is missing"
 [ -f "$repo/platforms/macos/Daemon.entitlements" ] || fail "platforms/macos/Daemon.entitlements is missing"
 [ -f "$repo/scripts/package-macos.sh" ] || fail "scripts/package-macos.sh is missing"
@@ -366,7 +366,7 @@ fi
 
 app="$stage/Quant.app"
 ditto "$source_app" "$app" || fail "could not copy the prepared app into the signing stage"
-install -m 0755 "$source_cli" "$app/Contents/MacOS/quant" || fail "could not install quant into the signing stage"
+install -m 0755 "$source_cli" "$app/Contents/MacOS/whelmo" || fail "could not install whelmo into the signing stage"
 cp "$profile" "$app/Contents/embedded.provisionprofile" || fail "could not embed the Developer ID provisioning profile"
 chmod 0644 "$app/Contents/embedded.provisionprofile" || fail "could not protect embedded.provisionprofile"
 sed "s/@TEAM_ID@/$team_id/g" "$repo/platforms/macos/App.entitlements" >"$stage/App.entitlements" ||
@@ -377,8 +377,8 @@ fi
 
 if ! codesign --force --sign "$identity_hash" --options runtime --timestamp \
 	--identifier "$daemon_id" --entitlements "$repo/platforms/macos/Daemon.entitlements" \
-	"$app/Contents/MacOS/quant" >"$stage/codesign-quant.log" 2>&1; then
-	fail "failed to sign the quant daemon CLI with Developer ID Application and hardened runtime"
+	"$app/Contents/MacOS/whelmo" >"$stage/codesign-whelmo.log" 2>&1; then
+	fail "failed to sign the whelmo daemon CLI with Developer ID Application and hardened runtime"
 fi
 if ! codesign --force --sign "$identity_hash" --options runtime --timestamp \
 	--entitlements "$stage/App.entitlements" "$app" >"$stage/codesign-app.log" 2>&1; then
