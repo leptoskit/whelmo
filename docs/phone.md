@@ -44,7 +44,7 @@ the iOS simulator.
 | Location | `location.fix` | `location:write` | Location permission |
 | App usage | `apps.focus`, `device.state` | `apps:write`, `device:write` | Usage Access (Android) |
 | Battery and temperature | `device.battery`, `device.power` | `device:write` | Nothing |
-| Health store | `health.*` (HR, resting HR, HRV, SpO2, steps, sleep, workouts, skin temp, calories, distance, floors) | `health:write` | Health Connect / HealthKit / HarmonyOS Health permission |
+| Health store | `health.*` (HR, resting HR, HRV, SpO2, steps, sleep, workouts, skin temp, calories, distance, floors) | `health:write` | Health Connect / HealthKit / HarmonyOS Health permission; see [health data](health.md) |
 | Steps & motion | `health.steps`, `motion.*` | `health:write`, `motion:write` | Activity / Motion permission |
 | Watch companion sync | Ferried watch streams + vault link push | `health:write`, `device:write`, `location:write`, `motion:write`, `sensor:write` | Paired Wear OS, Apple Watch, or Huawei Watch |
 | Bluetooth sensors | `health.heart_rate`, `health.hrv`, `health.spo2`, `health.skin_temperature`, `sensor.ble.*` | `health:write`, `sensor:write` | Bluetooth permission |
@@ -228,8 +228,10 @@ controls. A warm and a cold `quant://link` must each show a review card and
 connect nothing. Accepting a synthetic link to an address that refuses
 connections reaches the out-of-reach screen, where Collect stays available, Vault
 and Ask show their opt-in requests rather than data, and returning to Collect
-keeps its recording controls. The test needs no vault, no owner data, and no
-manual device control.
+keeps its recording controls. The last test picks Dark and then Light on the
+Appearance card, checks that each changes the screen and is kept when whelmo
+opens again, and saves a picture of every page in the result bundle. The tests
+need no vault, no owner data, and no manual device control.
 
 Use a dedicated empty iPhone simulator. The generated project's test identity
 keeps its container separate from the normal app; do not remove the normal app
@@ -465,8 +467,10 @@ Everything is in the app's private data directory.
   and client id, and is deleted when you remove companion access, switch vaults,
   or revoke its grant. No stats summaries, typed questions, or agent replies
   are written to disk.
+- The light or dark choice made under **Appearance** is in the same keystore as
+  the spool key. **Auto**, the default, follows the phone.
 - `phone.json` is the device id, the pairing link, whether collecting is on,
-  and the app usage and health sync watermarks.
+  and how far app usage and the health store have been read.
 
 The app opts out of Android backup and device-to-device transfer. A restored
 copy would be a second phone claiming to be the first, with a spool it could
@@ -513,6 +517,11 @@ quant series device.battery --from -6h
   upload keystore described in the Leptoskit
   [Android guide](https://leptoskit.dev/docs/platforms/android.html).
 
+- **The app does not import Google Maps history itself.** The Leptoskit file
+  picker hands over at most 4 MiB, and a few years of Timeline are larger.
+  Export it on the phone and run `quant import google-maps` on the computer
+  ([steps](../readme.md#google-maps-location-history)).
+
 ## iOS limits
 
 - **Collection stops when whelmo is swiped away or the iPhone restarts**,
@@ -526,15 +535,19 @@ quant series device.battery --from -6h
   resume paused updates while the app is in the background. Visits and
   significant changes would cost less and record less. Nothing has been
   measured on an iPhone.
+- **Health data waits for whelmo to be open or in the background.** iOS wakes
+  it there when something is written to Apple Health, which needs the first
+  Leptoskit release after 0.5.1. If whelmo was closed, reading catches up when
+  it is opened again. Apple Health cannot be read while the iPhone is locked.
 - **App usage is only lock and unlock**, buffered while whelmo runs. Screen
   Time data reaches only report extensions, which cannot send it back to the
   app.
 - **Simulator coverage is limited.** CI builds the app for a device,
   unsigned, and is configured to run `platforms/ios/AppUITests.swift`: fresh
-  unpaired, warm and cold link review, and the Collect, Vault, and Ask opt-in
-  screens through a synthetic unreachable link. No physical iPhone, system
-  permission prompt, background or locked run, or Swift path outside that test
-  has been exercised.
+  unpaired, warm and cold link review, the Collect, Vault, and Ask opt-in
+  screens through a synthetic unreachable link, and light and dark. No
+  physical iPhone, system permission prompt, background or locked run, or
+  Swift path outside those tests has been exercised.
 - **Distribution is not set up.** A TestFlight or App Store build needs the
   signing described in the Leptoskit
   [iOS guide](https://leptoskit.dev/docs/platforms/ios.html), privacy

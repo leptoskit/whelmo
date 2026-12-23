@@ -211,6 +211,21 @@ impl Store {
 		Ok(())
 	}
 
+	/// Bring forward when a rolling-buffer chunk's sound is deleted. Sound
+	/// that is kept until the owner deletes it, or that anything besides the
+	/// buffer refers to, is left alone.
+	pub fn shorten_buffer_media(&self, hash: &str, expires: Timestamp) -> Result<()> {
+		self.conn()
+			.prepare_cached(
+				"UPDATE media SET expires_us = ?2
+				 WHERE hash = ?1 AND expires_us > ?2 AND NOT EXISTS (
+					SELECT 1 FROM records WHERE media_hash = ?1 AND stream <> 'audio.buffer'
+				 )",
+			)?
+			.execute(params![hash, micros(expires)])?;
+		Ok(())
+	}
+
 	/// Forget media after its file is gone. Records keep their reference, so
 	/// agents see that something was captured even once the pixels are gone.
 	pub fn forget_media(&self, hash: &str) -> Result<()> {
@@ -323,6 +338,45 @@ mod tests {
 			store.set_media_expiry("ff".repeat(32).as_str(), None),
 			Err(StoreError::NotFound)
 		));
+	}
+
+	#[test]
+	fn only_the_buffers_own_sound_is_deleted_early() {
+		let store = crate::test_support::store();
+		let now = Timestamp::now();
+		let (soon, day) = (
+			now + SignedDuration::from_hours(2),
+			now + SignedDuration::from_hours(24),
+		);
+		let gone = |media: &MediaRef| {
+			store
+				.expired_media(soon + SignedDuration::from_secs(1))
+				.unwrap()
+				.contains(&media.hash)
+		};
+		let hold = |bytes: &[u8], stream: &str, expires| {
+			let media = MediaRef::of(bytes, "audio/mp4");
+			store.note_media(&media, expires).unwrap();
+			store
+				.insert_records(&[quant_core::Record::new(
+					stream.parse().unwrap(),
+					quant_core::DeviceId::new(),
+				)
+				.with_media(media.clone())])
+				.unwrap();
+			media
+		};
+		let buffered = hold(b"buffered", "audio.buffer", Some(day));
+		let kept = hold(b"kept", "audio.buffer", None);
+		let clip = hold(b"clip", "audio.clip", Some(day));
+		for media in [&buffered, &kept, &clip] {
+			store.shorten_buffer_media(&media.hash, soon).unwrap();
+		}
+		assert!(gone(&buffered));
+		assert!(!gone(&kept) && !gone(&clip));
+		// Never lengthened.
+		store.shorten_buffer_media(&buffered.hash, day).unwrap();
+		assert!(gone(&buffered));
 	}
 }
 

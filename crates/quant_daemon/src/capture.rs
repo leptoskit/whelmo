@@ -70,6 +70,7 @@ pub fn set_config(state: &Arc<State>, config: &CaptureConfig) -> Result<(), Stor
 		&StreamId::new("audio.buffer").expect("built-in stream"),
 		Some(config.rewind.hours),
 	);
+	crate::listening::report(state, config, None, Timestamp::now())?;
 	let mut inner = state.capture_control.lock();
 	if inner.handle.is_some() {
 		restart(state, &mut inner)?;

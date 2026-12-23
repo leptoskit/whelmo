@@ -1,5 +1,6 @@
 use std::path::PathBuf;
 
+use quant_core::Listening;
 use serde::Deserialize;
 use serde::Serialize;
 
@@ -20,6 +21,19 @@ pub struct CaptureConfig {
 	pub rewind: RewindConfig,
 	/// Noticing calls, and keeping their audio.
 	pub calls: CallsConfig,
+}
+
+impl CaptureConfig {
+	/// The listening mode these settings amount to.
+	pub fn listening(&self) -> Listening {
+		match (&self.rewind, self.rewind.keep) {
+			(rewind, _) if !rewind.enabled => Listening::Off,
+			(rewind, _) if rewind.calls_only => Listening::Calls,
+			(_, Keep::Moments) => Listening::Rewind,
+			(_, Keep::Words) => Listening::Words,
+			(_, Keep::Everything) => Listening::Everything,
+		}
+	}
 }
 
 /// How hard Vision tries when reading text off the screen.
@@ -286,13 +300,28 @@ impl Default for AudioConfig {
 	}
 }
 
+/// What the daemon keeps of the sound `rewind` hears, beyond the moments the
+/// owner saves.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Keep {
+	/// Nothing: the buffer deletes itself after `hours`.
+	#[default]
+	Moments,
+	/// What was said, as text. The sound goes after `words_sound_hours`.
+	Words,
+	/// What was said, and the sound itself for `keep_days`.
+	Everything,
+}
+
 /// Settings for the `rewind` source: a rolling buffer of the last
 /// `hours` of audio that can be saved as a clip after the fact.
 ///
 /// Unlike the `audio` source this never transcribes while recording; the
 /// whole point is to spend well under one percent of a core buffering, and
-/// transcribe only the moments worth keeping. It keeps recording while the
-/// screen is locked or the user is idle, unless restricted to detected calls.
+/// transcribe only what is worth keeping, afterwards. It keeps recording while
+/// the screen is locked or the user is idle, unless restricted to detected
+/// calls. `keep` says what the daemon does with each chunk once it is stored.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 #[allow(
@@ -306,8 +335,18 @@ pub struct RewindConfig {
 	/// Only open the selected inputs while a calling app is using the
 	/// microphone and calls are set to record.
 	pub calls_only: bool,
+	/// What becomes of the sound, beyond saved moments. Ignored while
+	/// `calls_only` is set, because each call is kept as its own clip.
+	pub keep: Keep,
 	/// How long buffered audio is kept before the media sweep deletes it.
 	pub hours: u32,
+	/// With `keep` set to `words`, how long the sound outlives being heard,
+	/// so a moment can still be saved. Sound waiting to be written down is
+	/// kept until it has been, for up to `hours`.
+	pub words_sound_hours: u32,
+	/// With `keep` set to `everything`, how many days the sound is kept.
+	/// `None` keeps it until the owner deletes it.
+	pub keep_days: Option<u32>,
 	/// Buffer the default microphone (needs the Microphone permission).
 	pub mic: bool,
 	/// Buffer what the machine is playing, through `SCStream` (needs the
@@ -327,7 +366,10 @@ impl Default for RewindConfig {
 		Self {
 			enabled: true,
 			calls_only: false,
+			keep: Keep::Moments,
 			hours: 24,
+			words_sound_hours: 2,
+			keep_days: None,
 			mic: true,
 			system_audio: true,
 			bitrate: 24_000,
@@ -417,6 +459,19 @@ mod tests {
 		assert_eq!(rewind.sample_rate, 16_000);
 		// A day of mono AAC at the default bitrate is roughly 260 MB.
 		assert_eq!(u64::from(rewind.bitrate) * 3600 * 24 / 8 / 1_000_000, 259);
+	}
+
+	#[test]
+	fn listening_modes_mean_the_same_as_json_and_as_settings() {
+		assert_eq!(CaptureConfig::default().listening(), Listening::default());
+		for mode in Listening::ALL {
+			let mut json = serde_json::to_value(CaptureConfig::default()).unwrap();
+			mode.write(&mut json);
+			let config: CaptureConfig = serde_json::from_value(json.clone()).unwrap();
+			assert_eq!(config.listening(), mode);
+			assert_eq!(Listening::read(&json), mode);
+			assert_eq!(config.rewind.hours, 24);
+		}
 	}
 
 	#[test]

@@ -1,0 +1,21 @@
+[package]
+name = "quant_timeline"
+description = "Reads Google Maps Timeline and Takeout location history exports into whelmo records and location series."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+blake3 = { workspace = true }
+jiff = { workspace = true }
+quant_access = { workspace = true }
+quant_core = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+
+[lints]
+workspace = true

@@ -76,6 +76,14 @@ jobs:
           cargo check --locked --target wasm32-unknown-unknown -p quant_app --features watchos
           cargo check --locked --target wasm32-unknown-unknown -p quant_app --features harmonyos
           cargo check --locked --target wasm32-unknown-unknown -p quant_app --features harmonyos-watch
+      # The compiled phone screen and its native service against a made-up
+      # health store: every sample reaches the vault once, across restarts.
+      - name: Test health import through the compiled phone guest
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          cargo build --locked --release --target wasm32-unknown-unknown -p quant_app --features android
+          QUANT_PHONE_TEST_WASM="$PWD/target/wasm32-unknown-unknown/release/quant_app.wasm" \
+            cargo test --locked -p quant_phone --test wearable -- --ignored the_phone_screen
 
   # Windows runs the desktop half of Quant: the CLI and daemon, capture, the
   # window's service, and everything they stand on. The owner web server is

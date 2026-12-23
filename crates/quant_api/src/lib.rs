@@ -25,6 +25,7 @@ use quant_core::Class;
 use quant_core::ClientId;
 use quant_core::DeviceId;
 use quant_core::GrantId;
+use quant_core::Listening;
 use quant_core::MediaRef;
 use quant_core::OwnerDeviceId;
 use quant_core::QuestionId;
@@ -71,6 +72,9 @@ pub mod routes {
 	pub const AUDIO_SAVE: &str = "/v1/audio/save";
 	/// `POST` [`SaveAudio`](super::SaveAudio), with the owner's session.
 	pub const OWNER_AUDIO_SAVE: &str = "/v1/owner/audio/save";
+	/// `POST` [`ListenAudio`](super::ListenAudio): the sound of a stretch of
+	/// time, as one `audio/mp4` file. Owner only; nothing is stored.
+	pub const OWNER_AUDIO_LISTEN: &str = "/v1/owner/audio/listen";
 	/// `POST` [`AuditRequest`](super::AuditRequest).
 	pub const AUDIT: &str = "/v1/audit";
 	/// `GET`: which capture sources run, for any approved client. Answers
@@ -654,6 +658,16 @@ pub struct SavedClip {
 	pub bytes: u64,
 }
 
+/// `POST /v1/owner/audio/listen`: play back a stretch of time, from whatever
+/// sound of it is still kept. At most an hour.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ListenAudio {
+	/// Start of the stretch.
+	pub from: Timestamp,
+	/// End of the stretch.
+	pub to: Timestamp,
+}
+
 /// Ask for audit entries.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct AuditRequest {
@@ -900,7 +914,8 @@ pub struct History {
 	/// End of the range.
 	pub to: Timestamp,
 	/// Records, newest first, with text cut to [`HISTORY_TEXT_LIMIT`]
-	/// characters. Media is referenced, never inlined.
+	/// characters, or [`HISTORY_SPEECH_LIMIT`] for speech. Media is referenced,
+	/// never inlined.
 	pub records: Vec<ServedRecord>,
 	/// Whether more matched than were returned.
 	#[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -930,6 +945,10 @@ pub struct HistoryDevice {
 
 /// Longest text a history record carries.
 pub const HISTORY_TEXT_LIMIT: usize = 1200;
+
+/// Longest text a history record of something said carries: well over a
+/// minute of anybody's speech, so what was written down reads in full.
+pub const HISTORY_SPEECH_LIMIT: usize = 4000;
 
 /// How many records a stream holds in a range.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -1061,6 +1080,9 @@ pub struct CaptureState {
 	/// Whether the owner paused capture.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub paused: Option<Paused>,
+	/// What the computer does with what it hears. Older daemons don't say.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub listening: Option<Listening>,
 }
 
 /// Whether one capture source runs.

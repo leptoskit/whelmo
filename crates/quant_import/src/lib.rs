@@ -1,11 +1,12 @@
 //! Imports the owner's existing history from other tools into a Quant vault.
 //!
 //! Quant's own capture starts the moment the daemon does, but the owner may
-//! have years of history in Screenpipe (a local SQLite database) or
-//! `ActivityWatch` (a local REST server, or an exported JSON file). The
-//! importers read those sources and write through the ordinary signed ingest
-//! path as a paired client with write scopes for the families they touch;
-//! they never open the vault database directly.
+//! have years of history in Screenpipe (a local SQLite database),
+//! `ActivityWatch` (a local REST server, or an exported JSON file), or Google
+//! Maps (exports from a phone or from Takeout). The importers read those
+//! sources and write through the ordinary signed ingest path as a paired
+//! client with write scopes for the families they touch; they never open the
+//! vault database directly.
 //!
 //! Every record id is derived deterministically from the source, the source
 //! event's id, and the event time, so re-running an import never duplicates
@@ -23,8 +24,11 @@
 //!   `aw-watcher-afk` events → `device.state` idle and active spans, and
 //!   `aw-watcher-web` events → `apps.focus` spans carrying the page URL. Events
 //!   from other hosts keep their hostname as the device label.
+//! - Google Maps visits → `location.visit`, trips → `location.trip`, and
+//!   positions → `location.fix`, read by [`quant_timeline`].
 
 mod activitywatch;
+mod google_maps;
 mod screenpipe;
 mod watermark;
 
@@ -36,10 +40,13 @@ use std::sync::OnceLock;
 use std::time::Duration;
 
 pub use activitywatch::ActivityWatchOptions;
+pub use google_maps::GoogleMapsOptions;
+pub use google_maps::GoogleMapsReport;
 use jiff::Timestamp;
 use quant_api::IngestRecords;
 use quant_api::Ingested;
 use quant_client::Client;
+use quant_client::ClientError;
 use quant_core::DeviceId;
 use quant_core::Record;
 use quant_core::RecordId;
@@ -51,6 +58,13 @@ pub const DEFAULT_EVERY: Duration = Duration::from_mins(5);
 
 /// Records per ingest request.
 const BATCH: usize = 2_000;
+
+/// How long to wait when the grant's requests for the minute are used up. The
+/// default grant allows one a second.
+const RATE_PAUSE: Duration = Duration::from_secs(2);
+
+/// Pauses in a row before giving up on a request.
+const RATE_TRIES: usize = 90;
 
 /// Bounded queue depth between producer and HTTP ingest consumer so large
 /// imports apply backpressure instead of growing memory without bound.
@@ -233,20 +247,37 @@ impl Importer {
 				report.note(record);
 			}
 			if !dry_run && !records.is_empty() {
-				let Ingested { stored, duplicate } = self
-					.client
-					.ingest_records(&IngestRecords {
-						records,
-						device_name: Some(label),
-						platform: Some(std::env::consts::OS.into()),
-					})
-					.await?;
+				let request = IngestRecords {
+					records,
+					device_name: Some(label),
+					platform: Some(std::env::consts::OS.into()),
+				};
+				let Ingested { stored, duplicate } =
+					patiently(RATE_PAUSE, || self.client.ingest_records(&request)).await?;
 				report.stored += stored;
 				report.duplicate += duplicate;
 			}
 			self.report_progress(&report);
 		}
 		Ok(report)
+	}
+}
+
+/// Send a request, waiting whenever the grant's request limit is reached: a
+/// long history takes more requests than a minute allows.
+async fn patiently<T, F>(pause: Duration, mut send: impl FnMut() -> F) -> Result<T, ImportError>
+where
+	F: Future<Output = Result<T, ClientError>>,
+{
+	let mut tries = 0;
+	loop {
+		match send().await {
+			Err(error) if error.code() == Some("rate_limited") && tries < RATE_TRIES => {
+				tries += 1;
+				tokio::time::sleep(pause).await;
+			}
+			answer => return Ok(answer?),
+		}
 	}
 }
 
@@ -270,25 +301,7 @@ pub(crate) fn state_file(state_dir: &Path, kind: &str, location: &str, vault_id:
 /// source event's id, and the stream, so importing the same event twice
 /// stores it once.
 pub fn derived_id(kind: &str, source_id: &str, at: Timestamp, stream: &str) -> RecordId {
-	let mut hasher = blake3::Hasher::new();
-	hasher.update(kind.as_bytes());
-	hasher.update(&[0]);
-	hasher.update(source_id.as_bytes());
-	hasher.update(&[0]);
-	hasher.update(stream.as_bytes());
-	let hash = hasher.finalize();
-	let millis = u64::try_from(at.as_millisecond())
-		.unwrap_or(0)
-		.min((1u64 << 48) - 1);
-	let mut bytes = [0u8; 16];
-	bytes[..6].copy_from_slice(&millis.to_be_bytes()[2..]);
-	// Version 7, then 12 bits of hash, then the RFC 4122 variant and 62
-	// more bits of hash.
-	bytes[6] = 0x70 | (hash.as_bytes()[0] & 0x0F);
-	bytes[7] = hash.as_bytes()[1];
-	bytes[8] = 0x80 | (hash.as_bytes()[2] >> 2);
-	bytes[9..].copy_from_slice(&hash.as_bytes()[3..10]);
-	RecordId(uuid::Uuid::from_bytes(bytes))
+	RecordId::derived(kind, source_id, at, stream)
 }
 
 /// A deterministic record id like [`derived_id`], hashing a prefix and integer
@@ -314,8 +327,7 @@ pub(crate) fn derived_id_i64(
 /// The device imported events from one host are attributed to. Deterministic,
 /// so re-imports keep records attached to the same device.
 pub fn device_for(kind: &str, label: &str) -> DeviceId {
-	let epoch = Timestamp::from_second(0).expect("the epoch is a valid timestamp");
-	DeviceId(derived_id(kind, &format!("device:{label}"), epoch, "device").0)
+	DeviceId::derived(kind, label)
 }
 
 /// This machine's short hostname, the way the owner would recognise it.
@@ -420,6 +432,40 @@ mod tests {
 		assert_eq!(a, derived_id("screenpipe", "frame:7", at, "apps.focus"));
 		assert_ne!(a, b);
 		assert_ne!(a, derived_id("activitywatch", "frame:7", at, "apps.focus"));
+	}
+
+	#[tokio::test]
+	async fn a_used_up_request_limit_is_waited_out() {
+		let refusal = |code: &str| {
+			ClientError::Api {
+				status: 429,
+				error: quant_api::ApiError {
+					code: code.into(),
+					message: String::new(),
+				},
+			}
+		};
+		let mut asked = 0;
+		let answer = patiently(Duration::ZERO, || {
+			asked += 1;
+			std::future::ready(if asked < 4 {
+				Err(refusal("rate_limited"))
+			} else {
+				Ok(asked)
+			})
+		})
+		.await;
+		assert_eq!(answer.unwrap(), 4);
+
+		// Any other refusal is final.
+		let mut asked = 0;
+		let answer: Result<(), _> = patiently(Duration::ZERO, || {
+			asked += 1;
+			std::future::ready(Err(refusal("locked")))
+		})
+		.await;
+		assert!(answer.is_err());
+		assert_eq!(asked, 1);
 	}
 
 	#[test]

@@ -761,6 +761,13 @@ html[data-night] #spine path {
 	row-gap: 34px;
 	padding-top: clamp(48px, 5vw, 72px);
 }
+/* Held still, the night is always dark and fades out 200px into this
+ * section, so the heading waits until the page is light again. */
+@media (prefers-reduced-motion: reduce), (scripting: none) {
+	#vault {
+		padding-top: 200px;
+	}
+}
 #vault-book {
 	width: 100%;
 	aspect-ratio: 640 / 420;
@@ -1457,7 +1464,9 @@ html[data-spine="moving"] #vault-lock [data-part="shackle"] {
 }
 #payoff-note {
 	position: absolute;
-	top: 0.4%;
+	/* On phones the suggestion's bubble hangs a little below its row, right
+	 * above this: the note clears it, in the empty sky over the house. */
+	top: 26px;
 	left: 11%;
 	z-index: 3;
 	color: var(--violet);
@@ -1565,6 +1574,7 @@ html[data-spine] #tomorrow :is([data-fixed], [data-was] > [data-line], [data-wil
 		margin-left: calc((100% - min(100vw - 48px, 1280px)) / 2);
 	}
 	#payoff-note {
+		top: 0.4%;
 		left: 6%;
 	}
 }

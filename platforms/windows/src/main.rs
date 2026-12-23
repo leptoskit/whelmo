@@ -1,7 +1,10 @@
-//! The Quant window on Windows: Win32 startup and event delivery for the
-//! same `quant_app` guest the Mac and Linux show. The window's capability
+//! whelmo on Windows: Win32 startup and event delivery for the same
+//! `quant_app` guest the Mac and Linux show. The guest's capability
 //! (`quant-desktop`) comes from `quant_service::window`, installed here
 //! because Leptoskit's Windows registrant installs no plugins.
+//!
+//! The app stays in the tray with its window closed. The window and the quick
+//! panel each have a guest, created the first time that view shows.
 //!
 //! Release builds are Windows-subsystem programs, so opening the window
 //! opens no console beside it.
@@ -10,6 +13,8 @@
 
 #[cfg(target_os = "windows")]
 mod runtime;
+#[cfg(target_os = "windows")]
+mod shell;
 
 #[cfg(target_os = "windows")]
 mod generated {
@@ -26,82 +31,74 @@ mod application {
 	use std::path::Path;
 	use std::path::PathBuf;
 	use std::rc::Rc;
-	use std::sync::atomic::AtomicIsize;
-	use std::sync::atomic::Ordering;
 	use std::time::Duration;
 	use std::time::Instant;
 
+	use leptoskit::native::Appearance;
 	use leptoskit::native::RiveEnvironment;
 	use leptoskit::wasm::WasmHost;
 	use leptoskit::windows::WindowsBackend;
 	use leptoskit::windows::WindowsWindow;
 	use leptoskit::yoga::NodeId;
 	use leptoskit_bridge_ffi::app::PluginHost;
-	use windows::Win32::Foundation::HWND;
-	use windows::Win32::Foundation::LPARAM;
-	use windows::Win32::Foundation::WPARAM;
-	use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
-	use windows::Win32::UI::WindowsAndMessaging::WM_NULL;
+	use quant_service::appearance::Opening;
+	use quant_service::window;
+	use quant_service::window::Anchor;
+	use quant_service::window::Request;
+	use quant_service::window::Surface;
 
 	use super::runtime;
+	use super::shell;
 
 	type Host = Rc<RefCell<WasmHost<WindowsBackend>>>;
-	type Plugins = Rc<RefCell<PluginHost>>;
 	type Mounted = Rc<Cell<Option<NodeId>>>;
 	type Failure = Rc<RefCell<Option<Box<dyn std::error::Error>>>>;
-	const INITIAL_WIDTH: i32 = 900;
-	const INITIAL_HEIGHT: i32 = 860;
+	const WINDOW_SIZE: (i32, i32) = (900, 860);
+	const PANEL_SIZE: (i32, i32) = (360, 616);
 	/// How often a development session checks for a rebuilt guest.
 	const DEVELOPMENT_POLL: Duration = Duration::from_millis(100);
 	/// The app's folders under `%LOCALAPPDATA%`.
 	const APPLICATION: &str = "dev.leptoskit.quant";
 
-	/// The window plugin replies wake: a worker or runtime thread posts an
-	/// empty message to it, which ends the loop's wait for messages.
-	static WINDOW: AtomicIsize = AtomicIsize::new(0);
-
 	pub(super) fn run() -> runtime::AppResult<()> {
-		let window = Rc::new(WindowsWindow::new("whelmo", INITIAL_WIDTH, INITIAL_HEIGHT)?);
-		WINDOW.store(window.handle().0 as isize, Ordering::Release);
-		let mut backend = WindowsBackend::new()?;
-		backend.set_dpi(window.dpi());
-		let wasm = runtime::guest("windows")?;
-		let mut app = WasmHost::new(backend, &wasm)?;
-
-		if let Err(error) = app.enable_timers() {
-			eprintln!("leptoskit: timers unavailable: {error}");
+		// The app keeps running in the tray, so opening it again has to bring
+		// back this one, not start a second beside it. A preview is its own
+		// app each time, and leaves the real one alone.
+		if !is_preview() && shell::wake_other_copy() {
+			return Ok(());
 		}
-
-		super::generated::configure(&mut app);
+		let shell = shell::Shell::new(is_preview())?;
+		window::on_wake(shell.waker());
 		let cache = cache_dir()?;
-		let mut plugins = PluginHost::new(wake_from_plugin);
-		plugins.install_async(&mut app, quant_service::window::plugin(&cache)?)?;
-		let (width, height) = window.client_size()?;
-		app.start(width, height)?;
-
-		let root = app
-			.surface()
-			.root()
-			.ok_or("the application committed no root")?;
-		window.mount(app.surface().backend(), root)?;
-
-		let mounted = Rc::new(Cell::new(Some(root)));
-		let host = Rc::new(RefCell::new(app));
-		let plugins = Rc::new(RefCell::new(plugins));
-		let failure = Rc::new(RefCell::new(None));
-		install_events(&host, &window, &mounted, &failure);
-		install_viewport(&host, &window, &mounted, &failure);
-		let guests = leptoskit::codepush::dev::follow_environment(&wasm);
-		window.show();
-		let result = run_frames(&host, &plugins, &window, &mounted, &cache, guests.as_ref());
-		WINDOW.store(0, Ordering::Release);
-		result?;
-
-		if let Some(error) = failure.take() {
-			return Err(error);
+		if !is_preview() {
+			window::start(&cache)?;
 		}
+		let mut app = App {
+			wasm: runtime::guest("windows")?,
+			cache,
+			shell,
+			failure: Rc::new(RefCell::new(None)),
+			window: None,
+			panel: None,
+			development: None,
+		};
+		let background = std::env::args().any(|argument| argument == window::BACKGROUND);
+		if !(background && window::has_item()) {
+			app.open_window()?;
+		}
+		let result = app.run();
+		// Views first: their guests still call the core as they close.
+		app.panel = None;
+		app.window = None;
+		// Ends the owner session.
+		window::stop();
+		result
+	}
 
-		Ok(())
+	/// Whether this is the design preview, whose guest holds made-up data. It
+	/// has no tray icon, which would show the real app's state.
+	fn is_preview() -> bool {
+		option_env!("LEPTOSKIT_APP_TARGET").is_some_and(|target| target.ends_with("-preview"))
 	}
 
 	/// Where clips wait while they play:
@@ -116,146 +113,311 @@ mod application {
 		Ok(cache)
 	}
 
-	/// Runs on worker and runtime threads when a plugin's reply is ready.
-	/// Posting to the window ends the UI thread's wait, and the loop then
-	/// pumps the plugins; nothing here touches the host.
-	fn wake_from_plugin() {
-		let window = WINDOW.load(Ordering::Acquire);
+	/// The app: what its views share, and the views themselves.
+	struct App {
+		wasm: Vec<u8>,
+		cache: PathBuf,
+		shell: shell::Shell,
+		failure: Failure,
+		window: Option<Guest>,
+		panel: Option<Guest>,
+		/// Each guest `leptoskit dev` rebuilds, when it launched this app.
+		development: Option<std::sync::mpsc::Receiver<Vec<u8>>>,
+	}
 
-		if window == 0 {
-			return;
+	impl App {
+		/// Sleep on native messages when idle, and see to the views and the
+		/// core after each. Replies and the core's own wakes arrive as posted
+		/// messages, so they end the wait too.
+		fn run(&mut self) -> runtime::AppResult<()> {
+			loop {
+				self.pump();
+
+				if let Some(error) = self.failure.take() {
+					return Err(error);
+				}
+
+				// Without a tray icon, closing the window destroys it: there
+				// is no other way back to the app.
+				if self
+					.window
+					.as_ref()
+					.is_some_and(|view| !view.window.is_open())
+				{
+					return Ok(());
+				}
+
+				let mut wait = None;
+
+				for guest in [&self.window, &self.panel].into_iter().flatten() {
+					wait = sooner(wait, guest.turn()?);
+				}
+
+				for request in window::poll() {
+					match request {
+						Request::Open => {
+							self.close_panel();
+							self.open_window()?;
+						}
+						Request::Panel(item) => self.toggle_panel(item)?,
+						Request::ClosePanel => self.close_panel(),
+						Request::Menu => {
+							self.close_panel();
+							self.shell.show_menu();
+						}
+						Request::Settle => {}
+						Request::Quit => return Ok(()),
+					}
+				}
+
+				if let (Some(guests), Some(view)) = (&self.development, &self.window) {
+					if let Some(wasm) = guests.try_iter().last()
+						&& let Err(error) = view.reload(&self.cache, &wasm)
+					{
+						eprintln!("leptoskit dev: {error}");
+					}
+					wait = sooner(wait, Some(DEVELOPMENT_POLL));
+				}
+
+				shell::wait(wait)?;
+			}
 		}
 
-		// SAFETY: posting a message to a window of this process from any
-		// thread is allowed; a window that has gone just fails the call.
-		let _ = unsafe {
-			PostMessageW(
-				Some(HWND(window as *mut std::ffi::c_void)),
-				WM_NULL,
-				WPARAM(0),
-				LPARAM(0),
-			)
-		};
+		/// Hand out the thread's messages. One view hands them out for both,
+		/// and Tab and Escape belong to the one in front.
+		fn pump(&self) {
+			let open = || {
+				[&self.panel, &self.window]
+					.into_iter()
+					.flatten()
+					.filter(|guest| guest.window.is_open())
+			};
+			match open()
+				.find(|guest| guest.window.is_active())
+				.or_else(|| open().next())
+			{
+				Some(guest) => guest.window.pump_messages(),
+				None => shell::pump(),
+			}
+		}
+
+		fn open_window(&mut self) -> runtime::AppResult<()> {
+			if self.window.is_none() {
+				let guest = self.start(Surface::Window, "whelmo", WINDOW_SIZE)?;
+				shell::keep_in_tray(&guest.window)?;
+				self.development = leptoskit::codepush::dev::follow_environment(&self.wasm);
+				self.window = Some(guest);
+			}
+			if let Some(guest) = &self.window {
+				guest.window.show();
+				shell::bring_forward(&guest.window);
+				window::set_window_open(true);
+			}
+			Ok(())
+		}
+
+		fn toggle_panel(&mut self, item: Option<Anchor>) -> runtime::AppResult<()> {
+			if self
+				.panel
+				.as_ref()
+				.is_some_and(|guest| shell::is_visible(&guest.window))
+			{
+				self.close_panel();
+				return Ok(());
+			}
+			window::set_panel_open(true);
+			if self.panel.is_none() {
+				let guest = self.start(Surface::Panel, "whelmo quick panel", PANEL_SIZE)?;
+				shell::make_panel(&guest.window)?;
+				self.panel = Some(guest);
+			}
+			if let Some(guest) = &self.panel {
+				shell::hang(&guest.window, item, PANEL_SIZE)?;
+				guest.window.show();
+				shell::bring_forward(&guest.window);
+			}
+			Ok(())
+		}
+
+		fn close_panel(&self) {
+			if let Some(guest) = &self.panel
+				&& shell::is_visible(&guest.window)
+			{
+				shell::hide(&guest.window);
+				window::set_panel_open(false);
+			}
+		}
+
+		fn start(
+			&self,
+			surface: Surface,
+			title: &str,
+			size: (i32, i32),
+		) -> runtime::AppResult<Guest> {
+			Guest::start(&self.wasm, &self.cache, &self.failure, surface, title, size)
+		}
 	}
 
-	/// A guest that fails to load leaves the running one, and its plugins,
-	/// as they were.
-	fn reload(
-		host: &mut WasmHost<WindowsBackend>,
-		plugins: &mut PluginHost,
-		window: &WindowsWindow,
-		cache: &Path,
-		wasm: &[u8],
-	) -> runtime::AppResult<()> {
-		host.replace_guest(wasm)?;
-		// Calls the old guest made answer no one now, and the old window
-		// plugin is shut down with them; the new guest gets a fresh one.
-		plugins.reset();
-		super::generated::configure(host);
-		plugins.install_async(host, quant_service::window::plugin(cache)?)?;
-		let (width, height) = window.client_size()?;
-		host.start(width, height)?;
-		host.pump_timers()?;
-		eprintln!("leptoskit dev: reloaded");
-		Ok(())
+	/// The shorter of two waits, where `None` is for ever.
+	fn sooner(first: Option<Duration>, second: Option<Duration>) -> Option<Duration> {
+		match (first, second) {
+			(Some(first), Some(second)) => Some(first.min(second)),
+			(first, second) => first.or(second),
+		}
 	}
 
-	/// Sleep on native messages when idle. Active scenes use a capped 60 Hz
-	/// deadline; no timer survives minimization, focus loss, or reduced motion.
-	/// Plugin replies arrive as posted messages, so they end the wait too.
-	fn run_frames(
-		host: &Host,
-		plugins: &Plugins,
-		window: &WindowsWindow,
-		mounted: &Mounted,
-		cache: &Path,
-		guests: Option<&std::sync::mpsc::Receiver<Vec<u8>>>,
-	) -> runtime::AppResult<()> {
-		let interval = Duration::from_nanos(1_000_000_000 / 60);
-		let mut deadline = Instant::now();
-		let mut previous = None;
-		let mut pending = false;
+	/// One view: a window and the guest that draws it.
+	struct Guest {
+		host: Host,
+		plugins: RefCell<PluginHost>,
+		window: Rc<WindowsWindow>,
+		mounted: Mounted,
+		surface: Surface,
+		opening: Opening,
+		/// Whether the guest shows the kept choice of light or dark itself.
+		/// Until then its first frames borrow the system's place for it.
+		opened: Cell<bool>,
+		frames: Cell<Frames>,
+	}
 
-		while window.is_open() {
-			window.pump_messages();
+	/// Active scenes use a capped 60 Hz deadline; no timer survives
+	/// minimization, focus loss, or reduced motion.
+	#[derive(Clone, Copy)]
+	struct Frames {
+		deadline: Instant,
+		previous: Option<Instant>,
+		pending: bool,
+	}
 
-			if !window.is_open() {
-				break;
+	impl Frames {
+		fn idle() -> Self {
+			Self {
+				deadline: Instant::now(),
+				previous: None,
+				pending: false,
+			}
+		}
+	}
+
+	impl Guest {
+		fn start(
+			wasm: &[u8],
+			cache: &Path,
+			failure: &Failure,
+			surface: Surface,
+			title: &str,
+			(width, height): (i32, i32),
+		) -> runtime::AppResult<Self> {
+			let window = Rc::new(WindowsWindow::new(title, width, height)?);
+			let mut backend = WindowsBackend::new()?;
+			backend.set_dpi(window.dpi());
+			let mut app = WasmHost::new(backend, wasm)?;
+
+			if let Err(error) = app.enable_timers() {
+				eprintln!("leptoskit: timers unavailable: {error}");
 			}
 
-			let pumped = host
+			super::generated::configure(&mut app);
+			let mut plugins = PluginHost::new(shell::wake);
+			if !is_preview() {
+				plugins.install_async(&mut app, window::plugin(cache, surface)?)?;
+			}
+			let opening = Opening::new(WindowsWindow::is_dark_mode());
+			app.set_dark_mode(opening.dark());
+			let (width, height) = window.client_size()?;
+			app.start(width, height)?;
+
+			let root = app
+				.surface()
+				.root()
+				.ok_or("the application committed no root")?;
+			window.mount(app.surface().backend(), root)?;
+
+			let mounted = Rc::new(Cell::new(Some(root)));
+			let host = Rc::new(RefCell::new(app));
+			install_events(&host, &window, &mounted, failure);
+			install_viewport(&host, &window, &mounted, failure);
+			Ok(Self {
+				host,
+				plugins: RefCell::new(plugins),
+				window,
+				mounted,
+				surface,
+				opened: Cell::new(opening.follows_system()),
+				opening,
+				frames: Cell::new(Frames::idle()),
+			})
+		}
+
+		/// Let the guest read its timers and replies and draw what changed.
+		/// Returns how long until it next needs that, or `None` for not until
+		/// a message comes.
+		fn turn(&self) -> runtime::AppResult<Option<Duration>> {
+			self.host
 				.borrow_mut()
 				.pump_timers()
 				.map(|_| ())
-				.and_then(|()| plugins.borrow_mut().pump(&mut host.borrow_mut()));
+				.and_then(|()| self.plugins.borrow_mut().pump(&mut self.host.borrow_mut()))?;
 
-			if let Err(error) = pumped {
-				eprintln!("application timer: {error}");
-				close_failed(window);
-
-				return Err(error.into());
+			if !self.opened.get() && self.host.borrow().surface().appearance() != Appearance::System
+			{
+				self.host.borrow_mut().set_dark_mode(self.opening.system());
+				self.opened.set(true);
 			}
 
-			if let Err(error) = remount(window, &host.borrow(), mounted) {
-				eprintln!("application timer: {error}");
-				close_failed(window);
+			remount(&self.window, &self.host.borrow(), &self.mounted)?;
 
-				return Err(error);
-			}
-
-			if let Some(wasm) = guests.and_then(|guests| guests.try_iter().last()) {
-				let result = reload(
-					&mut host.borrow_mut(),
-					&mut plugins.borrow_mut(),
-					window,
-					cache,
-					&wasm,
-				);
-				let result = result.and_then(|()| remount(window, &host.borrow(), mounted));
-
-				if let Err(error) = result {
-					eprintln!("leptoskit dev: {error}");
-				} else {
-					previous = None;
-					pending = false;
-				}
-			}
-
+			let interval = Duration::from_nanos(1_000_000_000 / 60);
+			let mut frames = self.frames.get();
 			let now = Instant::now();
 
-			if !pending || now >= deadline {
-				let elapsed =
-					previous.map_or(Duration::ZERO, |last| now.saturating_duration_since(last));
-				pending = host.borrow_mut().tick_rive(
+			if !frames.pending || now >= frames.deadline {
+				let elapsed = frames
+					.previous
+					.map_or(Duration::ZERO, |last| now.saturating_duration_since(last));
+				frames.pending = self.host.borrow_mut().tick_rive(
 					elapsed,
 					RiveEnvironment {
-						scale: window.dpi() as f32 / 96.0,
-						active: window.is_active(),
-						reduced_motion: !window.animations_enabled()?,
+						scale: self.window.dpi() as f32 / 96.0,
+						active: self.window.is_active(),
+						reduced_motion: !self.window.animations_enabled()?,
 					},
 				)?;
-				previous = pending.then_some(now);
-				deadline = now + interval;
+				frames.previous = frames.pending.then_some(now);
+				frames.deadline = now + interval;
+				self.frames.set(frames);
 			}
 
-			let wait = pending.then(|| deadline.saturating_duration_since(Instant::now()));
-
-			let wait = match (wait, host.borrow().next_timer_deadline()) {
-				(Some(frame), Some(timer)) => Some(frame.min(timer)),
-				(Some(frame), None) => Some(frame),
-				(None, Some(timer)) => Some(timer),
-				(None, None) => None,
-			};
-			let wait = if guests.is_some() {
-				Some(wait.map_or(DEVELOPMENT_POLL, |wait| wait.min(DEVELOPMENT_POLL)))
-			} else {
-				wait
-			};
-
-			window.wait_for_messages(wait)?;
+			let frame = frames
+				.pending
+				.then(|| frames.deadline.saturating_duration_since(Instant::now()));
+			Ok(sooner(frame, self.host.borrow().next_timer_deadline()))
 		}
 
-		Ok(())
+		/// A guest that fails to load leaves the running one, and its plugins,
+		/// as they were.
+		fn reload(&self, cache: &Path, wasm: &[u8]) -> runtime::AppResult<()> {
+			{
+				let host = &mut *self.host.borrow_mut();
+				let plugins = &mut *self.plugins.borrow_mut();
+				host.replace_guest(wasm)?;
+				// Calls the old guest made answer no one now, and its
+				// capability is shut down with them; the new guest gets a fresh
+				// one.
+				plugins.reset();
+				super::generated::configure(host);
+				if !is_preview() {
+					plugins.install_async(host, window::plugin(cache, self.surface)?)?;
+				}
+				let (width, height) = self.window.client_size()?;
+				host.start(width, height)?;
+				host.pump_timers()?;
+			}
+			remount(&self.window, &self.host.borrow(), &self.mounted)?;
+			self.frames.set(Frames::idle());
+			eprintln!("leptoskit dev: reloaded");
+			Ok(())
+		}
 	}
 
 	fn install_events(
@@ -284,7 +446,6 @@ mod application {
 
 			if let Err(error) = result {
 				event_failure.replace(Some(error));
-				close_failed(&window);
 			}
 		});
 		host.borrow_mut()
@@ -314,7 +475,6 @@ mod application {
 
 			if let Err(error) = remount(&window, &host.borrow(), &mounted) {
 				resize_failure.replace(Some(error));
-				close_failed(&window);
 			}
 		}));
 	}
@@ -328,13 +488,6 @@ mod application {
 		}
 
 		host.set_viewport(width, height);
-	}
-
-	fn close_failed(window: &WindowsWindow) {
-		if let Err(error) = window.close() {
-			eprintln!("could not close the failed application: {error}");
-			std::process::exit(1);
-		}
 	}
 
 	/// A guest may replace its root while responding to an event or viewport.
