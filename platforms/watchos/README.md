@@ -37,9 +37,11 @@ capability descriptor, and Apple metadata. The pinned CLI also compiles an
 prepare. The script builds its standard library from source, so the CLI
 doesn't need a separately installed watch target.
 
-`prepare-xcode.sh` stages Swift packages from the locked Cargo SDK checkout
-and applies `sdk-watchos.patch` to the staged copies. It also adds Quant's
-purpose strings and app group to the generated metadata. The pinned CLI's
+`prepare-xcode.sh` runs `stage-sdk.sh`, which copies the Swift packages of the
+Leptoskit release that `Cargo.lock` pins and applies `sdk-watchos.patch` to the
+copies. `scripts/tests/test_watchos_sdk.py` runs that step without a Mac, so a
+new pin that the patch doesn't fit fails there first. `prepare-xcode.sh` also
+adds Quant's purpose strings and app group to the generated metadata. The pinned CLI's
 stock `build` and `native build watchos` paths apply an app-specific xcconfig
 to both targets. Quant invokes the `WatchHost` Xcode scheme directly so the app
 and extension each use their target settings. The Xcode Rust build phase links
