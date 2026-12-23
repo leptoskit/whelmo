@@ -81,6 +81,21 @@ pub fn duration(length: SignedDuration) -> String {
 	}
 }
 
+/// How far: "850 m", "2.2 km", "41 km".
+pub fn distance(metres: f64) -> String {
+	let metres = metres.max(0.0);
+	if metres < 995.0 {
+		// To the nearest ten; a phone knows no better.
+		return format!("{:.0} m", (metres / 10.0).round().max(1.0) * 10.0);
+	}
+	let kilometres = metres / 1000.0;
+	if kilometres < 9.95 {
+		format!("{kilometres:.1} km")
+	} else {
+		format!("{kilometres:.0} km")
+	}
+}
+
 /// "1 day", "1 week", "30 days", or "No limit".
 pub fn lookback(lookback: Option<SignedDuration>) -> String {
 	let Some(lookback) = lookback else {
@@ -109,7 +124,17 @@ pub fn save_window(minutes: u32, now: Timestamp) -> (Timestamp, Timestamp) {
 
 /// The menu entry for saving.
 pub fn save_label(minutes: u32) -> String {
-	format!("Save the last {minutes} minutes")
+	format!("Save the last {}", span(minutes))
+}
+
+/// A stretch of time after "the last": "minute", "15 minutes", "3 hours".
+fn span(minutes: u32) -> String {
+	match minutes {
+		1 => "minute".to_owned(),
+		60 => "hour".to_owned(),
+		m if m > 60 && m.is_multiple_of(60) => format!("{} hours", m / 60),
+		_ => format!("{minutes} minutes"),
+	}
 }
 
 /// What saving a moment came to.
@@ -125,11 +150,7 @@ pub fn saved(minutes: u32, clip: &SavedClip) -> (String, bool) {
 			false,
 		)
 	} else {
-		let span = match minutes {
-			1 => "minute".to_owned(),
-			60 => "hour".to_owned(),
-			_ => format!("{minutes} minutes"),
-		};
+		let span = span(minutes);
 		(format!("Saved the last {span}. It's under Clips."), false)
 	}
 }
@@ -203,6 +224,7 @@ mod tests {
 			version: "0.1.0".into(),
 			sources,
 			paused,
+			listening: None,
 		}
 	}
 
@@ -295,6 +317,9 @@ mod tests {
 			);
 		}
 		assert_eq!(save_label(15), "Save the last 15 minutes");
+		assert_eq!(save_label(60), "Save the last hour");
+		assert_eq!(save_label(100), "Save the last 100 minutes");
+		assert_eq!(save_label(180), "Save the last 3 hours");
 	}
 
 	#[test]

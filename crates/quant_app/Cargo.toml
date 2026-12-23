@@ -24,7 +24,7 @@ native = [
 	"leptoskit_bridge/guest",
 ]
 # Desktop window targets (macOS, Linux, Windows).
-desktop = ["native", "quant_model/desktop"]
+desktop = ["native", "leptoskit/aria", "quant_model/desktop"]
 macos = ["desktop", "dep:leptoskit_plugin_device_keys"]
 # The same window on Linux, drawn with GTK; no Touch ID there.
 linux = ["desktop"]
@@ -74,7 +74,7 @@ web = [
 csr = ["web"]
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-leptoskit = { workspace = true }
+leptoskit = { workspace = true, features = ["aria"] }
 leptoskit_watch = { workspace = true }
 quant_model = { workspace = true }
 serde_json = { workspace = true }

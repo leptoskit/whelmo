@@ -212,15 +212,15 @@ pub fn WatchScreen(state: State) -> Element {
 
 	ScrollView().class("flex-1 bg-black").child(
 		View()
-			.class("items-center justify-center gap-2 px-6 py-7")
+			.class("items-center justify-center gap-1 px-6 py-7")
 			.child(
 				Text("whelmo")
-					.class("text-[10px] font-semibold text-amber-300")
+					.class("text-[10px] leading-[14px] font-semibold text-amber-300")
 					.test_id("watch-title"),
 			)
 			.child(
 				Text(move || snapshot.with(|s| headline_from_snapshot(s).into_owned()))
-					.class("text-base font-semibold text-white")
+					.class("text-base leading-5 font-semibold text-center text-white")
 					.test_id("watch-headline"),
 			)
 			.child(
@@ -234,7 +234,7 @@ pub fn WatchScreen(state: State) -> Element {
 						}
 					})
 				})
-				.class("text-xs text-stone-300")
+				.class("text-xs leading-4 text-center text-stone-300")
 				.test_id("watch-vitals"),
 			)
 			.child(
@@ -251,12 +251,12 @@ pub fn WatchScreen(state: State) -> Element {
 						}
 					})
 				})
-				.class("text-[11px] text-stone-400")
+				.class("text-[11px] leading-[14px] text-center text-stone-400")
 				.test_id("watch-queue"),
 			)
 			.child(Show(has_alert, move || {
 				Text(alert_text)
-					.class("text-[11px] text-amber-200")
+					.class("mt-1 text-[11px] leading-[14px] text-center text-amber-200")
 					.test_id("watch-notice")
 			}))
 			.child(Show(
@@ -264,20 +264,20 @@ pub fn WatchScreen(state: State) -> Element {
 				move || {
 					let reset = reset_state.clone();
 					Button("Reset storage")
-						.class("px-3 py-1.5 rounded-full bg-red-700 text-white text-[11px]")
+						.class("mt-2 px-4 py-2.5 rounded-full bg-red-700 text-white text-[11px]")
 						.test_id("watch-reset-storage")
 						.on_press(move || reset.act(Action::ResetStorage))
 				},
 			))
 			.child(
 				View()
-					.class("flex-row items-center justify-center gap-2 pt-1")
+					.class("flex-row items-center justify-center gap-2 pt-2")
 					.child(slot::dyn_view(move || {
 						let collecting = snapshot.with(|s| s.collecting);
 						let toggle = toggle_state.clone();
 						Button(if collecting { "Pause" } else { "Record" })
 							.class(
-								"px-3 py-2 rounded-full bg-amber-400 text-black text-xs \
+								"px-4 py-2.5 rounded-full bg-amber-400 text-black text-xs \
 								 font-semibold",
 							)
 							.test_id("watch-toggle")
@@ -289,7 +289,7 @@ pub fn WatchScreen(state: State) -> Element {
 					}))
 					.child(
 						Button("Sync")
-							.class("px-3 py-2 rounded-full bg-stone-800 text-white text-xs")
+							.class("px-4 py-2.5 rounded-full bg-stone-800 text-white text-xs")
 							.test_id("watch-sync")
 							.on_press(move || {
 								sync_state.send(Command::Upload);
@@ -305,9 +305,10 @@ pub fn WatchScreen(state: State) -> Element {
 					"Start live workout"
 				})
 				.class(if active {
-					"px-3 py-1.5 rounded-full bg-emerald-500 text-black text-[11px] font-semibold"
+					"mt-1 px-3 py-2.5 rounded-full bg-emerald-500 text-black text-[11px] \
+					 font-semibold"
 				} else {
-					"px-3 py-1.5 rounded-full bg-stone-800 text-stone-200 text-[11px]"
+					"mt-1 px-3 py-2.5 rounded-full bg-stone-800 text-stone-200 text-[11px]"
 				})
 				.test_id("watch-workout")
 				.on_press(move || workout.act(Action::ToggleLiveWorkout))
@@ -319,7 +320,7 @@ pub fn WatchScreen(state: State) -> Element {
 						Some((
 							1,
 							Text("Sensors OK")
-								.class("text-[11px] text-emerald-400")
+								.class("mt-1 text-[11px] leading-[14px] text-emerald-400")
 								.test_id("watch-sensors-ok"),
 						))
 					}
@@ -329,7 +330,7 @@ pub fn WatchScreen(state: State) -> Element {
 							2,
 							Button("Allow sensors")
 								.class(
-									"px-3 py-1.5 rounded-full bg-stone-900 text-stone-300 \
+									"mt-1 px-4 py-2.5 rounded-full bg-stone-900 text-stone-300 \
 									 text-[11px]",
 								)
 								.test_id("watch-sensors")

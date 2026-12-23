@@ -15,7 +15,8 @@
 //!   feature, a transcript.
 //! - **rewind** (on by default): a rolling buffer of the last day of microphone
 //!   and system audio as `audio.buffer` chunks, so a moment can be saved after
-//!   it happened. It never transcribes while recording; see [`rewind`].
+//!   it happened. It never transcribes while recording, but the daemon may
+//!   write down or keep a chunk once it is stored; see [`Keep`] and [`rewind`].
 //! - **calls** (on by default): a `comms.call` record for each call, noticed
 //!   from which apps have the microphone open; see [`calls`]. The daemon keeps
 //!   the call's stretch of the Rewind buffer as a clip.
@@ -46,6 +47,7 @@ mod control;
 mod counters;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 mod dhash;
+mod disk;
 #[cfg(ffmpeg)]
 mod ffmpeg;
 #[cfg_attr(not(capture), allow(dead_code))]
@@ -83,6 +85,7 @@ pub use aac::join;
 pub use aac::mix;
 pub use config::*;
 use control::Stop;
+pub use disk::free_space;
 use quant_core::DeviceId;
 use quant_core::Sink;
 use quant_core::StreamId;
@@ -90,6 +93,9 @@ pub use rewind::Track;
 #[cfg(target_os = "macos")]
 pub use speech_permission::authorize_speech;
 pub use transcribe::Transcribe;
+pub use transcribe::ready as transcriber_ready;
+#[cfg(target_os = "macos")]
+pub use transcribe::rehearse_speech;
 pub use transcribe::transcribe;
 #[cfg(windows)]
 use win as sys;

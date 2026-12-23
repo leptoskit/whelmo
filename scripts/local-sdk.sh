@@ -54,6 +54,8 @@ mkdir -p .cargo
 		leptoskit_plugin_watch_sync leptoskit_plugin_wearable leptoskit_sensor \
 		leptoskit_skribble leptoskit_testing leptoskit_wasm leptoskit_watch leptoskit_watchos \
 		leptoskit_wearos; do
+		# A crate the checkout no longer carries stays on its published release.
+		[ -f "$sdk/crates/$crate/Cargo.toml" ] || continue
 		echo "$crate = { path = \"$sdk/crates/$crate\" }"
 	done
 } >"$config"

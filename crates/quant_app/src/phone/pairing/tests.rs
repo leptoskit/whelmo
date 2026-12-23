@@ -193,7 +193,7 @@ fn denied_and_unavailable_leave_the_link_and_do_not_submit() {
 fn late_grant_or_marker_cannot_revive_a_changed_request() {
 	for pause in ["begin", "reserve"] {
 		for change in [
-			"edit", "back", "dismiss", "replace", "vault", "session", "owner", "cancel",
+			"edit", "back", "reopen", "dismiss", "replace", "vault", "session", "owner", "cancel",
 		] {
 			let state = phone();
 			if change == "dismiss" {
@@ -207,6 +207,14 @@ fn late_grant_or_marker_cannot_revive_a_changed_request() {
 			match change {
 				"edit" => state.link.set("different".into()),
 				"back" => state.pairing.set(false),
+				"reopen" => {
+					assert!(state.go_back());
+					assert!(!state.pairing.get_untracked());
+					// Restore exactly the same input before the pending call
+					// returns.
+					state.pairing.set(true);
+					assert_eq!(state.link.get_untracked(), link());
+				}
 				"dismiss" => state.invite.set(None),
 				"replace" => state.invite.set(Invite::parse(&link())),
 				"vault" | "session" | "owner" => {

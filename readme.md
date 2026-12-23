@@ -51,7 +51,8 @@ Questions like "how did I sleep after late coffee?", "when do I focus best?", or
 | `quant_daemon`  | `quantd`: serves the API on a private socket and enforces every grant.                        |
 | `quant_client`  | A signing client for the CLI, the MCP server, and devices.                                    |
 | `quant_collector` | A device-side encrypted spool that queues captures offline and drains them to the vault, with adapters for the Leptoskit location, app usage, battery and thermal plugins. |
-| `quant_import` | Imports existing history from Screenpipe and ActivityWatch through the signed ingest path.  |
+| `quant_timeline` | Reads Google Maps location history (Timeline) from every export format into whelmo's visits, trips and positions. |
+| `quant_import` | Imports existing history from Screenpipe, ActivityWatch and Google Maps through the signed ingest path.  |
 | `quant_mcp`     | The MCP server agents talk to; its tool list follows the agent's grant.                        |
 | `quant_cli`     | The `quant` command.                                                                           |
 
@@ -102,7 +103,7 @@ quant capture set --exclude-app com.apple.Notes --ocr accurate
 quant capture pause --minutes 30   # or `quant capture resume`
 ```
 
-Calls are noticed from which app holds the microphone (Zoom, FaceTime, Teams, Slack, WhatsApp, Meet in a browser and others, on macOS 14.2 or later). By default each call's stretch of the Rewind buffer, both sides mixed, is kept as a clip titled "Call on Zoom" and transcribed on the Mac, so an agent you approve can read the transcript. Any MCP agent with `audio:read` gets `quant_transcripts`, which lists calls (app, start, end and transcript, or why there is none), saved moments and speech in full, oldest first; add `comms:read` so it can name the app of a call it could not hear. Transcripts reach only agents you approved, for the range and purpose they ask with, and what an agent reads goes to the model provider it runs on. Recording laws differ: in many places, such as California and Germany, everyone on the call must agree first, so tell people you are recording. Turn call recording off in the window's **Capture** tab, or with `quant capture set` and the `calls` settings in `quant capture show`. The Capture tab also sets the listener, screenshot hours and the apps that are never captured. Phones do not let whelmo record calls: Android keeps a call's audio from other apps and iOS has no recording API, so take a call on the Mac to keep it ([calls on a phone](docs/phone.md#calls-on-a-phone)).
+Calls are noticed from which app holds the microphone (Zoom, FaceTime, Teams, Slack, WhatsApp, Meet in a browser and others, on macOS 14.2 or later). By default each call's stretch of the Rewind buffer, both sides mixed, is kept as a clip titled "Call on Zoom" and transcribed on the Mac, so an agent you approve can read the transcript. Any MCP agent with `audio:read` gets `quant_transcripts`, which lists calls (app, start, end and transcript, or why there is none), saved moments and speech in full, oldest first; add `comms:read` so it can name the app of a call it could not hear. Transcripts reach only agents you approved, for the range and purpose they ask with, and what an agent reads goes to the model provider it runs on. Recording laws differ: in many places, such as California and Germany, everyone on the call must agree first, so tell people you are recording. Turn call recording off in the window's **Capture** tab, or with `quant capture set` and the `calls` settings in `quant capture show`. The Capture tab also sets how much whelmo listens, screenshot hours and the apps that are never captured. Phones do not let whelmo record calls: Android keeps a call's audio from other apps and iOS has no recording API, so take a call on the Mac to keep it ([calls on a phone](docs/phone.md#calls-on-a-phone)).
 
 Everything captured shows up in the window's **History** tab (or `quant history`), where you can delete one item or a whole stretch of time: `quant forget <id>`, or `quant purge --stream '*' --from -1h --overlapping` for "the last hour, everywhere". See [the desktop app](docs/desktop.md#history).
 
@@ -169,7 +170,16 @@ The daemon keeps a rolling buffer of everything your microphone hears and everyt
 
 The difference from Backtrack is the cost. Backtrack kept a transcription model running and burned most of a core; Rewind does no continuous ML at all. While buffering it only downmixes, resamples to 16 kHz, runs the same cheap energy voice-activity detector the speech path uses, and writes 60-second AAC chunks with Apple's encoder on a utility-priority thread. Measured by feeding synthetic speech through the exact encode-and-chunk path (`cargo run -p quant_capture_macos --release --example rewind_bench`), that is **about 4 CPU-seconds per hour of audio — roughly 0.1% of one core** on an M4 Mac mini, against Backtrack's 70%. Nothing is transcribed until you save a moment; the clip is then transcribed once, on device (whisper.cpp if built with the `whisper` feature, otherwise Apple's speech recognizer).
 
-It keeps recording while the screen is locked or you are idle — that is the point — and stops only when you pause capture. When the `audio` speech source is also on, both share one microphone stream.
+It keeps recording while the screen is locked or you are idle — that is the point — and stops only when you pause capture.
+
+Rewind is one of five [listening modes](docs/desktop.md#listening-modes). The others listen only during calls, always write down what is said and delete the sound, keep both the sound and the words, or never listen. Everything stays on this computer, and speech is recognized here too:
+
+```sh
+quant capture listen                  # the current mode
+quant capture listen words            # write down what is said, delete the sound
+quant capture listen everything --keep-days 90
+quant capture listen rewind           # back to the default
+```
 
 ```sh
 quant rewind save 10m                 # the last ten minutes
@@ -224,9 +234,29 @@ quant import screenpipe --since 2025-01-01 --dry-run
 quant import screenpipe --follow --every 5m      # keep pulling as new frames arrive
 quant import activitywatch                       # aw-server at http://localhost:5600
 quant import activitywatch --file aw-export.json # an export, offline
+quant import google-maps ~/Downloads/Timeline.json # years of location history
 ```
 
 Screenpipe frames become `apps.focus` spans (a gap of more than twice the median frame interval, capped at 60 s, ends a span) and `screen.frame` records carrying the OCR text, deduplicated when consecutive frames read the same; its audio transcriptions become `audio.transcript`. ActivityWatch window events become `apps.focus`, afk events become `device.state` idle and active spans, and web events become focus spans carrying the page URL. Re-running an import never duplicates anything: every record's id is derived from the source event, a per-source watermark keeps `--follow` cheap, and `--dry-run` counts what would arrive without writing it. Imported records are marked `source = "screenpipe"` or `source = "activitywatch"`, and the same password-manager and private-window exclusions apply as to live capture.
+
+### Google Maps location history
+
+Google Maps may have recorded where you have been for years. Google calls this Timeline, and [keeps it on your phone](https://support.google.com/maps/answer/14169818) rather than in your account, so the export starts there:
+
+1. **On Android**, open Settings, Location, Location services, Timeline, and choose **Export Timeline data** ([Google's steps](https://support.google.com/gmm/answer/6235133)). It saves a `Timeline.json`. **On an iPhone**, open Google Maps, tap your picture, then Settings, Location & privacy, **Export Timeline data**. It saves a `location-history.json`.
+2. Copy the file to the computer whelmo runs on, by AirDrop, Quick Share or a cable.
+3. Look first, then import:
+
+```sh
+quant import google-maps ~/Downloads/Timeline.json --dry-run
+quant --profile maps pair --kind device --scope location:write   # once
+quant approve <code> --scope location:write                      # the code it printed
+quant --profile maps import google-maps ~/Downloads/Timeline.json
+```
+
+A phone's export names few places: most arrive as coordinates and Google's id for the place. An old [Google Takeout](https://takeout.google.com) with "Location History" in it has the names, addresses and more detail, so pass it too if you kept one, as the zip or the unpacked folder: `quant --profile maps import google-maps Timeline.json takeout.zip`. What several files tell is taken once, and importing a newer export later adds only what is new. `--since` and `--until` take part of it, and `--again` brings back what you imported and then deleted from whelmo.
+
+The History tab shows the places and trips under **Places**; type a date such as `20 May 2019` into **Go to** to open that day. In the terminal, use `quant history --stream location --from 2019-05-20 --to 2019-05-21`, or `quant series location.fix` for the positions. An agent sees imported history only with a location scope, and only as far back as its grant's lookback allows. Delete the export afterwards: it is your location history in plain text.
 
 ## Custom hardware
 
@@ -314,7 +344,7 @@ A scope is `<target>:<permission>`. Targets are `*`, a family (`health`), or a s
 | `input`    | `input.activity`: key, click, and scroll counts per minute (never content)                  |
 | `health`   | `health.heart_rate`, `health.hrv`, `health.spo2`, `health.steps`, `health.sleep`, `health.workout` |
 | `motion`   | `motion.accelerometer`, `motion.gyroscope`, `motion.orientation`, `motion.posture`, `motion.gait` |
-| `location` | `location.fix`, `location.visit`                                                            |
+| `location` | `location.fix`, `location.visit`, `location.trip`: positions, the places you stayed, and how you got between them |
 | `device`   | `device.battery`, `device.state`, `device.power`: battery level, screen and lock transitions, charging, low-power and thermal state |
 | `comms`    | `comms.call`: a call noticed on a device, linked to its kept `audio.clip`; `comms.notification` |
 | `sensor`   | Anything from custom hardware: `sensor.<vendor>.<channel>`                                   |
@@ -328,7 +358,7 @@ public website and relay deploy independently without becoming separate apps.
 
 | Target | Code | Responsibility |
 | --- | --- | --- |
-| `desktop` | `platforms/macos`, `crates/quant_service`, `crates/quant_app` | Native menu-bar service, with a window created on demand. |
+| `desktop` | `platforms/macos`, `crates/quant_service`, `crates/quant_app` | Desktop app: a window, and a menu-bar panel for quick actions. |
 | `landing` | `crates/landing_*`, `crates/quant_landing_server` | Public site, its own routes and assets; no vault access. |
 | `relay` | `crates/quant_relay_server`, `crates/relay_db` | Blind encrypted-connection relay with its own metadata database. |
 | `linux`, `linux-preview` | `platforms/linux`, `crates/quant_service`, `crates/quant_app` | The same window as a GTK 4 app; capture runs in `quantd`. A development build, not a release. |

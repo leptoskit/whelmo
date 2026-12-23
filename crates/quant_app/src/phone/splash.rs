@@ -1,5 +1,6 @@
-//! The first frame matches the system launch image. The sun then rises a
-//! little above the wave and settles as the wordmark appears.
+//! The first frame matches the system launch image, which is night whether the
+//! app is light or dark. The sun then rises a little above the wave and
+//! settles as the wordmark appears.
 
 use leptoskit::native::Transform;
 use leptoskit::native::animation::Keyframe;
@@ -13,12 +14,14 @@ use leptoskit::prelude::View;
 use crate::theme;
 
 /// The full-screen splash, over the screen until
-/// [`crate::phone::State::splash`] clears.
+/// [`crate::phone::State::splash`] clears. It goes at once: the strips behind
+/// the system's bars can't fade, so a night that did would show as a dark box
+/// between them when whelmo is light.
 pub fn splash() -> Element {
 	View()
-		.class("absolute inset-0 items-center justify-center bg-[#0E0C24]")
+		.class("absolute inset-0 items-center justify-center")
+		.class(theme::NIGHT)
 		.test_id("splash")
-		.exiting(Presence::fade().scale(1.04).duration(360.0))
 		.child(
 			View()
 				.class("relative w-[100px] h-[100px]")
@@ -39,7 +42,7 @@ pub fn splash() -> Element {
 				)
 				.child(
 					Text("Your life, measured. Yours alone.")
-						.class(theme::MUTED)
+						.class("text-sm leading-5 text-[#C2B9F0]")
 						.entering(
 							Presence::fade()
 								.slide_by(0.0, 14.0)

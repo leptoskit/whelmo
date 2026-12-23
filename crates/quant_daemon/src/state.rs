@@ -69,6 +69,8 @@ pub struct State {
 	pub capture: Mutex<BTreeMap<String, CaptureStatus>>,
 	/// This machine's capture sources.
 	pub capture_control: crate::capture::Control,
+	/// Rung when sound from this machine is queued to be written down.
+	pub(crate) heard: tokio::sync::Notify,
 	/// When the daemon started.
 	pub started_at: Timestamp,
 	/// The TLS certificate fingerprint, once a network listener is up.
@@ -211,6 +213,7 @@ impl State {
 			device_last_touched: Mutex::new(HashMap::new()),
 			capture: Mutex::new(BTreeMap::new()),
 			capture_control: crate::capture::Control::default(),
+			heard: tokio::sync::Notify::new(),
 			started_at: Timestamp::now(),
 			tls_fingerprint: RwLock::new(None),
 			tls_address: RwLock::new(None),
@@ -440,6 +443,11 @@ impl State {
 			});
 		status.captured += n;
 		status.last = Some(Timestamp::now());
+	}
+
+	/// Stop reporting a source that no longer applies.
+	pub(crate) fn clear_status(&self, source: &str) {
+		lock(&self.capture).remove(source);
 	}
 
 	/// Capture status by source.

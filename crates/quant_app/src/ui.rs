@@ -16,6 +16,7 @@ use leptoskit::prelude::Color;
 use leptoskit::prelude::Dimension;
 use leptoskit::prelude::Element;
 use leptoskit::prelude::EventOutcome;
+use leptoskit::prelude::FocusRequest;
 use leptoskit::prelude::Get;
 use leptoskit::prelude::GetUntracked;
 use leptoskit::prelude::NativeEvent;
@@ -29,6 +30,7 @@ use leptoskit::prelude::ScrollView;
 use leptoskit::prelude::Set;
 use leptoskit::prelude::Text;
 use leptoskit::prelude::TextInput;
+use leptoskit::prelude::Update;
 use leptoskit::prelude::Vector;
 use leptoskit::prelude::VectorPath;
 use leptoskit::prelude::View;
@@ -36,6 +38,7 @@ use leptoskit::prelude::ViewBox;
 use leptoskit::prelude::With;
 use leptoskit::prelude::WithUntracked;
 use leptoskit::prelude::component;
+use quant_model::Appearance;
 use quant_model::AuditRow;
 use quant_model::Command;
 use quant_model::GrantRow;
@@ -51,6 +54,7 @@ use quant_model::Reply;
 use quant_model::ReplyData;
 use quant_model::ScopeChoice;
 use quant_model::Snapshot;
+use quant_model::Surface;
 
 mod calls;
 mod capture;
@@ -58,14 +62,22 @@ pub use calls::CallPanel;
 pub use calls::finish as finish_calls;
 mod history;
 mod kit;
+mod listening;
 mod now;
+mod panel;
+pub(crate) mod sample;
 
 pub use capture::CapturePanel;
 pub use capture::finish as finish_capture;
 pub use history::HistoryPanel;
 pub use history::finish as finish_history;
 use leptoskit::native::Role;
+pub use panel::Panel;
+pub use panel::Quick;
+pub use panel::finish_save;
 
+use crate::palette::Hue;
+use crate::palette::tint;
 use crate::theme;
 use crate::theme::Icon;
 
@@ -90,6 +102,8 @@ pub enum Tab {
 	Questions,
 	/// The audit log.
 	Audit,
+	/// How whelmo looks and starts on this computer.
+	Settings,
 }
 
 impl Tab {
@@ -104,6 +118,39 @@ impl Tab {
 			Tab::Devices => "Devices",
 			Tab::Questions => "Questions",
 			Tab::Audit => "Audit",
+			Tab::Settings => "Settings",
+		}
+	}
+
+	/// What a page is, for the sidebar and its own title.
+	const fn icon(self) -> Icon {
+		match self {
+			Tab::Status => Icon::Pulse,
+			Tab::Moments => Icon::Clip,
+			Tab::Calls => Icon::Call,
+			Tab::History => Icon::Clock,
+			Tab::Capture => Icon::Mic,
+			Tab::Devices => Icon::Screen,
+			Tab::Agents => Icon::Key,
+			Tab::Questions => Icon::Chat,
+			Tab::Audit => Icon::Shield,
+			Tab::Settings => Icon::Gear,
+		}
+	}
+
+	/// The page's own colour, the same in the sidebar, its title and its main
+	/// card.
+	const fn hue(self) -> Hue {
+		match self {
+			Tab::Status => Hue::Coral,
+			Tab::Calls => Hue::Green,
+			Tab::Moments => Hue::Pink,
+			Tab::History => Hue::Blue,
+			Tab::Capture => Hue::Amber,
+			Tab::Devices => Hue::Cyan,
+			Tab::Agents => Hue::Violet,
+			Tab::Questions => Hue::Lime,
+			Tab::Audit | Tab::Settings => Hue::Slate,
 		}
 	}
 }
@@ -150,6 +197,7 @@ pub enum PhonePanel {
 pub struct State {
 	/// The service's latest snapshot.
 	pub snapshot: RwSignal<Snapshot>,
+	sample_view: RwSignal<Option<sample::Filter>>,
 	/// The open section.
 	pub tab: RwSignal<Tab>,
 	/// The passphrase being typed. Cleared once it is sent.
@@ -171,14 +219,26 @@ pub struct State {
 	call_view: calls::Review,
 	/// The History tab.
 	pub history: RwSignal<HistoryPanel>,
+	/// The date being typed on the History tab.
+	pub date: RwSignal<String>,
 	/// The Capture tab.
 	pub capture: RwSignal<CapturePanel>,
 	/// Whether the owner asked to unlock from the sidebar.
 	pub unlocking: RwSignal<bool>,
+	/// Whether a passphrase is being checked, until the service answers.
+	pub checking: RwSignal<bool>,
+	/// How often the owner pressed an Unlock that only leads to the way in,
+	/// and how many of those have moved the keyboard there.
+	unlock_asks: RwSignal<u32>,
+	unlock_answered: RwSignal<u32>,
 	/// The service notice the owner closed, while it is still the one showing.
 	dismissed: RwSignal<Option<Notice>>,
 	/// The grant or device whose "Remove access" is waiting to be confirmed.
 	pub confirming: RwSignal<Option<String>>,
+	/// The row whose menu is open.
+	pub menu: RwSignal<Option<String>>,
+	/// What the quick panel keeps for itself.
+	pub quick: Quick,
 	phone_generation: Arc<AtomicU64>,
 	send: Send,
 }
@@ -188,6 +248,7 @@ impl State {
 	pub fn new(send: Send) -> Self {
 		Self {
 			snapshot: RwSignal::new(Snapshot::default()),
+			sample_view: RwSignal::new(None),
 			tab: RwSignal::new(Tab::Status),
 			passphrase: RwSignal::new(String::new()),
 			renaming: RwSignal::new(None),
@@ -199,10 +260,16 @@ impl State {
 			calls: RwSignal::new(CallPanel::default()),
 			call_view: calls::Review::new(),
 			history: RwSignal::new(HistoryPanel::default()),
+			date: RwSignal::new(String::new()),
 			capture: RwSignal::new(CapturePanel::default()),
 			unlocking: RwSignal::new(false),
+			checking: RwSignal::new(false),
+			unlock_asks: RwSignal::new(0),
+			unlock_answered: RwSignal::new(0),
 			dismissed: RwSignal::new(None),
 			confirming: RwSignal::new(None),
+			menu: RwSignal::new(None),
+			quick: Quick::new(),
 			phone_generation: Arc::new(AtomicU64::new(0)),
 			send,
 		}
@@ -216,6 +283,36 @@ impl State {
 	/// The current phone-link request generation.
 	pub fn phone_generation(&self) -> u64 {
 		self.phone_generation.load(Ordering::SeqCst)
+	}
+
+	/// Show the way to unlock and put the keyboard on it. A page that is locked
+	/// already shows it, so there only the keyboard moves.
+	fn ask_to_unlock(&self) {
+		self.unlock_asks
+			.set(self.unlock_asks.get_untracked().wrapping_add(1));
+		self.unlocking.set(true);
+	}
+
+	/// The keyboard's way to the unlock field or button being built, asked for
+	/// at once when an Unlock was just pressed.
+	fn unlock_focus(&self) -> FocusRequest {
+		let focus = FocusRequest::new();
+		let asks = self.unlock_asks.get_untracked();
+		if asks != self.unlock_answered.get_untracked() {
+			self.unlock_answered.set(asks);
+			focus.request();
+		}
+		focus
+	}
+
+	/// Forget every delete and removal still waiting for its second tap.
+	fn drop_questions(&self) {
+		if self.confirming.with_untracked(Option::is_some) {
+			self.confirming.set(None);
+		}
+		if self.history.with_untracked(|panel| panel.confirm.is_some()) {
+			self.history.update(|panel| panel.confirm = None);
+		}
 	}
 
 	fn send(&self, command: Command) {
@@ -232,6 +329,7 @@ impl State {
 	/// service confirms a newly saved clip; a notice that cleared or changed
 	/// has replaced it, so if those words come back they are a new notice.
 	pub fn apply_snapshot(&self, snapshot: Snapshot) {
+		panel::follow(self, &snapshot);
 		let dismissed = self.dismissed;
 		// Saving another minute repeats the same confirmation. A leading
 		// clip whose id was not in the list before is the fresh one; the
@@ -311,18 +409,15 @@ impl State {
 	}
 }
 
-// Quant is always night: the same palette as the phone, the icon and the
-// launch screen. The window sets the dark appearance, so system controls
-// draw dark too. The tokens and shared controls live in [`kit`].
+// The colours live in [`crate::palette`], and the tokens and shared controls
+// in [`kit`].
 
 use kit::BODY;
 use kit::CARD;
 use kit::CARD_TITLE;
 use kit::DANGER;
-use kit::EYEBROW;
 use kit::FIELD;
 use kit::FIELD_GROW;
-use kit::HERO;
 use kit::INPUT;
 use kit::LABEL;
 use kit::LIST;
@@ -346,30 +441,69 @@ const PHONE_FALLBACK: &str = "If the camera can't open quant:// links, select th
 const PHONE_APPROVE: &str =
 	"When the phone appears under Agents, check its pairing code matches, then approve it.";
 
+/// Whichever view the service says this guest is, once it has said so. Until
+/// then nothing shows: a panel must not open as a squeezed window.
+#[component]
+pub fn Root(state: State) -> Element {
+	let snapshot = state.snapshot;
+	View().class("flex-1").child(For(
+		move || snapshot.with(|s| Vec::from_iter((s.version > 0).then_some(s.surface))),
+		|surface| *surface,
+		move |surface| {
+			match surface {
+				Surface::Window => Screen(state.clone()),
+				Surface::Panel => Panel(state.clone()),
+			}
+		},
+	))
+}
+
 /// The whole window: the sidebar, and the open page beside it.
 #[component]
 pub fn Screen(state: State) -> Element {
+	let view = state.sample_view;
+	For(
+		move || vec![view.get()],
+		|filter| *filter,
+		move |filter| {
+			match filter {
+				Some(filter) => sample::screen(view, filter),
+				None => live_screen(&state),
+			}
+		},
+	)
+}
+
+fn live_screen(state: &State) -> Element {
+	let tab = state.tab;
+	let page = state.clone();
 	View()
-		.class("flex-1 flex-row bg-[#0E0C24]")
-		.child(sidebar(&state))
+		.class(tint!("flex-1 flex-row bg-window"))
+		.child(sidebar(state))
 		.child(
 			View()
 				.class("flex-1 min-w-0 min-h-0")
 				.child(
 					View()
 						.class("w-full max-w-[820px] self-center")
-						.child(notice(&state)),
+						.child(notice(state)),
 				)
-				.child(
-					ScrollView().class("flex-1 min-h-0").child(
-						View()
-							.class(
-								"w-full max-w-[820px] self-center gap-5 px-7 pt-6 pb-10 \
-								 max-md:px-5",
-							)
-							.child(body(&state)),
-					),
-				),
+				// A new scroll area for each page, so every page opens at its
+				// top however far down the last one was read.
+				.child(For(
+					move || vec![tab.get()],
+					|open| *open,
+					move |_| {
+						ScrollView().class("flex-1 min-h-0").child(
+							View()
+								.class(
+									"w-full max-w-[820px] self-center gap-5 px-7 pt-6 pb-10 \
+									 max-md:px-5",
+								)
+								.child(body(&page)),
+						)
+					},
+				)),
 		)
 }
 
@@ -377,10 +511,10 @@ pub fn Screen(state: State) -> Element {
 /// Below 768 points wide it narrows to icons.
 fn sidebar(state: &State) -> Element {
 	View()
-		.class(
-			"w-[200px] max-md:w-[68px] min-h-0 gap-5 px-3 pt-5 pb-4 border-r border-[#221E4F] \
-			 bg-[#0B0A1F]",
-		)
+		.class(tint!(
+			"w-[200px] max-md:w-[68px] min-h-0 gap-5 px-3 pt-5 pb-4 border-r border-edge \
+			 bg-sidebar"
+		))
 		.child(brand(state))
 		.child(ScrollView().class("flex-1 min-h-0").child(nav(state)))
 		.child(owner_box(state))
@@ -407,20 +541,19 @@ fn brand(state: &State) -> Element {
 		));
 	#[cfg(feature = "ui-preview")]
 	let view = view
-		.child(Text("PREVIEW · SAMPLE DATA").class(
-			"px-1.5 text-[10px] leading-4 font-semibold tracking-wider text-[#FFC46B] \
-			 max-md:hidden",
-		))
+		.child(Text("PREVIEW · SAMPLE DATA").class(tint!(
+			"px-1.5 text-[10px] leading-4 font-semibold tracking-wider text-warn max-md:hidden"
+		)))
 		.child(
 			View()
-				.class(
+				.class(tint!(
 					"md:hidden self-center w-[42px] items-center justify-center py-0.5 \
-					 rounded-full border border-[#6B5320] bg-[#3D2E14]",
-				)
+					 rounded-[9px] border border-warn-edge bg-warn-soft"
+				))
 				.accessibility_label("Preview · sample data")
 				.child(
 					Text("Demo")
-						.class("text-[10px] leading-3 font-bold text-[#FFC46B]")
+						.class(tint!("text-[10px] leading-3 font-bold text-warn"))
 						.aria_hidden(true),
 				),
 		);
@@ -446,8 +579,9 @@ fn activity(snapshot: &Snapshot) -> (&'static str, bool) {
 
 /// What Quant is doing right now: a dot, a word, and the service's line.
 fn state_card(snapshot: RwSignal<Snapshot>, label: &'static str, live: bool) -> Element {
-	let frame = "gap-1 px-3 py-2.5 rounded-xl border border-[#2A2560] bg-[#120F2E] \
-	             max-md:items-center max-md:px-0";
+	let frame = tint!(
+		"gap-1 px-3 py-2.5 rounded-xl border border-edge bg-sunken max-md:items-center max-md:px-0"
+	);
 	// One word for the icon-sized sidebar, where the full label has no room.
 	// The card keeps the full word as its accessible label.
 	let compact = match label {
@@ -455,20 +589,20 @@ fn state_card(snapshot: RwSignal<Snapshot>, label: &'static str, live: bool) -> 
 		"Paused" => "Paused",
 		"Connecting" => "Conn",
 		"Waiting" => "Wait",
-		"Revoked" => "Revoked",
+		"Revoked" => "Ended",
 		_ => "Off",
 	};
 	let (dot, ink, short) = if live {
 		(
-			"w-2.5 h-2.5 rounded-full bg-[#FF7A59] animate-pulse",
-			"text-[13px] font-semibold text-[#F4F1FF] max-md:hidden",
-			"md:hidden text-[10px] leading-3 font-semibold text-[#F4F1FF]",
+			tint!("w-2.5 h-2.5 rounded-[5px] bg-live animate-pulse"),
+			tint!("text-[13px] font-semibold text-ink max-md:hidden"),
+			tint!("md:hidden text-[11px] leading-4 font-semibold text-ink"),
 		)
 	} else {
 		(
-			"w-2.5 h-2.5 rounded-full border border-[#8E86D8]",
-			"text-[13px] font-semibold text-[#E4E0FA] max-md:hidden",
-			"md:hidden text-[10px] leading-3 font-semibold text-[#E4E0FA]",
+			tint!("w-2.5 h-2.5 rounded-[5px] border border-outline"),
+			tint!("text-[13px] font-semibold text-body max-md:hidden"),
+			tint!("md:hidden text-[11px] leading-4 font-semibold text-body"),
 		)
 	};
 	View()
@@ -483,7 +617,7 @@ fn state_card(snapshot: RwSignal<Snapshot>, label: &'static str, live: bool) -> 
 		)
 		.child(
 			Text(move || snapshot.with(|s| detail(label, &s.headline)))
-				.class("text-xs leading-snug text-[#B4AEE0] max-md:hidden")
+				.class(tint!("text-xs leading-snug text-muted max-md:hidden"))
 				.test_id("headline"),
 		)
 }
@@ -519,21 +653,6 @@ fn detail(label: &str, headline: &str) -> String {
 	headline.to_owned()
 }
 
-/// What a page is, for the sidebar.
-fn tab_icon(tab: Tab) -> Icon {
-	match tab {
-		Tab::Status => Icon::Pulse,
-		Tab::Moments => Icon::Clip,
-		Tab::Calls => Icon::Call,
-		Tab::History => Icon::Clock,
-		Tab::Capture => Icon::Mic,
-		Tab::Devices => Icon::Screen,
-		Tab::Agents => Icon::Key,
-		Tab::Questions => Icon::Chat,
-		Tab::Audit => Icon::Shield,
-	}
-}
-
 fn nav(state: &State) -> Element {
 	let tab = state.tab;
 	let snapshot = state.snapshot;
@@ -549,11 +668,11 @@ fn nav(state: &State) -> Element {
 				let mut view = View().class("gap-0.5");
 				if !label.is_empty() {
 					view = view
-						.child(Text(label).class(
-							"px-2.5 pb-1 text-xs font-semibold tracking-wider text-[#9A93D0] \
-							 max-md:hidden",
-						))
-						.child(View().class("md:hidden h-px mx-3 mb-2 bg-[#2A2560]"));
+						.child(Text(label).class(tint!(
+							"px-2.5 pb-1 text-xs font-semibold tracking-wider text-meta \
+							 max-md:hidden"
+						)))
+						.child(View().class(tint!("md:hidden h-px mx-3 mb-2 bg-edge")));
 				}
 				view.children(tabs.iter().map(|each| {
 					nav_item(
@@ -572,8 +691,11 @@ fn nav(state: &State) -> Element {
 					"",
 					&[Tab::Status, Tab::Calls, Tab::Moments, Tab::History],
 				))
-				.child(group("SET UP", &[Tab::Capture, Tab::Devices]))
-				.child(group("SHARING", &[Tab::Agents, Tab::Questions, Tab::Audit]))
+				.child(group(
+					"Set up",
+					&[Tab::Capture, Tab::Devices, Tab::Settings],
+				))
+				.child(group("Sharing", &[Tab::Agents, Tab::Questions, Tab::Audit]))
 		},
 	)
 }
@@ -592,12 +714,11 @@ fn nav_item(
 	};
 	let state = state.clone();
 	let mut item = Pressable(label)
+		.class("relative flex-row items-center gap-2.5 h-9 px-2.5 rounded-lg max-md:justify-center")
 		.class(if open {
-			"relative flex-row items-center gap-2.5 h-9 px-2.5 rounded-lg bg-[#241F55] \
-			 max-md:justify-center"
+			each.hue().soft()
 		} else {
-			"relative flex-row items-center gap-2.5 h-9 px-2.5 rounded-lg bg-transparent \
-			 hover:bg-[#17143A] active:bg-[#17143A] max-md:justify-center"
+			tint!("bg-transparent hover:bg-control-press active:bg-control-press")
 		})
 		.test_id(format!("tab-{}", each.label()))
 		.on_press(move || {
@@ -607,38 +728,47 @@ fn nav_item(
 			if each != Tab::Calls {
 				calls::clear(&state);
 			}
+			// A delete or removal asked for once waits only while its page is
+			// in front of the person.
+			state.drop_questions();
 			tab.set(each);
 		})
-		.child(theme::icon(
-			tab_icon(each),
-			if open {
-				"w-[18px] h-[18px] text-[#F4F1FF]"
-			} else {
-				"w-[18px] h-[18px] text-[#9A93D0]"
-			},
-		))
+		.child(theme::icon(each.icon(), "w-[18px] h-[18px]").class(each.hue().ink()))
 		.child(Text(each.label()).class(if open {
-			"flex-1 text-sm font-semibold text-[#F4F1FF] max-md:hidden"
+			tint!("flex-1 text-sm font-semibold text-ink max-md:hidden")
 		} else {
-			"flex-1 text-sm font-medium text-[#B4AEE0] max-md:hidden"
+			tint!("flex-1 text-sm font-medium text-muted max-md:hidden")
 		}));
 	if open {
-		item = item.aria_current(leptoskit::native::Current::Page);
+		item = item.aria_current(leptoskit::native::Current::Page).child(
+			View()
+				.class("absolute left-0 top-2 bottom-2 w-[3px] rounded-[1.5px]")
+				.class(each.hue().bar()),
+		);
 	}
 	if let Some(count) = waiting {
 		item = item
 			.child(
 				View()
-					.class(
-						"min-w-[20px] h-5 px-1.5 items-center justify-center rounded-full \
-						 bg-[#5B4BD6] max-md:hidden",
-					)
+					.class(tint!(
+						"min-w-[20px] h-5 px-1.5 items-center justify-center rounded-[10px] \
+						 bg-accent max-md:hidden"
+					))
 					.child(Text(count.to_string()).class("text-xs font-bold text-white")),
 			)
-			.child(View().class(
-				"md:hidden absolute top-0.5 right-0.5 w-2.5 h-2.5 rounded-full border \
-				 border-[#0B0A1F] bg-[#8B7CFF]",
-			));
+			.child(
+				// On the icon's corner where the label has no room.
+				View()
+					.class(tint!(
+						"md:hidden absolute top-0 right-0 min-w-[16px] h-4 px-1 items-center \
+						 justify-center rounded-[8px] bg-accent"
+					))
+					.child(
+						Text(count.to_string())
+							.class("text-[10px] leading-3 font-bold text-white")
+							.aria_hidden(true),
+					),
+			);
 	}
 	item
 }
@@ -689,20 +819,24 @@ fn notice_banner(
 	let locked = text.starts_with("Locked");
 	let (frame, ink, icon) = if failed {
 		(
-			"flex-row items-center gap-3 mx-7 mt-5 pl-4 pr-1.5 py-1.5 rounded-xl border \
-			 border-[#7A2E45] bg-[#3D1626] max-md:mx-5",
-			"flex-1 text-sm font-medium text-[#FF8FA3]",
-			theme::icon(Icon::Bell, "w-[18px] h-[18px] text-[#FF8FA3]"),
+			tint!(
+				"flex-row items-center gap-3 mx-7 mt-5 pl-4 pr-1.5 py-1.5 rounded-xl border \
+				 border-bad-edge bg-bad-soft max-md:mx-5"
+			),
+			tint!("flex-1 text-sm font-medium text-bad"),
+			theme::icon(Icon::Bell, tint!("w-[18px] h-[18px] text-bad")),
 		)
 	} else {
 		(
-			"flex-row items-center gap-3 mx-7 mt-5 pl-4 pr-1.5 py-1.5 rounded-xl border \
-			 border-[#3A3380] bg-[#1A1742] max-md:mx-5",
-			"flex-1 text-sm font-medium text-[#F4F1FF]",
+			tint!(
+				"flex-row items-center gap-3 mx-7 mt-5 pl-4 pr-1.5 py-1.5 rounded-xl border \
+				 border-edge-strong bg-raised max-md:mx-5"
+			),
+			tint!("flex-1 text-sm font-medium text-ink"),
 			if locked {
-				theme::icon(Icon::Lock, "w-[18px] h-[18px] text-[#B7AEFF]")
+				theme::icon(Icon::Lock, tint!("w-[18px] h-[18px] text-link"))
 			} else {
-				theme::icon(Icon::Check, "w-[18px] h-[18px] text-[#5BE0B3]")
+				theme::icon(Icon::Check, tint!("w-[18px] h-[18px] text-good"))
 			},
 		)
 	};
@@ -721,19 +855,22 @@ fn notice_banner(
 		)
 		.child(
 			Pressable("Dismiss")
-				.class(
-					"w-8 h-8 items-center justify-center rounded-full bg-[#2A2466] \
-					 hover:bg-[#3A3380]",
-				)
+				.class(tint!(
+					"w-8 h-8 items-center justify-center rounded-[16px] bg-quiet \
+					 hover:bg-control-press"
+				))
 				.test_id("notice-dismiss")
 				.on_press(dismiss)
-				.child(theme::icon(Icon::Close, "w-4 h-4 text-[#B4AEE0]")),
+				.child(theme::icon(Icon::Close, tint!("w-4 h-4 text-muted"))),
 		)
 }
 
 /// Whether a page needs the vault unlocked to show anything.
 fn needs_owner(tab: Tab) -> bool {
-	!matches!(tab, Tab::Status | Tab::Moments | Tab::Devices)
+	!matches!(
+		tab,
+		Tab::Status | Tab::Moments | Tab::Devices | Tab::Settings
+	)
 }
 
 fn body(state: &State) -> Element {
@@ -745,6 +882,7 @@ fn body(state: &State) -> Element {
 	let asking =
 		move || unlocking.get() && !needs_owner(tab.get()) && snapshot.with(|s| s.owner.is_none());
 	let calls = state.clone();
+	let settings = state.clone();
 	let (ask, cancel, status, capture, history, moments, agents, devices, questions, audit) = (
 		state.clone(),
 		state.clone(),
@@ -814,6 +952,10 @@ fn body(state: &State) -> Element {
 			move || tab.get() == Tab::Audit,
 			move || audit_tab(&audit),
 		))
+		.child(Show(
+			move || !asking() && tab.get() == Tab::Settings,
+			move || settings_tab(&settings),
+		))
 }
 
 fn link_card(link: &Link, daemon: Option<&str>) -> Element {
@@ -853,8 +995,7 @@ fn link_card(link: &Link, daemon: Option<&str>) -> Element {
 			)
 		}
 	};
-	View()
-		.class(HERO)
+	kit::hero(Hue::Coral)
 		.child(theme::tile_warn(Icon::Sync))
 		.child(Text(title).class(CARD_TITLE).test_id("link"))
 		.children((!detail.is_empty()).then(|| Text(detail).class(MUTED)))
@@ -874,8 +1015,7 @@ fn phone_card_for(state: &State, panel: PhonePanel) -> Element {
 	let connect = state.clone();
 	let hide = state.clone();
 	let open = panel != PhonePanel::Closed;
-	let mut view = View()
-		.class(CARD)
+	let mut view = kit::hero(Hue::Cyan)
 		.child(
 			View()
 				.class("flex-row items-start gap-3")
@@ -894,8 +1034,9 @@ fn phone_card_for(state: &State, panel: PhonePanel) -> Element {
 				),
 		)
 		.child(
+			// Under the words, past the tile.
 			View()
-				.class("flex-row flex-wrap gap-2")
+				.class("flex-row flex-wrap gap-2 md:pl-[52px]")
 				.child(
 					Button(if open {
 						"New pairing link"
@@ -1073,26 +1214,28 @@ fn moments_tab(state: &State) -> Element {
 fn save_row(state: &State, live: bool, note: Option<&'static str>) -> Element {
 	let bar = View()
 		.class("flex-row flex-wrap items-center justify-between gap-2.5")
-		.child(Text("SAVE THE LAST").class(EYEBROW))
+		.child(Text("Save the last").class(tint!("text-[15px] leading-5 font-semibold text-ink")))
 		.child(now::save_compact_tiles(state, live));
 	let mut strip = View()
-		.class("gap-2 px-4 py-3 rounded-xl border border-[#2A2560] bg-[#141134]")
+		.class("gap-3 p-5 rounded-2xl border")
+		.class(Hue::Pink.edge())
+		.class(Hue::Pink.wash())
 		.test_id("clips-save-row")
 		.child(bar);
 	if let Some(note) = note {
 		let (icon, ink) = if live {
-			(Icon::Clock, "w-3.5 h-3.5 text-[#B4AEE0]")
+			(Icon::Clock, tint!("w-3.5 h-3.5 text-muted"))
 		} else {
-			(Icon::Warn, "w-3.5 h-3.5 text-[#FFC46B]")
+			(Icon::Warn, tint!("w-3.5 h-3.5 text-warn"))
 		};
 		strip = strip.child(
 			View()
 				.class("flex-row items-center gap-1.5")
 				.child(theme::icon(icon, ink))
 				.child(Text(note.to_owned()).class(if live {
-					"text-xs leading-4 text-[#B4AEE0]"
+					tint!("text-xs leading-4 text-muted")
 				} else {
-					"text-xs leading-4 text-[#FFC46B]"
+					tint!("text-xs leading-4 text-warn")
 				})),
 		);
 	}
@@ -1102,7 +1245,8 @@ fn save_row(state: &State, live: bool, note: Option<&'static str>) -> Element {
 fn drive_button(state: &State, label: &str, id: &str, action: quant_model::DriveAction) -> Element {
 	let state = state.clone();
 	Button(label.to_owned())
-		.class(QUIET)
+		.class(kit::ROW_ACTION)
+		.class("self-start")
 		.test_id(id.to_owned())
 		.on_press(move || state.send(Command::Drive(action.clone())))
 }
@@ -1111,11 +1255,19 @@ fn drive_panel(state: &State, drive: &quant_model::DriveView) -> Element {
 	use quant_model::DriveAction;
 	let mut card = View()
 		.class(CARD)
-		.child(Text("Google Drive backup").class(CARD_TITLE))
+		.child(
+			View()
+				.class("flex-row items-center justify-between gap-2")
+				.child(Text("Google Drive backup").class(CARD_TITLE))
+				.children(
+					(!drive.connected && !drive.busy).then(|| kit::badge(Tone::Plain, "Off")),
+				),
+		)
 		.child(
 			Text(
-				"Only clips you choose are sent as playable originals outside vault encryption. \
-				 Get everyone’s permission. Local audio stays here.",
+				"Clips you choose are copied to your Google Drive, where whelmo's encryption \
+				 doesn't cover them. The originals stay on this computer. Ask everyone in a clip \
+				 first.",
 			)
 			.class(MUTED),
 		);
@@ -1126,8 +1278,8 @@ fn drive_panel(state: &State, drive: &quant_model::DriveView) -> Element {
 		return card
 			.child(
 				Text(
-					"Off. Connect to check existing backups and move expired copies to Drive \
-					 trash using your saved period (180 days by default, or 30).",
+					"Connecting also checks earlier copies, and moves any older than your saved \
+					 period (180 days, or 30) to Drive's trash.",
 				)
 				.class(MUTED),
 			)
@@ -1138,6 +1290,8 @@ fn drive_panel(state: &State, drive: &quant_model::DriveView) -> Element {
 				DriveAction::Connect,
 			));
 	}
+	let stop = drive_button(state, "Disconnect", "drive-stop", DriveAction::Disconnect);
+	let mut actions = View().class("flex-row flex-wrap gap-2");
 	if drive.connected {
 		let days = if drive.short { 30 } else { 180 };
 		card = card.child(
@@ -1148,36 +1302,28 @@ fn drive_panel(state: &State, drive: &quant_model::DriveView) -> Element {
 			.class(MUTED),
 		);
 		if !drive.busy {
-			card = card.child(
-				View()
-					.class("flex-row gap-2")
-					.child(drive_button(
-						state,
-						if drive.short {
-							"Use 180 days"
-						} else {
-							"Use 30 days"
-						},
-						"drive-period",
-						DriveAction::Retention {
-							short: !drive.short,
-						},
-					))
-					.child(drive_button(
-						state,
-						"Check now",
-						"drive-check",
-						DriveAction::Check,
-					)),
-			);
+			actions = actions
+				.child(drive_button(
+					state,
+					if drive.short {
+						"Use 180 days"
+					} else {
+						"Use 30 days"
+					},
+					"drive-period",
+					DriveAction::Retention {
+						short: !drive.short,
+					},
+				))
+				.child(drive_button(
+					state,
+					"Check now",
+					"drive-check",
+					DriveAction::Check,
+				));
 		}
 	}
-	card.child(drive_button(
-		state,
-		"Disconnect",
-		"drive-stop",
-		DriveAction::Disconnect,
-	))
+	card.child(actions.child(stop))
 }
 
 fn moments_view(
@@ -1200,23 +1346,28 @@ fn moments_view(
 		(n, 1) => format!("{n} clips, 1 from a call."),
 		(n, c) => format!("{n} clips, {c} from calls."),
 	};
-	let mut view = View()
-		.class("gap-4")
-		.child(kit::page("Clips", summary, None))
+	let view = View()
+		.class("gap-5")
+		.child(kit::page(Tab::Moments, "Clips", summary, None))
 		.child(save_row(state, live, note));
 
-	if open && live {
-		view = view.child(drive_panel(state, drive));
+	// Backup is set up once and looked at rarely, so it follows the clips.
+	let backup = if open && live {
+		Some(drive_panel(state, drive))
 	} else if live {
-		view = view.child(Text("Unlock to back up individual clips to Google Drive.").class(MUTED));
-	}
+		Some(Text("Unlock to back up individual clips to Google Drive.").class(MUTED))
+	} else {
+		None
+	};
 	if moments.is_empty() {
-		return view.child(kit::empty(
-			Icon::Clip,
-			"Your clips will live here",
-			"Save the last few minutes whenever something is worth keeping. Calls are kept here \
-			 on their own, with a transcript.",
-		));
+		return view
+			.child(kit::empty(
+				Icon::Clip,
+				"Your clips will live here",
+				"Save the last few minutes whenever something is worth keeping. Calls are kept \
+				 here on their own, with a transcript.",
+			))
+			.children(backup);
 	}
 	let mut list = View().class(LIST);
 	for (index, moment) in moments.iter().enumerate() {
@@ -1230,8 +1381,12 @@ fn moments_view(
 		if open && live && drive.connected {
 			use quant_model::BackupStatus;
 			let status = drive.clips.get(&moment.id);
+			// In line with the clip's title: past the row's padding, its tile
+			// and the gap after it.
+			let mut line =
+				View().class("flex-row flex-wrap items-center gap-3 pl-[72px] pr-5 pb-4");
 			if let Some(status) = status {
-				list = list.child(
+				line = line.child(
 					Text(match status {
 						BackupStatus::Pending => "Verification pending",
 						BackupStatus::Verified => "Verified previously",
@@ -1242,12 +1397,11 @@ fn moments_view(
 					.class(MUTED),
 				);
 			}
-			if drive.busy {
-				continue;
-			}
 			let upload = matches!(status, None | Some(BackupStatus::Pending));
-			if moment.playable && upload {
-				list = list.child(drive_button(
+			if drive.busy {
+				// The panel says what is running; nothing here can start yet.
+			} else if moment.playable && upload {
+				line = line.child(drive_button(
 					state,
 					"Back up original to Drive",
 					&format!("drive-{}", moment.id),
@@ -1256,7 +1410,7 @@ fn moments_view(
 					},
 				));
 			} else if !upload && status != Some(&BackupStatus::Trashed) {
-				list = list.child(drive_button(
+				line = line.child(drive_button(
 					state,
 					"Check this backup",
 					&format!("drive-recheck-{}", moment.id),
@@ -1265,10 +1419,12 @@ fn moments_view(
 					},
 				));
 			}
+			if !line.children.is_empty() {
+				list = list.child(line);
+			}
 		}
 	}
-	view = view.child(list);
-	view
+	view.child(list).children(backup)
 }
 
 /// Save the title being renamed, from Save or Enter alike.
@@ -1325,7 +1481,6 @@ fn moment_row(state: &State, moment: &Moment, first: bool, open: bool, renaming:
 	let more = kit::icon_action(
 		Icon::Pencil,
 		format!("Rename {}", moment.title),
-		false,
 		format!("rename-{id}"),
 		move || {
 			rename.title.set(title.clone());
@@ -1355,7 +1510,14 @@ fn agents_tab(state: &State) -> Element {
 				Some((pending, grants)) => {
 					agents_view(&state, &pending, &grants, confirming.as_deref())
 				}
-				None => locked(&state, "Agents", "Unlock to see and approve agents."),
+				None => {
+					locked(
+						&state,
+						Tab::Agents,
+						"Agents",
+						"Unlock to see and approve agents.",
+					)
+				}
 			}
 		},
 	)
@@ -1395,6 +1557,7 @@ fn agents_view(
 	confirming: Option<&str>,
 ) -> Element {
 	let mut view = View().class("gap-5").child(kit::page(
+		Tab::Agents,
 		"Agents",
 		"AI tools you let read your memory. Nothing is shared until you approve it.",
 		None,
@@ -1408,11 +1571,15 @@ fn agents_view(
 		));
 	}
 	if !pending.is_empty() {
-		view = view
-			.child(Text("WAITING FOR YOU").class(EYEBROW))
-			.children(pending.iter().map(|client| pending_card(state, client)));
+		view = view.child(
+			kit::group("Waiting for you", None).child(
+				View()
+					.class("gap-4")
+					.children(pending.iter().map(|client| pending_card(state, client))),
+			),
+		);
 	}
-	let mut allowed = View().class("gap-3").child(Text("ALLOWED").class(EYEBROW));
+	let mut allowed = kit::group("Allowed", None);
 	if grants.is_empty() {
 		allowed = allowed.child(Text("No agent can read your memory right now.").class(MUTED));
 	} else {
@@ -1545,13 +1712,15 @@ fn pending_card(state: &State, client: &PendingClient) -> Element {
 			.class("flex-row items-center gap-2.5")
 			.child(
 				View()
-					.class("w-6 h-6 items-center justify-center rounded-full bg-[#2A2466]")
-					.child(Text(number).class("text-xs font-bold text-[#F4F1FF]")),
+					.class(tint!(
+						"w-6 h-6 items-center justify-center rounded-[12px] border \
+						 border-edge-strong bg-field"
+					))
+					.child(Text(number).class(tint!("text-xs font-bold text-ink"))),
 			)
 			.child(Text(text).class(LABEL))
 	};
-	View()
-		.class(HERO)
+	kit::hero(Hue::Violet)
 		.child(
 			View()
 				.class("flex-row items-start gap-3")
@@ -1581,12 +1750,13 @@ fn pending_card(state: &State, client: &PendingClient) -> Element {
 				.child(step("1", format!("Look for this code in {}", client.name)))
 				.child(
 					View()
-						.class("self-start ml-[34px] px-4 py-2 rounded-lg bg-[#2A2466]")
-						.child(
-							Text(&client.code).class(
-								"text-xl font-medium font-mono tracking-widest text-[#F4F1FF]",
-							),
-						),
+						.class(tint!(
+							"self-start ml-[34px] px-4 py-2 rounded-lg border border-outline \
+							 bg-field"
+						))
+						.child(Text(&client.code).class(tint!(
+							"text-xl font-medium font-mono tracking-widest text-ink"
+						))),
 				)
 				.child(View().class("ml-[34px]").child(matched)),
 		)
@@ -1612,7 +1782,9 @@ fn pending_card(state: &State, client: &PendingClient) -> Element {
 		)
 		.child(
 			View()
-				.class("flex-row items-center gap-2 pt-3 border-t border-[#3A3380]")
+				.class(tint!(
+					"flex-row items-center gap-2 pt-3 border-t border-edge-strong"
+				))
 				.child(
 					Text(if approval.matched {
 						"Approve lets it read only what is ticked."
@@ -1675,8 +1847,10 @@ fn grant_row(state: &State, grant: &GrantRow, first: bool, asked: bool) -> Eleme
 		.map(|scope| scope_words(scope))
 		.collect::<Vec<_>>()
 		.join("; ");
+	// In a narrow window the button moves under the words rather than
+	// squeezing them into short lines.
 	let mut text = View()
-		.class("flex-1 gap-1")
+		.class("flex-1 gap-1 min-w-[200px]")
 		.child(Text(&grant.label).class(ROW_TITLE))
 		.child(Text(format!("Can read: {}", lower_first(&reads))).class(MUTED))
 		.child(Text(format!("History access · {}{expires}", grant.lookback)).class(META));
@@ -1691,11 +1865,13 @@ fn grant_row(state: &State, grant: &GrantRow, first: bool, asked: bool) -> Eleme
 	let ask = state.clone();
 	View()
 		.class(if first { LIST_FIRST } else { LIST_ROW })
+		.class("flex-wrap")
 		.child(theme::tile_ok(Icon::Key))
 		.child(text)
 		.children((!asked).then(|| {
 			Button("Remove access")
 				.class(QUIET_DANGER)
+				.class("ml-auto")
 				.accessibility_label(format!("Remove access for {}", grant.label))
 				.test_id(format!("revoke-{}", grant.label))
 				.on_press(move || ask.confirming.set(Some(id.clone())))
@@ -1707,7 +1883,9 @@ fn grant_row(state: &State, grant: &GrantRow, first: bool, asked: bool) -> Eleme
 fn confirm_remove(state: &State, what: &str, test: String, command: Command) -> Element {
 	let (keep, remove) = (state.clone(), state.clone());
 	View()
-		.class("gap-3 mt-2 p-3 rounded-xl border border-[#7A2E45] bg-[#2A1222]")
+		.class(tint!(
+			"gap-3 mt-2 p-3 rounded-xl border border-bad-edge bg-bad-soft"
+		))
 		.child(Text(what.to_owned()).class(BODY).role(Role::Alert))
 		.child(
 			View()
@@ -1740,13 +1918,12 @@ fn devices_tab(state: &State) -> Element {
 	View()
 		.class("gap-5")
 		.child(kit::page(
+			Tab::Devices,
 			"Devices",
-			"Your phone sends what it notices to this computer. The devices below can also unlock \
-			 whelmo.",
+			"Connect your phone, and manage what can unlock whelmo.",
 			None,
 		))
 		.child(phone_card(&phone))
-		.child(this_computer(&phone))
 		.child(For(
 			move || {
 				let (owner_devices, device_id) = snapshot.with(|s| {
@@ -1772,56 +1949,30 @@ fn devices_tab(state: &State) -> Element {
 					)
 				} else {
 					let unlock = state.clone();
-					View()
-						.class("gap-3")
-						.child(Text("Can unlock whelmo").class(EYEBROW))
-						.child(
-							View()
-								.class(
-									"flex-row items-center gap-3 p-4 rounded-2xl border \
-									 border-[#2A2560] bg-[#141134]",
-								)
-								.child(theme::icon(Icon::Lock, "w-[18px] h-[18px] text-[#9A93D0]"))
-								.child(
-									Text("Unlock to manage owner devices.")
-										.class("flex-1 text-[13px] text-[#B4AEE0]"),
-								)
-								.child(
-									Button("Unlock")
-										.class(SECONDARY)
-										.test_id("devices-unlock")
-										.on_press(move || unlock.unlocking.set(true)),
-								),
-						)
+					kit::group("Can unlock whelmo", None).child(
+						View()
+							.class(tint!(
+								"flex-row items-center gap-3 p-5 rounded-2xl border border-edge \
+								 bg-sunken"
+							))
+							.child(theme::icon(
+								Icon::Lock,
+								tint!("w-[18px] h-[18px] text-meta"),
+							))
+							.child(
+								Text("Unlock to manage owner devices.")
+									.class(tint!("flex-1 text-[13px] text-muted")),
+							)
+							.child(
+								Button("Unlock")
+									.class(SECONDARY)
+									.test_id("devices-unlock")
+									.on_press(move || unlock.ask_to_unlock()),
+							),
+					)
 				}
 			},
 		))
-}
-
-/// Settings for this computer that need no unlock: opening at login.
-fn this_computer(state: &State) -> Element {
-	let snapshot = state.snapshot;
-	let state = state.clone();
-	For(
-		move || vec![snapshot.with(|s| s.opens_at_login)],
-		|login| *login,
-		move |login| {
-			let Some(enabled) = login else {
-				return View();
-			};
-			let state = state.clone();
-			View()
-				.class("gap-3")
-				.child(Text("THIS COMPUTER").class(EYEBROW))
-				.child(View().class(CARD).child(kit::setting(
-					"Open whelmo at login",
-					"Start recording as soon as you sign in to this computer.",
-					enabled,
-					"open-at-login",
-					move |enabled| state.send(Command::OpenAtLogin { enabled }),
-				)))
-		},
-	)
 }
 
 fn devices_view(
@@ -1834,26 +1985,23 @@ fn devices_view(
 ) -> Element {
 	// Only a Mac answers the Touch ID check; elsewhere the card stays away.
 	let touch_id = availability.available || availability.reason.is_some() || device_id.is_some();
-	let mut list = View()
-		.class("gap-3")
-		.child(Text("Can unlock whelmo").class(EYEBROW));
+	let mut list = kit::group("Can unlock whelmo", None);
 	if devices.is_empty() {
 		list = list.child(
 			View()
-				.class(
-					"flex-row items-center gap-3 p-4 rounded-2xl border border-[#2A2560] \
-					 bg-[#141134]",
-				)
+				.class(tint!(
+					"flex-row items-center gap-3 p-5 rounded-2xl border border-edge bg-sunken"
+				))
 				.child(theme::icon(
 					Icon::Shield,
-					"w-[18px] h-[18px] text-[#9A93D0]",
+					tint!("w-[18px] h-[18px] text-meta"),
 				))
 				.child(
 					Text(
 						"Only your passphrase unlocks whelmo. Devices you enroll, such as a Mac \
 						 with Touch ID, show here.",
 					)
-					.class("flex-1 text-[13px] leading-relaxed text-[#B4AEE0]"),
+					.class(tint!("flex-1 text-[13px] leading-relaxed text-muted")),
 				),
 		);
 	} else {
@@ -1966,7 +2114,9 @@ fn device_row(
 		let (gone, is_this) = (id.clone(), this_mac);
 		text = text.child(
 			View()
-				.class("gap-3 mt-2 p-3 rounded-xl border border-[#7A2E45] bg-[#2A1222]")
+				.class(tint!(
+					"gap-3 mt-2 p-3 rounded-xl border border-bad-edge bg-bad-soft"
+				))
 				.child(
 					Text(format!(
 						"{} won't be able to unlock whelmo any more. Your passphrase still will.",
@@ -2018,7 +2168,14 @@ fn questions_tab(state: &State) -> Element {
 		move |questions| {
 			match questions {
 				Some(rows) => questions_view(&rows),
-				None => locked(&state, "Questions", "Unlock to read what agents asked."),
+				None => {
+					locked(
+						&state,
+						Tab::Questions,
+						"Questions",
+						"Unlock to read what agents asked.",
+					)
+				}
 			}
 		},
 	)
@@ -2032,7 +2189,7 @@ fn questions_view(rows: &[QuestionRow]) -> Element {
 	};
 	let view = View()
 		.class("gap-5")
-		.child(kit::page("Questions", subtitle, None));
+		.child(kit::page(Tab::Questions, "Questions", subtitle, None));
 	if rows.is_empty() {
 		return view.child(
 			kit::empty(
@@ -2074,7 +2231,7 @@ fn question_card(row: &QuestionRow) -> Element {
 				)
 				.child(kit::badge(tone, status)),
 		)
-		.child(Text(&row.question).class("text-base leading-6 font-semibold text-[#F4F1FF]"))
+		.child(Text(&row.question).class(tint!("text-base leading-6 font-semibold text-ink")))
 		.child(
 			View()
 				.class("gap-1")
@@ -2087,7 +2244,7 @@ fn question_card(row: &QuestionRow) -> Element {
 				.child(Text("What it was told").class(LABEL))
 				.child(
 					View()
-						.class("pl-3 border-l-2 border-[#4A4390]")
+						.class(tint!("pl-3 border-l-2 border-edge-strong"))
 						.child(Text(answer).class(BODY)),
 				)
 		}))
@@ -2125,7 +2282,14 @@ fn audit_tab(state: &State) -> Element {
 		move |audit| {
 			match audit {
 				Some((chain_ok, rows)) => audit_view(chain_ok, &rows),
-				None => locked(&state, "Audit log", "Unlock to read the audit log."),
+				None => {
+					locked(
+						&state,
+						Tab::Audit,
+						"Audit log",
+						"Unlock to read the audit log.",
+					)
+				}
 			}
 		},
 	)
@@ -2178,7 +2342,7 @@ fn audit_view(chain_ok: Option<bool>, rows: &[AuditRow]) -> Element {
 	};
 	let view = View()
 		.class("gap-5")
-		.child(kit::page("Audit log", subtitle, None))
+		.child(kit::page(Tab::Audit, "Audit log", subtitle, None))
 		.child(View().class("flex-row items-center gap-3").child(chain));
 	if rows.is_empty() {
 		return view.child(kit::empty(
@@ -2209,12 +2373,12 @@ fn audit_view(chain_ok: Option<bool>, rows: &[AuditRow]) -> Element {
 						.test_id(format!("audit-at-{}", row.seq))
 						.child(
 							Text(day)
-								.class("text-[13px] leading-5 text-[#9A93D0]")
+								.class(tint!("text-[13px] leading-5 text-meta"))
 								.accessibility_label(format!("{}, entry {}", row.at, row.seq)),
 						)
 						.children(clock.map(|clock| {
 							Text(clock)
-								.class("text-[13px] leading-4 tabular-nums text-[#9A93D0]")
+								.class(tint!("text-[13px] leading-4 tabular-nums text-meta"))
 								.aria_hidden(true)
 						})),
 				)
@@ -2223,7 +2387,7 @@ fn audit_view(chain_ok: Option<bool>, rows: &[AuditRow]) -> Element {
 						.class("flex-1 gap-1")
 						.child(
 							Text(&row.at)
-								.class("md:hidden text-xs leading-4 text-[#9A93D0]")
+								.class(tint!("md:hidden text-xs leading-4 text-meta"))
 								.accessibility_label(format!("{}, entry {}", row.at, row.seq)),
 						)
 						.child(Text(&row.actor).class(ROW_TITLE))
@@ -2234,14 +2398,19 @@ fn audit_view(chain_ok: Option<bool>, rows: &[AuditRow]) -> Element {
 								.map(|purpose| Text(format!("Why: {purpose}")).class(MUTED)),
 						)
 						.children(row.outcome.strip_prefix("denied: ").map(|reason| {
-							Text(format!("Blocked: {}", denied_words(reason)))
-								.class("text-[13px] text-[#FF8FA3]")
+							Text(format!(
+								"Blocked: {}. Nothing was shared.",
+								denied_words(reason)
+							))
+							.class(tint!("text-[13px] text-bad"))
 						})),
 				)
-				.child(if row.action == "pair.request" {
-					kit::badge(Tone::Warn, "Wants access")
+				.children(if row.action == "pair.request" {
+					Some(kit::badge(Tone::Warn, "Wants access"))
 				} else {
-					outcome_badge(&row.outcome)
+					// Nobody grants the owner what they did themselves.
+					(row.actor != "You" || row.outcome != "allowed")
+						.then(|| outcome_badge(&row.outcome))
 				}),
 		);
 	}
@@ -2277,31 +2446,37 @@ fn outcome_badge(outcome: &str) -> Element {
 
 /// A page that needs the vault: its title, and the passphrase asked for
 /// right here.
-fn locked(state: &State, title: &str, text: &str) -> Element {
+fn locked(state: &State, tab: Tab, title: &str, text: &str) -> Element {
 	View()
 		.class("gap-5")
-		.child(kit::page(title, "Private until you unlock whelmo.", None))
+		.child(kit::page(
+			tab,
+			title,
+			"Private until you unlock whelmo.",
+			None,
+		))
 		.child(lock_card(state, text))
 }
 
 fn lock_card(state: &State, text: &str) -> Element {
 	View()
-		.class(
-			"items-center gap-4 px-8 pt-10 pb-9 rounded-2xl border border-[#2A2560] bg-[#141134]",
-		)
+		.class(tint!(
+			"items-center gap-4 px-8 pt-10 pb-9 rounded-2xl border border-edge bg-sunken"
+		))
 		.child(
 			View()
-				.class("w-14 h-14 items-center justify-center rounded-2xl bg-[#251F5C]")
-				.child(theme::icon(Icon::Lock, "w-7 h-7 text-[#C9C3F0]")),
+				.class(tint!(
+					"w-14 h-14 items-center justify-center rounded-2xl bg-violet-soft"
+				))
+				.child(theme::icon(Icon::Lock, tint!("w-7 h-7 text-body"))),
 		)
 		.child(
 			View()
 				.class("items-center gap-1.5")
-				.child(Text("whelmo is locked").class("text-xl font-bold text-[#F4F1FF]"))
-				.child(
-					Text(text.to_owned())
-						.class("max-w-[380px] text-sm leading-relaxed text-center text-[#B4AEE0]"),
-				),
+				.child(Text("whelmo is locked").class(tint!("text-xl font-bold text-ink")))
+				.child(Text(text.to_owned()).class(tint!(
+					"max-w-[380px] text-sm leading-relaxed text-center text-muted"
+				))),
 		)
 		.child(
 			View()
@@ -2482,7 +2657,14 @@ pub(crate) mod touch_id {
 #[cfg(not(feature = "ui-preview"))]
 fn start_unlock_touch_id(state: &State) {
 	#[cfg(all(target_arch = "wasm32", feature = "macos"))]
-	leptoskit::guest::spawn(touch_id::unlock(state.clone()));
+	{
+		let state = state.clone();
+		state.quick.touching.set(true);
+		leptoskit::guest::spawn(async move {
+			touch_id::unlock(state.clone()).await;
+			panel::touched(&state);
+		});
+	}
 	#[cfg(not(all(target_arch = "wasm32", feature = "macos")))]
 	let _ = state;
 }
@@ -2547,13 +2729,95 @@ fn revoke_device(state: &State, id: &str, this_mac: bool) {
 	}
 }
 
-/// The foot of the sidebar: whether the vault is open, and the way to lock
-/// or unlock it.
+/// How whelmo looks and starts on this computer. Nothing here needs an unlock.
+fn settings_tab(state: &State) -> Element {
+	View()
+		.class("gap-5")
+		.child(kit::page(
+			Tab::Settings,
+			"Settings",
+			"How whelmo looks and starts on this computer.",
+			None,
+		))
+		.child(kit::group("Appearance", None).child(appearance_card(state)))
+		.child(opens_at_login(state))
+}
+
+/// The three appearances, in the order they show.
+const APPEARANCES: [(Appearance, &str, &str); 3] = [
+	(Appearance::System, "Auto", "appearance-auto"),
+	(Appearance::Light, "Light", "appearance-light"),
+	(Appearance::Dark, "Dark", "appearance-dark"),
+];
+
+/// Light, dark, or as the computer is set. The window changes at once; the
+/// service keeps the choice for the next time it opens.
+fn appearance_card(state: &State) -> Element {
+	let snapshot = state.snapshot;
+	let state = state.clone();
+	View()
+		.class(CARD)
+		.child(
+			View()
+				.class("gap-1")
+				.child(Text("Light or dark").class(ROW_TITLE))
+				.child(
+					Text(
+						"Auto follows this computer. This never changes the computer's own \
+						 setting.",
+					)
+					.class(MUTED),
+				),
+		)
+		.child(For(
+			move || vec![snapshot.with(|s| s.appearance)],
+			|chosen| *chosen,
+			move |chosen| {
+				View()
+					.class(SEGMENTS)
+					.role(Role::RadioGroup)
+					.aria_label("Light or dark")
+					.children(APPEARANCES.map(|(choice, name, test)| {
+						let state = state.clone();
+						kit::option(name, choice == chosen, test, move || {
+							theme::wear(choice);
+							state.snapshot.update(|s| s.appearance = choice);
+							state.send(Command::Appearance { choice });
+						})
+					}))
+			},
+		))
+}
+
+/// Opening at login, where the computer lets whelmo set it.
+fn opens_at_login(state: &State) -> Element {
+	let snapshot = state.snapshot;
+	let state = state.clone();
+	For(
+		move || vec![snapshot.with(|s| s.opens_at_login)],
+		|login| *login,
+		move |login| {
+			let Some(enabled) = login else {
+				return View();
+			};
+			let state = state.clone();
+			kit::group("Starting up", None).child(View().class(CARD).child(kit::setting(
+				"Open whelmo at login",
+				"Start recording as soon as you sign in to this computer.",
+				enabled,
+				"open-at-login",
+				move |enabled| state.send(Command::OpenAtLogin { enabled }),
+			)))
+		},
+	)
+}
+
+/// The foot of the sidebar: whether the vault is open, and the way to lock or
+/// unlock it.
 fn owner_box(state: &State) -> Element {
 	let snapshot = state.snapshot;
 	let (unlock, lock) = (state.clone(), state.clone());
 	View()
-		.class("gap-2")
 		.child(Show(
 			move || snapshot.with(|s| s.owner.is_none()),
 			move || locked_box(&unlock),
@@ -2567,37 +2831,41 @@ fn owner_box(state: &State) -> Element {
 /// Locked: what Quant is still doing, and the way back in.
 fn locked_box(state: &State) -> Element {
 	let snapshot = state.snapshot;
-	let unlocking = state.unlocking;
+	let (compact, full) = (state.clone(), state.clone());
 	View()
-		.class(
-			"gap-2 p-3 rounded-xl border border-[#2A2560] bg-[#141134] max-md:items-center \
-			 max-md:p-1",
-		)
+		.class(tint!(
+			"gap-2 p-3 rounded-xl border border-edge bg-sunken max-md:p-0 max-md:border-outline"
+		))
 		.child(
 			Pressable("Unlock")
-				.class(
-					"md:hidden w-10 h-10 items-center justify-center rounded-lg hover:bg-[#221E4F]",
-				)
+				.class(tint!(
+					"md:hidden h-10 items-center justify-center rounded-lg hover:bg-control-hover"
+				))
 				.test_id("unlock-open-compact")
-				.on_press(move || unlocking.set(true))
-				.child(theme::icon(Icon::Lock, "w-[18px] h-[18px] text-[#C9C3F0]")),
+				.on_press(move || compact.ask_to_unlock())
+				.child(theme::icon(
+					Icon::Lock,
+					tint!("w-[18px] h-[18px] text-body"),
+				)),
 		)
 		.child(
 			View()
 				.class("flex-row items-center gap-2 max-md:hidden")
-				.child(theme::icon(Icon::Lock, "w-4 h-4 text-[#C9C3F0]"))
-				.child(Text("Locked").class("text-[13px] font-semibold text-[#F4F1FF]")),
+				.child(theme::icon(Icon::Lock, tint!("w-4 h-4 text-body")))
+				.child(Text("Locked").class(tint!("text-[13px] font-semibold text-ink"))),
 		)
 		.child(
 			Text(move || snapshot.with(locked_detail))
-				.class("pb-1 text-[13px] leading-snug text-[#B4AEE0] max-md:hidden")
+				.class(tint!(
+					"pb-1 text-[13px] leading-snug text-muted max-md:hidden"
+				))
 				.test_id("locked-state"),
 		)
 		.child(
 			Button("Unlock")
 				.class(format!("{SECONDARY} max-md:hidden"))
 				.test_id("unlock-open")
-				.on_press(move || unlocking.set(true)),
+				.on_press(move || full.ask_to_unlock()),
 		)
 }
 
@@ -2629,30 +2897,29 @@ fn lock_box(state: &State) -> Element {
 	let state = state.clone();
 	let compact = state.clone();
 	View()
-		.class(
-			"gap-2 p-3 rounded-xl border border-[#2A2560] bg-[#141134] max-md:items-center \
-			 max-md:p-1",
-		)
+		.class(tint!(
+			"gap-2 p-3 rounded-xl border border-edge bg-sunken max-md:p-0 max-md:border-outline"
+		))
 		.child(
 			Pressable("Lock now")
-				.class(
-					"md:hidden w-10 h-10 items-center justify-center rounded-lg hover:bg-[#221E4F]",
-				)
+				.class(tint!(
+					"md:hidden h-10 items-center justify-center rounded-lg hover:bg-control-hover"
+				))
 				.test_id("lock-compact")
 				.on_press(move || {
 					compact.unlocking.set(false);
 					compact.send(Command::Lock);
 				})
 				.child(theme::icon(
-					Icon::Shield,
-					"w-[18px] h-[18px] text-[#5BE0B3]",
+					Icon::Unlock,
+					tint!("w-[18px] h-[18px] text-good"),
 				)),
 		)
 		.child(
 			View()
 				.class("flex-row items-center gap-2 max-md:hidden")
-				.child(theme::icon(Icon::Shield, "w-4 h-4 text-[#5BE0B3]"))
-				.child(Text("Unlocked").class("text-[13px] font-semibold text-[#F4F1FF]")),
+				.child(theme::icon(Icon::Unlock, tint!("w-4 h-4 text-good")))
+				.child(Text("Unlocked").class(tint!("text-[13px] font-semibold text-ink"))),
 		)
 		.child(
 			Text(move || {
@@ -2663,7 +2930,9 @@ fn lock_box(state: &State) -> Element {
 						.unwrap_or_default()
 				})
 			})
-			.class("pb-1 text-[13px] leading-snug text-[#B4AEE0] max-md:hidden")
+			.class(tint!(
+				"pb-1 text-[13px] leading-snug text-muted max-md:hidden"
+			))
 			.test_id("unlocked-until"),
 		)
 		.child(
@@ -2679,17 +2948,23 @@ fn lock_box(state: &State) -> Element {
 
 #[cfg(feature = "ui-preview")]
 fn unlock_form(state: &State) -> Element {
-	let state = state.clone();
-	View().class("items-center gap-2").child(
-		Button("Unlock preview")
-			.class(PRIMARY)
-			.test_id("unlock")
-			.on_press(move || {
-				state.send(Command::Unlock {
-					passphrase: String::new(),
-				});
-			}),
-	)
+	let (asks, state) = (state.unlock_asks, state.clone());
+	View().class("items-center gap-2").child(For(
+		move || vec![asks.get()],
+		|asked| *asked,
+		move |_| {
+			let send = state.clone();
+			Button("Unlock preview")
+				.class(PRIMARY)
+				.test_id("unlock")
+				.focus_on(state.unlock_focus())
+				.on_press(move || {
+					send.send(Command::Unlock {
+						passphrase: String::new(),
+					});
+				})
+		},
+	))
 }
 
 /// Unlock with the passphrase just typed, from the button or Enter alike.
@@ -2699,6 +2974,7 @@ fn submit_passphrase(state: &State, passphrase: String) {
 		return;
 	}
 	state.passphrase.set(String::new());
+	state.checking.set(true);
 	state.send(Command::Unlock { passphrase });
 }
 
@@ -2706,24 +2982,28 @@ fn submit_passphrase(state: &State, passphrase: String) {
 fn unlock_form(state: &State) -> Element {
 	let snapshot = state.snapshot;
 	let passphrase = state.passphrase;
+	let checking = state.checking;
 	let (submit, enter) = (state.clone(), state.clone());
+	let asks = state.unlock_asks;
 	let touch = state.clone();
 	View()
 		.class("gap-3")
 		.child(
 			View()
 				.class("flex-row items-center gap-2")
-				.child(
-					View().class(FIELD_GROW).child(
-						PasswordInput()
-							.class(INPUT)
-							.placeholder("Vault passphrase")
+				.child(View().class(FIELD_GROW).child(For(
+					move || vec![asks.get()],
+					|asked| *asked,
+					move |_| {
+						let enter = enter.clone();
+						let input = PasswordInput()
 							.accessibility_label("Vault passphrase")
 							.test_id("passphrase")
-							// The native field shows the committed value, so
-							// the edit is bound here: a redraw restores what
-							// was typed, and clearing it visibly empties the
-							// field the moment it is sent.
+							.focus_on(enter.unlock_focus())
+							// The native field shows the committed value,
+							// so the edit is bound here: a redraw restores
+							// what was typed, and clearing it visibly
+							// empties the field the moment it is sent.
 							.value(passphrase.get())
 							.on_change(move |text: &str| passphrase.set(text.to_owned()))
 							.on(NativeEventSlot::Submit, move |event| {
@@ -2731,15 +3011,18 @@ fn unlock_form(state: &State) -> Element {
 									submit_passphrase(&enter, value.clone());
 								}
 								EventOutcome::Handled
-							}),
-					),
-				)
+							});
+						kit::hinted(input, 36, "Vault passphrase", move || {
+							passphrase.with(String::is_empty)
+						})
+					},
+				)))
 				.child(
 					Button("Unlock")
-						.class(
-							"px-4 py-2.5 rounded-lg bg-[#5B4BD6] text-white text-[13px] \
-							 font-semibold hover:bg-[#6656E0] active:bg-[#4A3BB8]",
-						)
+						.class(tint!(
+							"px-4 py-2.5 rounded-lg bg-accent text-white text-[13px] \
+							 font-semibold hover:bg-accent-hover active:bg-accent-press"
+						))
 						.test_id("unlock")
 						.on_press(move || {
 							submit_passphrase(&submit, submit.passphrase.get_untracked());
@@ -2758,13 +3041,16 @@ fn unlock_form(state: &State) -> Element {
 		))
 		.child(
 			Text(move || {
+				if checking.get() {
+					return "Unlocking…".to_owned();
+				}
 				snapshot.with(|s| {
 					s.unlock_reason.clone().unwrap_or_else(|| {
 						"Your passphrase is kept for this session only, never stored.".to_owned()
 					})
 				})
 			})
-			.class("text-xs leading-relaxed text-center text-[#9A93D0]")
+			.class(tint!("text-xs leading-relaxed text-center text-meta"))
 			.test_id("unlock-reason"),
 		)
 }
@@ -2866,6 +3152,7 @@ mod tests {
 				error: true,
 			}),
 			opens_at_login: Some(false),
+			appearance: Appearance::System,
 			..Snapshot::default()
 		}
 	}
@@ -2985,6 +3272,68 @@ mod tests {
 	}
 
 	#[test]
+	fn offline_sample_is_read_only_and_exits_to_the_latest_live_snapshot() {
+		let offline = Snapshot {
+			link: Link::Unreachable {
+				reason: "missing service".into(),
+			},
+			..Snapshot::default()
+		};
+		let (mut tester, state, sent) = harness_sized(offline, 600.0);
+		tester.tap(&Finder::test_id("open-sample-vault")).unwrap();
+		tester.get_by_text("Sample vault").unwrap();
+		tester.get_by_text("Speech").unwrap();
+		tester.tap(&Finder::test_id("sample-calls")).unwrap();
+		tester.get_by_text("Call on Chrome").unwrap();
+		assert!(tester.query_by_text("Speech").unwrap().is_none());
+
+		state.apply_snapshot(ready());
+		tester.pump();
+		tester.get_by_text("Sample vault").unwrap();
+		for control in ["save-5", "tab-Clips", "unlock-open", "resume", "pause"] {
+			assert!(tester.query_by_test_id(control).unwrap().is_none());
+		}
+		tester.tap(&Finder::test_id("sample-all")).unwrap();
+		tester.get_by_text("Speech").unwrap();
+		tester.tap(&Finder::test_id("exit-sample")).unwrap();
+		tester.get_by_test_id("save-5").unwrap();
+		assert!(tester.query_by_text("Sample vault").unwrap().is_none());
+		assert!(
+			tester
+				.query_by_test_id("open-sample-vault")
+				.unwrap()
+				.is_none()
+		);
+		assert!(sent.lock().unwrap().is_empty());
+	}
+
+	#[test]
+	fn sample_entry_is_not_an_alternative_to_approval_or_revocation() {
+		let (mut tester, state, sent) = harness(Snapshot::default());
+		for link in [
+			Link::Starting,
+			Link::Pending {
+				code: "123456".into(),
+			},
+			Link::Revoked,
+			Link::Ready,
+		] {
+			state.apply_snapshot(Snapshot {
+				link,
+				..Snapshot::default()
+			});
+			tester.pump();
+			assert!(
+				tester
+					.query_by_test_id("open-sample-vault")
+					.unwrap()
+					.is_none()
+			);
+		}
+		assert!(sent.lock().unwrap().is_empty());
+	}
+
+	#[test]
 	fn a_locked_vault_only_says_it_records_while_a_source_runs() {
 		let (mut tester, state, _) = harness(ready());
 		assert_eq!(
@@ -3084,6 +3433,10 @@ mod tests {
 		assert_eq!(shown(&tester, "passphrase"), "correct horse");
 		tester.tap(&Finder::test_id("unlock")).unwrap();
 		assert_eq!(shown(&tester, "passphrase"), "", "the button clears it too");
+		tester.get_by_text("Unlocking…").unwrap();
+		state.checking.set(false);
+		tester.pump();
+		assert!(tester.query_by_text("Unlocking…").unwrap().is_none());
 		// A refusal leaves the page up with an empty field, so pressing the
 		// button again cannot send the old passphrase or an empty one.
 		state.problem.set(Some("Wrong passphrase.".into()));
@@ -3112,6 +3465,30 @@ mod tests {
 		assert!(!state.unlocking.get());
 		assert_eq!(state.passphrase.get(), "");
 		assert!(sent.lock().unwrap().is_empty());
+	}
+
+	#[test]
+	fn unlock_puts_the_keyboard_on_the_passphrase() {
+		// History is locked and already shows the field, so the sidebar's
+		// button would otherwise seem to do nothing.
+		// A focus handle needs an owner, as the mounted app has.
+		let owner = leptoskit::native::reactive::Owner::new();
+		owner.set();
+		let (mut tester, ..) = harness(ready());
+		tester.tap(&Finder::test_id("tab-History")).unwrap();
+		let asked = |tester: &WidgetTester| {
+			tester
+				.get_by_test_id("passphrase")
+				.unwrap()
+				.props
+				.focus_request
+		};
+		let before = asked(&tester);
+		tester.tap(&Finder::test_id("unlock-open")).unwrap();
+		let first = asked(&tester);
+		assert_ne!(first, before, "the button moves the keyboard");
+		tester.tap(&Finder::test_id("unlock-open")).unwrap();
+		assert_ne!(asked(&tester), first, "and does so every time");
 	}
 
 	#[test]
@@ -3482,6 +3859,7 @@ mod tests {
 					time: "14:05".into(),
 					duration: Some("25 min".into()),
 					text: Some("we ship on friday".into()),
+					full: None,
 					source: None,
 					hour: 14,
 					play: Some("rec-clip".into()),
@@ -3494,6 +3872,7 @@ mod tests {
 					time: "13:02 – 13:10".into(),
 					duration: None,
 					text: Some("Quarterly budget".into()),
+					full: None,
 					source: None,
 					hour: 13,
 					play: None,
@@ -3615,8 +3994,10 @@ mod tests {
 		tester.get_by_text("Safari · 2 screenshots").unwrap();
 
 		sent.lock().unwrap().clear();
-		tester.tap(&Finder::test_id("forget-rec-s1")).unwrap();
+		tester.tap(&Finder::test_id("more-rec-s1")).unwrap();
+		tester.tap(&Finder::label("Delete…")).unwrap();
 		assert!(sent.lock().unwrap().is_empty(), "the first tap only asks");
+		assert_eq!(state.menu.get_untracked(), None, "choosing closes the menu");
 		tester.get_by_text("Delete all 2 for good?").unwrap();
 		tester
 			.tap(&Finder::test_id("forget-confirm-rec-s1"))
@@ -3627,6 +4008,132 @@ mod tests {
 				ids: vec!["rec-s1".into(), "rec-s2".into()]
 			}]
 		);
+	}
+
+	/// The window drawn in one appearance, whatever the computer is set to.
+	fn harness_in(choice: leptoskit::native::Appearance) -> (WidgetTester, State) {
+		let state = State::new(Arc::new(|_| {}));
+		state.snapshot.set(unlocked());
+		let view = state.clone();
+		let tester = WidgetTester::new(
+			move || {
+				let mut window = View().class("flex-1").child(Screen(view.clone()));
+				window.props.appearance = Some(choice);
+				window
+			},
+			900.0,
+			1600.0,
+		)
+		.unwrap();
+		(tester, state)
+	}
+
+	#[test]
+	fn every_word_can_be_read_in_light_and_in_dark() {
+		use leptoskit::native::Appearance;
+
+		for choice in [Appearance::Light, Appearance::Dark] {
+			for tab in [
+				"Now",
+				"Calls",
+				"Clips",
+				"History",
+				"Capture",
+				"Devices",
+				"Agents",
+				"Questions",
+				"Audit",
+				"Settings",
+			] {
+				let (mut tester, state) = harness_in(choice);
+				tester.tap(&Finder::test_id(format!("tab-{tab}"))).unwrap();
+				if tab == "History" {
+					answer(&state);
+				}
+				tester.pump();
+				// Each appearance really is drawn in its own colours.
+				let window = tint!("bg-window").split(' ').map(|class| {
+					let hex = class.rsplit_once("[#").expect("a colour").1;
+					u32::from_str_radix(&hex[..6], 16).expect("a hex colour")
+				});
+				let window: Vec<_> = window.collect();
+				let drawn = crate::palette::backgrounds(&tester);
+				let dark = choice == Appearance::Dark;
+				assert!(
+					drawn.contains(&window[usize::from(dark)]),
+					"{tab}, {choice}"
+				);
+				assert!(
+					!drawn.contains(&window[usize::from(!dark)]),
+					"{tab}, {choice}"
+				);
+				let faint = crate::palette::faint_words(&tester);
+				assert!(faint.is_empty(), "{tab}, {choice}: {faint:?}");
+			}
+		}
+	}
+
+	#[test]
+	fn settings_choose_light_or_dark_and_the_sidebar_does_not() {
+		// Settings stays open while the vault is locked.
+		let (mut tester, state, sent) = harness(ready());
+		let switch = Finder::test_id("appearance-dark");
+		assert!(tester.find(&switch).is_err());
+		tester.tap(&Finder::test_id("tab-Settings")).unwrap();
+		tester.pump();
+		for (test, choice) in [
+			("appearance-dark", Appearance::Dark),
+			("appearance-light", Appearance::Light),
+			("appearance-auto", Appearance::System),
+		] {
+			tester.tap(&Finder::test_id(test)).unwrap();
+			tester.pump();
+			assert_eq!(state.snapshot.get_untracked().appearance, choice);
+			assert_eq!(
+				sent.lock().unwrap().pop(),
+				Some(Command::Appearance { choice })
+			);
+		}
+		tester.tap(&Finder::test_id("open-at-login")).unwrap();
+		assert_eq!(
+			sent.lock().unwrap().pop(),
+			Some(Command::OpenAtLogin { enabled: true })
+		);
+	}
+
+	#[test]
+	fn a_right_click_opens_the_same_menu_as_a_rows_three_dots() {
+		let (mut tester, state, sent) = harness(unlocked());
+		tester.tap(&Finder::test_id("tab-History")).unwrap();
+		answer(&state);
+		tester.pump();
+		assert!(
+			tester.get_by_label("Delete…").is_err(),
+			"the menu starts shut"
+		);
+
+		let mut pending = tester.surface().root().into_iter().collect::<Vec<_>>();
+		let row = loop {
+			let id = pending.pop().expect("the row");
+			if tester.surface().props(id).test_id() == Some("history-row-rec-s1") {
+				break id;
+			}
+			pending.extend(tester.surface().children(id).iter().copied());
+		};
+		assert_eq!(
+			tester
+				.surface()
+				.dispatch_event(row, &NativeEvent::ContextMenu { x: 40.0, y: 60.0 }),
+			EventOutcome::Handled,
+		);
+		tester.pump();
+		assert_eq!(state.menu.get_untracked().as_deref(), Some("rec-s1"));
+		tester.get_by_label("Delete…").unwrap();
+
+		sent.lock().unwrap().clear();
+		tester.tap(&Finder::test_id("more-rec-s1")).unwrap();
+		assert_eq!(state.menu.get_untracked(), None, "the dots shut it again");
+		assert!(sent.lock().unwrap().is_empty(), "looking changes nothing");
 	}
 
 	#[test]
@@ -3661,13 +4168,34 @@ mod tests {
 		answer(&state);
 		tester.pump();
 		sent.lock().unwrap().clear();
-		tester.tap(&Finder::test_id("forget-recent-15")).unwrap();
+		tester.tap(&Finder::test_id("forget-recent")).unwrap();
+		tester.tap(&Finder::label("The last 15 minutes…")).unwrap();
+		assert!(
+			sent.lock().unwrap().is_empty(),
+			"choosing a stretch only asks"
+		);
 		tester
 			.get_by_text("Delete everything from the last 15 minutes, on every device?")
 			.unwrap();
 		tester.tap(&Finder::test_id("history-recent-keep")).unwrap();
 		assert!(sent.lock().unwrap().is_empty());
-		tester.tap(&Finder::test_id("forget-recent-60")).unwrap();
+
+		// Leaving the page is an answer too.
+		tester.tap(&Finder::test_id("forget-recent")).unwrap();
+		tester.tap(&Finder::label("The last 24 hours…")).unwrap();
+		tester.get_by_test_id("history-recent-question").unwrap();
+		tester.tap(&Finder::test_id("tab-Clips")).unwrap();
+		tester.tap(&Finder::test_id("tab-History")).unwrap();
+		assert!(
+			tester
+				.query_by_test_id("history-recent-question")
+				.unwrap()
+				.is_none(),
+			"a question does not wait behind another page"
+		);
+		sent.lock().unwrap().clear();
+		tester.tap(&Finder::test_id("forget-recent")).unwrap();
+		tester.tap(&Finder::label("The last hour…")).unwrap();
 		tester
 			.tap(&Finder::test_id("history-recent-confirm"))
 			.unwrap();
@@ -3725,6 +4253,96 @@ mod tests {
 	}
 
 	#[test]
+	fn history_goes_to_a_typed_date() {
+		let (mut tester, state, sent) = harness(unlocked());
+		tester.tap(&Finder::test_id("tab-History")).unwrap();
+		answer(&state);
+		tester.pump();
+		tester.tap(&Finder::test_id("history-hour-13")).unwrap();
+		answer(&state);
+		tester.pump();
+		sent.lock().unwrap().clear();
+
+		// Nothing typed asks for nothing.
+		tester.tap(&Finder::test_id("history-date-go")).unwrap();
+		assert!(sent.lock().unwrap().is_empty());
+
+		let asked = quant_model::HistoryQuery {
+			date: Some("20 May 2019".into()),
+			..Default::default()
+		};
+		tester
+			.enter_text(&Finder::test_id("history-date"), " 20 May 2019 ")
+			.unwrap();
+		tester.tap(&Finder::test_id("history-date-go")).unwrap();
+		assert_eq!(
+			sent.lock().unwrap().as_slice(),
+			[Command::History(asked.clone())]
+		);
+
+		// An answer to an earlier question is not the one asked for.
+		finish_history(
+			state.history,
+			Reply {
+				ok: true,
+				error: None,
+				data: Some(ReplyData::History(history_view(
+					quant_model::HistoryQuery::default(),
+				))),
+			},
+		);
+		assert!(state.history.get_untracked().loading);
+
+		// The service found the day; the arrows step on from there.
+		let found = quant_model::HistoryQuery {
+			day: 2753,
+			..asked.clone()
+		};
+		let mut view = history_view(found);
+		view.day_label = "Monday 20 May 2019".into();
+		finish_history(
+			state.history,
+			Reply {
+				ok: true,
+				error: None,
+				data: Some(ReplyData::History(view)),
+			},
+		);
+		tester.pump();
+		tester.get_by_text("Monday 20 May 2019").unwrap();
+		sent.lock().unwrap().clear();
+		tester.tap(&Finder::test_id("history-older")).unwrap();
+		let older = quant_model::HistoryQuery {
+			day: 2754,
+			..Default::default()
+		};
+		assert_eq!(
+			sent.lock().unwrap().as_slice(),
+			[Command::History(older.clone())]
+		);
+		answer(&state);
+
+		// A date nobody can read says so and leaves the day as it was.
+		tester
+			.enter_text(&Finder::test_id("history-date"), "soon")
+			.unwrap();
+		tester.tap(&Finder::test_id("history-date-go")).unwrap();
+		finish_history(
+			state.history,
+			Reply {
+				ok: false,
+				error: Some("Type a date such as 2019-05-20 or 20 May 2019".into()),
+				data: None,
+			},
+		);
+		tester.pump();
+		tester
+			.get_by_text("Type a date such as 2019-05-20 or 20 May 2019")
+			.unwrap();
+		assert_eq!(state.history.get_untracked().query, older);
+	}
+
+	#[test]
 	fn locking_drops_the_history_from_memory() {
 		let (mut tester, state, _) = harness(unlocked());
 		tester.tap(&Finder::test_id("tab-History")).unwrap();
@@ -3759,11 +4377,11 @@ mod tests {
 	fn capture_settings() -> quant_model::CaptureSettings {
 		use quant_model::AppChoice;
 		quant_model::CaptureSettings {
-			rewind: true,
-			calls_only: false,
+			listening: quant_model::Listening::Rewind,
 			rewind_hours: 24,
 			rewind_mic: true,
 			rewind_system: true,
+			keep_days: None,
 			listener: false,
 			calls: true,
 			keep_calls: true,
@@ -3800,8 +4418,8 @@ mod tests {
 		tester.tap(&Finder::test_id("tab-Capture")).unwrap();
 		tester
 			.get_by_text(
-				"Unlock to choose what whelmo captures: the listener, calls, screenshots, and the \
-				 apps it never records.",
+				"Unlock to choose what whelmo captures: how much it listens, calls, screenshots, \
+				 and the apps it never records.",
 			)
 			.unwrap();
 		assert!(sent.lock().unwrap().is_empty());
@@ -3823,8 +4441,14 @@ mod tests {
 		tester.get_by_text("1Password").unwrap();
 
 		sent.lock().unwrap().clear();
-		tester.tap(&Finder::test_id("capture-calls-only")).unwrap();
-		tester.tap(&Finder::test_id("capture-listener")).unwrap();
+		tester
+			.tap(&Finder::test_id("capture-listen-words"))
+			.unwrap();
+		// The mode it is already in changes nothing.
+		tester
+			.tap(&Finder::test_id("capture-listen-rewind"))
+			.unwrap();
+		tester.tap(&Finder::test_id("capture-rewind-mic")).unwrap();
 		tester.tap(&Finder::test_id("capture-keep-calls")).unwrap();
 		tester.tap(&Finder::test_id("capture-every-30")).unwrap();
 		tester
@@ -3836,8 +4460,10 @@ mod tests {
 		assert_eq!(
 			sent.lock().unwrap().as_slice(),
 			[
-				Command::ChangeCapture(CaptureChange::CallsOnly { on: true }),
-				Command::ChangeCapture(CaptureChange::Listener { on: true }),
+				Command::ChangeCapture(CaptureChange::Listen {
+					mode: quant_model::Listening::Words
+				}),
+				Command::ChangeCapture(CaptureChange::RewindMic { on: false }),
 				Command::ChangeCapture(CaptureChange::KeepCalls { on: false }),
 				Command::ChangeCapture(CaptureChange::ScreenEvery { secs: 30 }),
 				Command::ChangeCapture(CaptureChange::Exclude {
@@ -3847,6 +4473,90 @@ mod tests {
 					app: "com.1password.*".into()
 				}),
 			]
+		);
+	}
+
+	#[test]
+	fn each_listening_mode_shows_only_what_goes_with_it() {
+		use quant_model::CaptureChange;
+		use quant_model::CaptureSettings;
+		use quant_model::Listening;
+		let mut snapshot = unlocked();
+		snapshot.sources.push(quant_model::SourceRow {
+			name: "words".into(),
+			running: false,
+			detail: Some("no transcriber set up".into()),
+			settings: None,
+		});
+		let (mut tester, state, sent) = harness_sized(snapshot, 2400.0);
+		tester.tap(&Finder::test_id("tab-Capture")).unwrap();
+		let show = |tester: &mut WidgetTester, listening| {
+			settle_capture(
+				&state,
+				CaptureSettings {
+					listening,
+					..capture_settings()
+				},
+			);
+			tester.pump();
+			(
+				tester.get_by_test_id("capture-rewind-mic").is_ok(),
+				tester.get_by_text("No transcriber set up").is_ok(),
+				tester.get_by_test_id("capture-keep-30").is_ok(),
+				tester.get_by_text("Other people are recorded too").is_ok(),
+			)
+		};
+		assert_eq!(
+			show(&mut tester, Listening::Off),
+			(false, false, false, false)
+		);
+		assert_eq!(
+			show(&mut tester, Listening::Calls),
+			(true, false, false, true)
+		);
+		assert_eq!(
+			show(&mut tester, Listening::Rewind),
+			(true, false, false, true)
+		);
+		assert_eq!(
+			show(&mut tester, Listening::Words),
+			(true, true, false, true)
+		);
+		assert_eq!(
+			show(&mut tester, Listening::Everything),
+			(true, true, true, true)
+		);
+		sent.lock().unwrap().clear();
+		tester.tap(&Finder::test_id("capture-keep-30")).unwrap();
+		assert_eq!(
+			sent.lock().unwrap().as_slice(),
+			[Command::ChangeCapture(CaptureChange::KeepSound {
+				days: Some(30)
+			})]
+		);
+	}
+
+	#[test]
+	fn an_older_listener_can_only_be_turned_off() {
+		use quant_model::CaptureChange;
+		let (mut tester, state, sent) = harness_sized(unlocked(), 2400.0);
+		tester.tap(&Finder::test_id("tab-Capture")).unwrap();
+		settle_capture(&state, capture_settings());
+		tester.pump();
+		assert!(tester.get_by_test_id("capture-listener").is_err());
+		settle_capture(
+			&state,
+			quant_model::CaptureSettings {
+				listener: true,
+				..capture_settings()
+			},
+		);
+		tester.pump();
+		sent.lock().unwrap().clear();
+		tester.tap(&Finder::test_id("capture-listener")).unwrap();
+		assert_eq!(
+			sent.lock().unwrap().as_slice(),
+			[Command::ChangeCapture(CaptureChange::StopListener)]
 		);
 	}
 

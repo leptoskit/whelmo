@@ -49,6 +49,7 @@ use super::ask;
 use super::ask::AskUiState;
 use super::vault;
 use super::vault::VaultUiState;
+use crate::palette::tint;
 use crate::slot;
 use crate::theme;
 
@@ -141,9 +142,9 @@ pub(crate) fn clear_session(state: &State) {
 pub(crate) fn header(sample_state: &State, on_exit: impl Fn() + Send + Sync + 'static) -> Element {
 	let mut lettering = theme::wordmark_after_mark("w-[83px] h-[21px]").aria_hidden(true);
 	lettering.props.accessibility_label = None;
-	View()
-		.class("gap-3 px-5 pt-safe-offset-4 pb-3 border-b border-[#2A2560] bg-[#0E0C24]")
-		.test_id("sample-header")
+	let column = View()
+		.class(theme::COLUMN)
+		.class("gap-3")
 		.child(
 			View()
 				.class("flex-row items-center justify-between gap-2")
@@ -153,18 +154,14 @@ pub(crate) fn header(sample_state: &State, on_exit: impl Fn() + Send + Sync + 's
 						.child(theme::logo("w-8 h-8"))
 						.child(lettering),
 				)
-				.child(
-					Text("SAMPLE DATA")
-						.class(theme::BADGE_WARN)
-						.test_id("sample-badge"),
-				),
+				.child(theme::pill(theme::Pill::Warn, "SAMPLE DATA").test_id("sample-badge")),
 		)
 		.child(
 			View()
-				.class(
+				.class(tint!(
 					"flex-row items-center justify-between gap-3 px-3.5 py-2.5 rounded-2xl border \
-					 border-[#3A3380] bg-[#17143A]",
-				)
+					 border-edge-strong bg-card"
+				))
 				.test_id("sample-banner")
 				.child(
 					View()
@@ -183,7 +180,10 @@ pub(crate) fn header(sample_state: &State, on_exit: impl Fn() + Send + Sync + 's
 						.on_press(on_exit),
 				),
 		)
-		.child(segment_bar(sample_state))
+		.child(segment_bar(sample_state));
+	super::pinned_header()
+		.test_id("sample-header")
+		.child(column)
 }
 
 /// Two-segment switcher (`Vault · Ask`) used only inside Sample vault.
@@ -195,7 +195,9 @@ fn segment_bar(sample_state: &State) -> Element {
 		Clone::clone,
 		move |active| {
 			View()
-				.class("flex-row gap-1 p-1 rounded-2xl border border-[#2A2560] bg-[#17143A]")
+				.class(tint!(
+					"flex-row gap-1 p-1 rounded-2xl border border-edge bg-card"
+				))
 				.test_id("sample-segment-bar")
 				.children(SEGMENTS.into_iter().map(|tab| {
 					let pick = state.clone();
@@ -207,13 +209,7 @@ fn segment_bar(sample_state: &State) -> Element {
 						}
 					};
 					Button(label)
-						.class(if is_active {
-							"flex-1 py-2.5 rounded-xl bg-[#6B5BF5] text-white text-sm \
-							 font-semibold active:bg-[#5A4AE6]"
-						} else {
-							"flex-1 py-2.5 rounded-xl text-[#A9A3D6] text-sm font-medium \
-							 active:bg-[#221E4F]"
-						})
+						.class(super::segment_button(is_active))
 						.accessibility_label(a11y)
 						.test_id(id)
 						.on_press(move || pick.select_segment(tab))
@@ -270,6 +266,7 @@ fn handle_action(vault_ui: RwSignal<VaultUiState>, action: Action) {
 		Action::Command(_)
 		| Action::Allow(_)
 		| Action::ResetStorage
+		| Action::KeepAppearance(_)
 		| Action::PushPairLinkToWatch
 		| Action::ScanBleSensors
 		| Action::ToggleLiveWorkout

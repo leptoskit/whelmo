@@ -11,7 +11,6 @@ use leptoskit::prelude::Element;
 use leptoskit::prelude::Get;
 use leptoskit::prelude::GetUntracked;
 use leptoskit::prelude::Set;
-use leptoskit::prelude::Switch;
 use leptoskit::prelude::Text;
 use leptoskit::prelude::View;
 use leptoskit::prelude::With;
@@ -22,6 +21,7 @@ use quant_model::phone::StatsAccess;
 use quant_model::phone::StatsState;
 
 use super::State;
+use crate::palette::tint;
 use crate::slot;
 use crate::theme;
 use crate::theme::Icon;
@@ -88,7 +88,11 @@ pub(crate) fn access_card(state: &State, focus: CompanionCapability) -> Element 
 				cap_stats: cap_stats.get(),
 				cap_ask: cap_ask.get(),
 			};
-			Some((access_key(&part), render_access(&state, &part)))
+			// Space for what follows it, which is not there until access is.
+			Some((
+				access_key(&part),
+				render_access(&state, &part).class("mb-4"),
+			))
 		})
 	})
 }
@@ -159,7 +163,7 @@ fn render_access(state: &State, part: &AccessView<'_>) -> Element {
 				.class(theme::CARD)
 				.child(
 					View()
-						.class("flex-row items-center gap-3")
+						.class("flex-row items-start gap-3")
 						.child(theme::tile_warn(Icon::Sync))
 						.child(
 							View()
@@ -221,12 +225,12 @@ fn toggles(state: &State, stats: bool, ask: bool) -> Element {
 								.class(theme::CAPTION),
 							),
 					)
-					.child(
-						Switch(stats)
-							.accessibility_label("Select stats access")
-							.test_id("cap-stats")
-							.on_toggle(move |on| stats_sig.set(on)),
-					),
+					.child(theme::switch(
+						"Select stats access",
+						stats,
+						"cap-stats",
+						move |on| stats_sig.set(on),
+					)),
 			),
 		)
 		.child(
@@ -245,12 +249,12 @@ fn toggles(state: &State, stats: bool, ask: bool) -> Element {
 								.class(theme::CAPTION),
 							),
 					)
-					.child(
-						Switch(ask)
-							.accessibility_label("Select Ask agents")
-							.test_id("cap-ask")
-							.on_toggle(move |on| ask_sig.set(on)),
-					),
+					.child(theme::switch(
+						"Select Ask agents",
+						ask,
+						"cap-ask",
+						move |on| ask_sig.set(on),
+					)),
 			),
 		)
 }
@@ -361,16 +365,12 @@ fn pending_card(
 				.child(Text("CODE").class(theme::CAPTION))
 				.child(
 					Text(code.to_owned())
-						.class("text-3xl font-bold text-[#F4F1FF]")
+						.class(tint!("text-3xl leading-9 font-bold text-ink"))
 						.test_id("companion-code"),
 				),
 		)
 		.child(Text(detail).class(theme::MUTED))
-		.children(approve.map(|command| {
-			Text(command.to_owned())
-				.class(theme::CODE)
-				.test_id("companion-approve")
-		}))
+		.children(approve.map(|command| theme::code(command, "companion-approve")))
 		.child(
 			View()
 				.class("gap-2")
@@ -410,11 +410,7 @@ fn pending_other_card(
 			.class(theme::MUTED),
 		)
 		.child(capability_toggles(state, part))
-		.children(approve.map(|command| {
-			Text(command.to_owned())
-				.class(theme::CODE)
-				.test_id("companion-approve")
-		}))
+		.children(approve.map(|command| theme::code(command, "companion-approve")))
 		.child(
 			View()
 				.class("gap-2")
@@ -467,11 +463,7 @@ fn pending_change_card(state: &State, change: &CompanionChange, part: &AccessVie
 			))
 			.class(theme::MUTED),
 		)
-		.child(
-			Text(change.approve.clone())
-				.class(theme::CODE)
-				.test_id("companion-approve"),
-		)
+		.child(theme::code(change.approve.clone(), "companion-approve"))
 		.child(
 			View()
 				.class("gap-2")
@@ -536,7 +528,7 @@ fn restricted_card(state: &State, part: &AccessView<'_>) -> Element {
 		.class(theme::CARD)
 		.child(
 			View()
-				.class("flex-row items-center gap-3")
+				.class("flex-row items-start gap-3")
 				.child(theme::tile_warn(Icon::Lock))
 				.child(
 					View()
@@ -586,7 +578,7 @@ fn revoked_card(state: &State, part: &AccessView<'_>) -> Element {
 		.class(theme::CARD)
 		.child(
 			View()
-				.class("flex-row items-center gap-3")
+				.class("flex-row items-start gap-3")
 				.child(theme::tile_bad(Icon::Lock))
 				.child(
 					View()

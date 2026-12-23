@@ -3007,6 +3007,7 @@ checksum = "a64b80020703ae1082e54d8114fa7563861f7914302501991121c0dcb83d27db"
 dependencies = [
  "leptoskit_3d",
  "leptoskit_apm",
+ "leptoskit_aria",
  "leptoskit_auth",
  "leptoskit_axum",
  "leptoskit_bridge",
@@ -5911,13 +5912,14 @@ dependencies = [
  "quant_crypto",
  "quant_daemon",
  "quant_store",
+ "quant_timeline",
  "rusqlite",
  "serde",
  "serde_json",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
- "uuid",
+ "zip",
 ]
 
 [[package]]
@@ -6116,6 +6118,19 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "uuid",
+]
+
+[[package]]
+name = "quant_timeline"
+version = "1.0.0"
+dependencies = [
+ "blake3",
+ "jiff",
+ "quant_access",
+ "quant_core",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -7881,6 +7896,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "typed-path"
+version = "0.13.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9ce898823d8cd0f028662d2f349694b1af0a5cc9be83f1d213a00d3147445e1e"
+
+[[package]]
 name = "typenum"
 version = "1.20.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -9358,6 +9379,25 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.9",
+]
+
+[[package]]
+name = "zip"
+version = "9.10.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9fffaf455379727f22cc7e9c3cbb53957829e61d7d92d8462d626e7f9114d304"
+dependencies = [
+ "constant_time_eq",
+ "crc32fast",
+ "flate2",
+ "getrandom 0.4.3",
+ "indexmap",
+ "libc",
+ "memchr",
+ "nix 0.31.4",
+ "typed-path",
+ "windows-sys 0.61.2",
+ "zeroize",
 ]
 
 [[package]]

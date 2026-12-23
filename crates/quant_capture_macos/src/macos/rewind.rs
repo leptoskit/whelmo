@@ -2,9 +2,10 @@
 //!
 //! It records the microphone and whatever the machine is playing, encodes
 //! each as mono AAC with Apple's encoder on a low-priority thread, and cuts
-//! an `audio.buffer` chunk every minute. Nothing is transcribed while it
-//! runs; a moment is saved (and only then transcribed) after the fact. It
-//! keeps recording while the screen is locked or the user is idle. In
+//! an `audio.buffer` chunk every minute. Nothing is transcribed here: a
+//! moment is saved and transcribed after the fact, and in the modes that
+//! write speech down the daemon does it once a chunk is stored. It keeps
+//! recording while the screen is locked or the user is idle. In
 //! calls-only mode the call detector starts and stops this worker.
 //!
 //! Unlike every other source it shares the microphone through [`super::mic`],
@@ -51,13 +52,11 @@ use crate::rewind::Chunking;
 use crate::rewind::Command;
 use crate::rewind::Finished;
 use crate::rewind::Track;
-use crate::rewind::peak_dbfs;
 use crate::rewind::release_control;
 use crate::rewind::take_control;
 use crate::stream;
 use crate::vad::Vad;
 use crate::vad::VadSettings;
-use crate::wav::duration_ms;
 
 /// How long a single wait on any channel lasts before the loop re-checks
 /// rotation and stop. The sources themselves block for several of these.
@@ -235,13 +234,7 @@ fn turn(
 	}
 	// Close chunks whose minute is up. Empty ones just roll over.
 	let now = Timestamp::now();
-	let due: Vec<Track> = state
-		.chunking
-		.iter()
-		.filter(|(_, chunking)| chunking.due(now))
-		.map(|(track, _)| *track)
-		.collect();
-	for track in due {
+	for track in state.due(now) {
 		state.rotate(track, now);
 	}
 	Turn::Continue
@@ -364,18 +357,10 @@ impl State<'_> {
 			*resampler = Resampler::with_rates(rate, output);
 		}
 		resampler.process(&self.mono, &mut self.converted);
-		// The detector works on 16-bit samples and yields finished segments;
-		// their length is this chunk's speech estimate.
-		let mut speech_ms = 0;
-		if let Some(vad) = self.vad.get_mut(&track) {
-			for segment in vad.push(&self.converted) {
-				speech_ms += duration_ms(segment.len(), output);
-			}
-		}
-		let peak = peak_dbfs(&self.converted);
-		let samples = self.converted.len();
-		if let Some(chunking) = self.chunking.get_mut(&track) {
-			chunking.note(samples, speech_ms, peak);
+		if let (Some(chunking), Some(vad)) =
+			(self.chunking.get_mut(&track), self.vad.get_mut(&track))
+		{
+			chunking.hear(&self.converted, vad);
 		}
 		// The encoder wants floats; this is the only per-sample copy.
 		let pcm: Vec<f32> = self
@@ -389,13 +374,26 @@ impl State<'_> {
 		});
 	}
 
+	/// The tracks whose chunk should close at `now`.
+	fn due(&self, now: Timestamp) -> Vec<Track> {
+		self.chunking
+			.iter()
+			.filter(|(track, chunking)| {
+				let speaking = self.vad.get(track).is_some_and(|vad| vad.speaking_ms() > 0);
+				chunking.due(now, speaking)
+			})
+			.map(|(track, _)| *track)
+			.collect()
+	}
+
 	/// Close `track`'s chunk, opening the next at `now`. Returns whether the
 	/// encoder has a chunk to finish.
 	fn rotate(&mut self, track: Track, now: Timestamp) -> bool {
 		let Some(chunking) = self.chunking.get_mut(&track) else {
 			return false;
 		};
-		let finished = chunking.rotate(now);
+		let speaking_ms = self.vad.get(&track).map_or(0, Vad::speaking_ms);
+		let finished = chunking.rotate(now, speaking_ms);
 		if !chunking_has_audio(&finished) {
 			return false;
 		}
@@ -414,17 +412,15 @@ impl State<'_> {
 			.get(&track)
 			.cloned()
 			.unwrap_or_else(|| "unknown".to_owned());
-		#[allow(clippy::cast_possible_truncation)]
-		let peak = (finished.peak_dbfs * 10.0).round() / 10.0;
-		let mut record = Record::new(stream("audio.buffer"), self.cx.device)
-			.starting(finished.started)
-			.ending(finished.ended)
-			.with("source", track.as_str())
-			.with("device", device)
-			.with("speech_ms", finished.speech_ms)
-			.with("duration_ms", file.duration_ms())
-			.with("bytes", file.bytes.len())
-			.with("peak_dbfs", peak);
+		let mut record = finished.describe(
+			Record::new(stream("audio.buffer"), self.cx.device)
+				.starting(finished.started)
+				.ending(finished.ended)
+				.with("source", track.as_str())
+				.with("device", device)
+				.with("duration_ms", file.duration_ms())
+				.with("bytes", file.bytes.len()),
+		);
 		match self
 			.cx
 			.sink
