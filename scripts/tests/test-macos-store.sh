@@ -430,6 +430,7 @@ if [ "${1:-}" = "-extract" ]; then
 	if [ "${key#Entitlements.}" != "$key" ]; then
 		key=${key#Entitlements.}
 	fi
+	key=${key#NSExtension.}
 	key=${key//\\./.}
 	file=""
 	for arg in "$@"; do
@@ -599,6 +600,18 @@ cat >"$app/Contents/MacOS/App" <<'EOF'
 printf 'mock app\n'
 EOF
 chmod 0755 "$app/Contents/MacOS/App"
+widgets="$app/Contents/PlugIns/Widgets.appex/Contents"
+mkdir -p "$widgets/MacOS"
+cat >"$widgets/Info.plist" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>dev.leptoskit.quant.widgets</string><key>CFBundleExecutable</key><string>Widgets</string><key>CFBundlePackageType</key><string>XPC!</string><key>CFBundleShortVersionString</key><string>${version}</string><key>CFBundleVersion</key><string>${build}</string><key>NSExtension</key><dict><key>NSExtensionPointIdentifier</key><string>com.apple.widgetkit-extension</string></dict></dict></plist>
+EOF
+printf '#!/usr/bin/env bash\n' >"$widgets/MacOS/Widgets"
+chmod 0755 "$widgets/MacOS/Widgets"
+# The CLI signs the extension ad hoc, with the entitlements it generates.
+printf 'adhoc\n' >"$widgets/.mock-adhoc"
+cp platforms/macos/Widgets.entitlements "$widgets/.mock-entitlements"
 printf 'mock wasm guest\n' >"$app/Contents/Resources/app.wasm"
 printf 'mock icon\n' >"$app/Contents/Resources/AppIcon.icns"
 MOCK
@@ -823,6 +836,8 @@ if [ -d "$target" ]; then
 	marker="$target/Contents/.mock-signature"
 	ent_marker="$target/Contents/.mock-entitlements"
 	id=${identifier:-dev.leptoskit.quant}
+	case "$target" in *.appex) id=dev.leptoskit.quant.widgets ;; esac
+	rm -f "$target/Contents/.mock-adhoc"
 else
 	marker="$(dirname "$target")/.quant-signature"
 	ent_marker="$(dirname "$target")/.quant-entitlements"
@@ -1119,6 +1134,7 @@ make_fixture_repo() {
 	cp -R "$MACOS_DIR" "$repo/scripts/store/macos"
 	cp "$ROOT/platforms/macos/App.entitlements" "$repo/platforms/macos/"
 	cp "$ROOT/platforms/macos/Daemon.entitlements" "$repo/platforms/macos/"
+	cp "$ROOT/platforms/macos/Widgets.entitlements" "$repo/platforms/macos/"
 	chmod +x "$repo/scripts/"*.sh "$repo/scripts/store/macos/"*.sh
 	cat >"$repo/leptoskit.toml" <<'TOML'
 schema_version = 0
@@ -1633,12 +1649,14 @@ expected_safe_output=$(printf 'Notarization submission ID: %s\nVerified accepted
 	fail "SHA256 file must use the standard two-space filename format"
 checksum_check=$(cd "$success_out" && shasum -a 256 -c Quant-macos-arm64.zip.sha256)
 assert_contains "$checksum_check" 'Quant-macos-arm64.zip: OK' "SHA256 file verifies with shasum"
-[ "$(grep -c -- '--force --sign 0123456789ABCDEF0123456789ABCDEF01234567' "$WORK/logs/codesign.log")" -eq 2 ] ||
-	fail "expected exactly two Developer ID signatures (quant CLI and app)"
+[ "$(grep -c -- '--force --sign 0123456789ABCDEF0123456789ABCDEF01234567' "$WORK/logs/codesign.log")" -eq 3 ] ||
+	fail "expected exactly three Developer ID signatures (quant CLI, widgets and app)"
 quant_sign_line=$(grep -nF -- '--force --sign 0123456789ABCDEF0123456789ABCDEF01234567' "$WORK/logs/codesign.log" | sed -n '1p' | cut -d: -f1)
-app_sign_line=$(grep -nF -- '--force --sign 0123456789ABCDEF0123456789ABCDEF01234567' "$WORK/logs/codesign.log" | sed -n '2p' | cut -d: -f1)
-[ -n "$quant_sign_line" ] && [ -n "$app_sign_line" ] && [ "$quant_sign_line" -lt "$app_sign_line" ] ||
-	fail "quant CLI must be signed before Quant.app"
+widgets_sign_line=$(grep -nF -- '--force --sign 0123456789ABCDEF0123456789ABCDEF01234567' "$WORK/logs/codesign.log" | sed -n '2p' | cut -d: -f1)
+app_sign_line=$(grep -nF -- '--force --sign 0123456789ABCDEF0123456789ABCDEF01234567' "$WORK/logs/codesign.log" | sed -n '3p' | cut -d: -f1)
+[ -n "$quant_sign_line" ] && [ -n "$widgets_sign_line" ] && [ -n "$app_sign_line" ] &&
+	[ "$quant_sign_line" -lt "$app_sign_line" ] && [ "$widgets_sign_line" -lt "$app_sign_line" ] ||
+	fail "quant CLI and the widgets must be signed before Quant.app"
 quant_sign_args=$(sed -n "${quant_sign_line}p" "$WORK/logs/codesign.log")
 app_sign_args=$(sed -n "${app_sign_line}p" "$WORK/logs/codesign.log")
 assert_contains "$quant_sign_args" '--identifier dev.leptoskit.quant.daemon' "quant sign identifier"
@@ -1646,6 +1664,11 @@ assert_contains "$quant_sign_args" '--options runtime' "quant sign hardened runt
 assert_contains "$quant_sign_args" '--timestamp' "quant sign secure timestamp"
 assert_contains "$quant_sign_args" 'platforms/macos/Daemon.entitlements' "quant sign daemon entitlements"
 assert_contains "$quant_sign_args" 'Contents/MacOS/quant' "quant sign target"
+widgets_sign_args=$(sed -n "${widgets_sign_line}p" "$WORK/logs/codesign.log")
+assert_contains "$widgets_sign_args" '--options runtime' "widgets sign hardened runtime"
+assert_contains "$widgets_sign_args" '--timestamp' "widgets sign secure timestamp"
+assert_contains "$widgets_sign_args" 'platforms/macos/Widgets.entitlements' "widgets sign entitlements"
+assert_contains "$widgets_sign_args" 'Contents/PlugIns/Widgets.appex' "widgets sign target"
 assert_contains "$app_sign_args" '--options runtime' "app sign hardened runtime"
 assert_contains "$app_sign_args" '--timestamp' "app sign secure timestamp"
 assert_contains "$app_sign_args" 'App.entitlements' "app sign rendered entitlements"

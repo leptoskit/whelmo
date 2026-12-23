@@ -96,8 +96,9 @@ expect_plist() {
 verify_bundle_files() {
 	local label=$2 contents=$1/Contents info=$1/Contents/Info.plist
 	local host=$contents/MacOS/App quant=$contents/MacOS/quant guest=$contents/Resources/app.wasm
+	local widgets=$contents/PlugIns/Widgets.appex/Contents/MacOS/Widgets
 	local item
-	for item in "$info" "$guest" "$host" "$quant"; do
+	for item in "$info" "$guest" "$host" "$quant" "$widgets"; do
 		[ -s "$item" ] && [ -f "$item" ] && [ ! -L "$item" ] ||
 			fail "$label is missing regular bundle file $item"
 	done
@@ -106,6 +107,8 @@ verify_bundle_files() {
 		fail "$label App must be Apple silicon arm64 only"
 	[ "$(lipo -archs "$quant" | tr -d '[:space:]')" = arm64 ] ||
 		fail "$label quant must be Apple silicon arm64 only"
+	[ "$(lipo -archs "$widgets" | tr -d '[:space:]')" = arm64 ] ||
+		fail "$label Widgets must be Apple silicon arm64 only"
 	case "$(file -b "$guest")" in
 	WebAssembly*) ;;
 	*) fail "$label app.wasm must be a WebAssembly guest" ;;
@@ -130,6 +133,7 @@ if [ "$mode" = unsigned ]; then
 	app=$(cd "$app" && pwd -P) || fail "built app bundle is missing"
 	[ -f "$cli" ] && [ -x "$cli" ] && [ ! -L "$cli" ] || fail "built quant CLI is missing: $cli"
 	for item in "$app/Contents/Info.plist" "$app/Contents/MacOS/App" \
+		"$app/Contents/PlugIns/Widgets.appex/Contents/MacOS/Widgets" \
 		"$app/Contents/Resources/app.wasm"; do
 		[ -e "$item" ] || fail "unsigned source app is missing $item"
 	done

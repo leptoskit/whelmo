@@ -236,6 +236,9 @@ artifact. It stages a copy of `Quant.app`, installs the prepared
 - `Contents/MacOS/quant` with identifier `dev.leptoskit.quant.daemon`, hardened
   runtime (`--options runtime`), a secure `--timestamp` and
   `platforms/macos/Daemon.entitlements` (Audio Input);
+- `Contents/PlugIns/Widgets.appex` with hardened runtime, `--timestamp` and
+  `platforms/macos/Widgets.entitlements` (App Sandbox, and the one folder the
+  widget shares with the app);
 - `Quant.app` with hardened runtime, `--timestamp` and the rendered
   `App.entitlements`, keeping the default designated requirements.
 
@@ -248,7 +251,8 @@ helpers use Bash with `plutil`, `lipo`, `ditto`, `security`, `codesign`,
 `CFBundleExecutable=App`, `LSUIElement=true`, version, `App`/`app.wasm`/`quant`
 layout), embedded CLI metadata (`dev.leptoskit.quant.daemon`, matching versions,
 non-blank microphone and speech purpose strings), matching single architecture,
-both code signatures (Developer ID Application certificate chain and team,
+the widget extension (`dev.leptoskit.quant.widgets`, matching versions), all
+three code signatures (Developer ID Application certificate chain and team,
 hardened runtime, secure timestamp), reviewed entitlements and app profile
 identifiers, and a disposable expansion of the ZIP. `verify.sh` additionally
 requires the unsigned inputs to carry `CFBundleName`/`CFBundleDisplayName` whelmo

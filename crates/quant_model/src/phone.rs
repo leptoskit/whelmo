@@ -297,6 +297,10 @@ pub struct Snapshot {
 	/// Stable device id string of this phone or watch.
 	#[serde(default)]
 	pub device_id: Option<String>,
+	/// When a widget that still shows this has to say it is out of date, in
+	/// Unix seconds. The screen that draws the widget has no clock.
+	#[serde(default)]
+	pub fresh_until: Option<u64>,
 	/// How far back older health data has been read, such as "Older data read
 	/// back to 3 Mar 2024".
 	#[serde(default)]

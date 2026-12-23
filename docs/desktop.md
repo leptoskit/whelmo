@@ -22,6 +22,20 @@ A second click, a click anywhere else, Escape, or going to another app or Space 
 
 A right click opens a plain menu instead, with the same saves, **Pause for 30 minutes**, **1 hour** or **until resumed**, **Resume**, **Open whelmo…** and **Quit whelmo**.
 
+### The widget
+
+On macOS 14 or later, whelmo has a widget for the desktop and Notification Center, in three sizes. Open whelmo once, then right click the desktop, choose **Edit Widgets…** and look for whelmo. [Apple's guide to widgets on a Mac](https://support.apple.com/guide/mac-help/add-and-customize-widgets-mchl52be5da5/mac) has the details.
+
+- **Small** says what whelmo is doing and saves the last 5 minutes.
+- **Medium** saves the last 5, 15, 60 or 100 minutes and pauses for 30 minutes or an hour.
+- **Large** saves every span the panel does, pauses until you resume, and lists the sources and which of them need a permission.
+
+While paused, each size offers **Resume** instead of pausing, and with [listening](#listening-modes) off there are no save buttons. What came of a press, such as "Saved the last 5 minutes", shows in the widget for two minutes. A locked vault asks for its passphrase in the window when you pause or resume.
+
+macOS draws the widget from the last picture whelmo gave it, so it says when that picture is too old to trust: "whelmo is closed" once you quit, and "Outdated" after two to three hours without word, as after a crash. It never shows clips, transcripts or a pairing code, because anyone who sees the desktop sees the widget. **Open whelmo** starts it if it is closed. The other buttons are the same as those entries in the menu, and need whelmo running.
+
+On Windows and Linux, [pin the panel](#pin-the-panel) instead.
+
 ### On Windows and Linux
 
 whelmo also has a tray icon there, with the same panel and menu. The window can be closed and whelmo stays in the tray; opening it again brings back the same copy. "Open whelmo at login" starts it in the tray, with no window.
@@ -29,7 +43,18 @@ whelmo also has a tray icon there, with the same panel and menu. The window can 
 - **Windows.** A click opens the panel above the taskbar, beside the icon. A right click opens the menu.
 - **Linux.** The desktop draws the icon and its menu, and decides where the panel opens. A desktop without a tray, such as GNOME without the [AppIndicator extension](https://extensions.gnome.org/extension/615/appindicator-support/), has no icon to click. There, closing the window quits whelmo as before. `quant --panel` shows the panel from anywhere, so you can give it a keyboard shortcut in the desktop's settings.
 
-The window has ten sections: **Now** (the daemon's version and each capture source), **Capture** (what this Mac records, and what it never does), **History** (everything captured, a day at a time, and deleting any of it), **Calls** (notes and transcripts), **Clips** (play and rename saved moments), **Agents** (approve a pending pairing with the scopes and lookback you choose, deny it, or revoke a grant), **Questions** (what agents asked and answered), **Devices** (set up Touch ID and manage the owner devices that can unlock), **Settings** (light or dark, and opening at login), and **Audit** (the last 50 entries and whether the hash chain verifies).
+#### Pin the panel
+
+**Pin**, at the bottom of the panel, keeps it on the screen while you use other apps. It gets a title bar to move it by, and a click elsewhere or Escape no longer puts it away. **Unpin**, the title bar's close button, or a click on the tray icon lets it go. A pinned panel is back the next time whelmo starts. It lists your latest clips, so anyone who sees the screen can read their titles.
+
+- **Windows.** It stays above other windows, and comes back where you left it.
+- **Linux.** A desktop does not let an app put itself above the others or choose its place. Where the desktop offers it, right click the title bar and choose [**Always on Top**](https://itsfoss.com/always-on-top/).
+
+This stands in for a widget because neither has one whelmo could use. Widgets on Windows 11 come from apps [installed as an MSIX package](https://learn.microsoft.com/en-us/windows/apps/develop/widgets/implement-widget-provider-win32), which whelmo is not, and show on a board that opens over the desktop. Linux desktops share no kind of widget.
+
+### The window
+
+It has ten sections: **Now** (the daemon's version and each capture source), **Capture** (what this Mac records, and what it never does), **History** (everything captured, a day at a time, and deleting any of it), **Calls** (notes and transcripts), **Clips** (play and rename saved moments), **Agents** (approve a pending pairing with the scopes and lookback you choose, deny it, or revoke a grant), **Questions** (what agents asked and answered), **Devices** (set up Touch ID and manage the owner devices that can unlock), **Settings** (light or dark, and opening at login), and **Audit** (the last 50 entries and whether the hash chain verifies).
 
 ### Light and dark
 
@@ -133,6 +158,7 @@ The same is available from a terminal: `quant history --from -2h` lists items wi
 | ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `quant_service`        | Native Rust: the worker thread with the signed `quant_client` and the owner session, the menu-bar item (`leptoskit_plugin_tray`), and the service both views talk to. |
 | `quant_app`            | The window and the panel, a leptoskit Wasm guest written with builder calls. It only talks to `quant_service`.                                              |
+| `quant_widgets`        | What the widgets show, on the Mac and on a phone, in `leptoskit_plugin_home_widgets`' layouts. The build generates the WidgetKit extension that draws them.  |
 | `quant_model`          | What the window and the service say to each other.                                                                                                          |
 | `platforms/macos/`     | The shared AppKit host and the build hook that generates each target's Info.plist before signing.                                                          |
 | `assets/tray/icon.png` | The menu-bar icon: the whelmo mark as a black-on-transparent template image, 36 × 36 pixels (18 points at 2×), drawn from `assets/brand/mono.svg`.         |

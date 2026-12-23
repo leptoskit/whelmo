@@ -19,7 +19,7 @@ use quant_model::Settings;
 mod hosted;
 #[cfg(target_os = "macos")]
 mod macos;
-mod menu;
+pub(crate) mod menu;
 mod tray;
 
 #[cfg(not(target_os = "macos"))]
@@ -72,8 +72,11 @@ pub enum Request {
 	Open,
 	/// Drop the panel down, or put it away if it is down.
 	Panel(Option<Anchor>),
-	/// Put the panel away.
+	/// Put the panel away, unless it is pinned.
 	ClosePanel,
+	/// Keep the panel on the screen, or let it go again. The Mac's host has a
+	/// widget for this, and never gets one.
+	Pin(bool),
 	/// Light the item while the panel is down, and not otherwise.
 	Settle,
 	/// Show the menu at the item.

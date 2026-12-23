@@ -32,6 +32,12 @@ use crate::daemon::Shared;
 use crate::desktop::Action;
 use crate::desktop::Desktop;
 use crate::desktop::Request;
+#[cfg(any(target_os = "linux", windows))]
+use crate::pinned::Pinned;
+#[cfg(target_os = "macos")]
+use crate::widget::Publish;
+#[cfg(target_os = "macos")]
+use crate::widget::Widget;
 
 /// What the window's service needs from the core.
 #[derive(Clone)]
@@ -60,6 +66,11 @@ struct Core {
 	handle: Handle,
 	worker: Option<JoinHandle<()>>,
 	desktop: Desktop,
+	/// The widget on the desktop, when the host shows one.
+	#[cfg(target_os = "macos")]
+	widget: Option<Widget>,
+	#[cfg(any(target_os = "linux", windows))]
+	pinned: Pinned,
 	seen: u64,
 	was_fast: bool,
 	panel_open: bool,
@@ -70,6 +81,9 @@ thread_local! {
 	/// Which view the next guest draws. The host says so just before it
 	/// starts one, because a guest cannot be told anything as it launches.
 	static NEXT: Cell<Surface> = const { Cell::new(Surface::Window) };
+	/// How the host shows the widget, if this build carries one.
+	#[cfg(target_os = "macos")]
+	static PUBLISH: Cell<Option<Publish>> = const { Cell::new(None) };
 }
 
 /// Start the core on the UI thread, or return the running one.
@@ -80,9 +94,15 @@ pub fn start(config: Config) -> std::io::Result<Handle> {
 	let shared = Arc::new(Shared::default());
 	crate::autostart::renew();
 	let appearance = crate::appearance::load(&crate::appearance::path(&config.identity));
+	#[cfg(any(target_os = "linux", windows))]
+	let pinned = Pinned::load(&config.identity);
 	shared.update(|s| {
 		s.opens_at_login = crate::autostart::is_registered();
 		s.appearance = appearance;
+		#[cfg(any(target_os = "linux", windows))]
+		{
+			s.panel_pinned = pinned.is_on();
+		}
 	});
 	shared.listen(Arc::new(crate::desktop::poll_soon));
 	let mut desktop = Desktop::install(Arc::clone(&shared));
@@ -95,6 +115,10 @@ pub fn start(config: Config) -> std::io::Result<Handle> {
 			handle: handle.clone(),
 			worker: Some(worker),
 			desktop,
+			#[cfg(target_os = "macos")]
+			widget: PUBLISH.get().map(Widget::new),
+			#[cfg(any(target_os = "linux", windows))]
+			pinned,
 			seen: 0,
 			was_fast: false,
 			panel_open: false,
@@ -161,6 +185,55 @@ pub fn set_panel_open(open: bool) {
 	}
 }
 
+/// Whether the panel stays on the screen.
+#[cfg(any(target_os = "linux", windows))]
+pub fn is_panel_pinned() -> bool {
+	CORE.with_borrow(|core| core.as_ref().is_some_and(|core| core.pinned.is_on()))
+}
+
+/// The host pinned the panel or let it go. It is kept for the next start.
+#[cfg(any(target_os = "linux", windows))]
+pub fn set_panel_pinned(on: bool) {
+	CORE.with_borrow_mut(|core| {
+		if let Some(core) = core.as_mut().filter(|core| core.pinned.is_on() != on) {
+			core.pinned.set(on);
+			core.handle.shared.update(|s| s.panel_pinned = on);
+		}
+	});
+}
+
+/// Where the person last moved the panel to: its top left corner.
+#[cfg(windows)]
+pub fn panel_place() -> Option<(i32, i32)> {
+	CORE.with_borrow(|core| core.as_ref().and_then(|core| core.pinned.place()))
+}
+
+/// The person moved the panel here.
+#[cfg(windows)]
+pub fn set_panel_place(place: (i32, i32)) {
+	CORE.with_borrow_mut(|core| {
+		if let Some(core) = core.as_mut() {
+			core.pinned.moved(place);
+		}
+	});
+}
+
+/// Do what a button in the widget asks for.
+#[cfg(target_os = "macos")]
+fn press(button: &str, age_seconds: u32) {
+	CORE.with_borrow_mut(|core| {
+		if let Some(core) = core.as_mut()
+			&& let Some(action) = core
+				.widget
+				.as_mut()
+				.and_then(|widget| widget.press(button, age_seconds))
+		{
+			core.act(action);
+		}
+	});
+	crate::desktop::poll_soon();
+}
+
 /// Bring the menu bar up to date and act on what was chosen. Runs on the
 /// UI thread whenever the worker, the item, or its menu wakes it.
 ///
@@ -187,6 +260,10 @@ pub fn stop() {
 	let core = CORE.with_borrow_mut(Option::take);
 	if let Some(mut core) = core {
 		core.desktop.close();
+		#[cfg(target_os = "macos")]
+		if let Some(widget) = &mut core.widget {
+			widget.close();
+		}
 		let Core { handle, worker, .. } = core;
 		drop(handle);
 		if let Some(worker) = worker {
@@ -205,6 +282,10 @@ impl Core {
 		if let Some(snapshot) = shared.snapshot_since(self.seen) {
 			self.seen = snapshot.version;
 			self.desktop.show(&snapshot);
+			#[cfg(target_os = "macos")]
+			if let Some(widget) = &mut self.widget {
+				widget.show(&snapshot);
+			}
 		}
 		if shared.take_open_window() {
 			// Work from the menu needs the passphrase. The panel asks for it
@@ -310,4 +391,30 @@ pub extern "C" fn quant_desktop_next_is_panel() {
 #[unsafe(no_mangle)]
 pub extern "C" fn quant_desktop_panel(open: bool) {
 	set_panel_open(open);
+}
+
+/// Say how to show the widget. The host calls this before
+/// [`quant_desktop_start`] when the app carries one.
+#[cfg(target_os = "macos")]
+#[allow(unsafe_code, reason = "the Swift host calls this C entry point")]
+#[unsafe(no_mangle)]
+pub extern "C" fn quant_desktop_widget(publish: Publish) {
+	PUBLISH.set(Some(publish));
+}
+
+/// Someone pressed `button` in the widget, `age_seconds` ago.
+///
+/// # Safety
+///
+/// `button` must be a NUL-terminated string valid for the call.
+#[cfg(target_os = "macos")]
+#[allow(unsafe_code, reason = "the Swift host calls this C entry point")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn quant_desktop_widget_press(
+	button: *const std::ffi::c_char,
+	age_seconds: u32,
+) {
+	// SAFETY: the caller passes a NUL-terminated string valid for the call.
+	let button = unsafe { std::ffi::CStr::from_ptr(button) };
+	press(&button.to_string_lossy(), age_seconds);
 }

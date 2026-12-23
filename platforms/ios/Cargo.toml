@@ -26,6 +26,7 @@ leptoskit_plugin_background = { workspace = true }
 leptoskit_plugin_battery = { workspace = true }
 leptoskit_plugin_ble = { workspace = true }
 leptoskit_plugin_health = { workspace = true }
+leptoskit_plugin_home_widgets = { workspace = true }
 leptoskit_plugin_location = { workspace = true }
 leptoskit_plugin_pedometer = { workspace = true }
 leptoskit_plugin_secure_store = { workspace = true }

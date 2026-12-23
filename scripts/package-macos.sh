@@ -3,6 +3,7 @@ set -euo pipefail
 
 app_id=dev.leptoskit.quant
 daemon_id=dev.leptoskit.quant.daemon
+widgets_id=dev.leptoskit.quant.widgets
 script_dir="$(cd "$(dirname "$0")" && pwd)"
 platform_dir="$(cd "$script_dir/../platforms/macos" && pwd)"
 root_dir="$(cd "$platform_dir/../.." && pwd)"
@@ -59,13 +60,15 @@ verify_bundle() {
   local app=$1 contents=$1/Contents info=$1/Contents/Info.plist
   local host=$contents/MacOS/App quant=$contents/MacOS/quant
   local guest=$contents/Resources/app.wasm
+  local extension=$contents/PlugIns/Widgets.appex
+  local widgets=$extension/Contents/MacOS/Widgets
   local arch item kind version purpose key
   local daemon_plist=$scratch/daemon.plist
 
-  for item in "$info" "$guest" "$host" "$quant"; do
+  for item in "$info" "$guest" "$host" "$quant" "$extension/Contents/Info.plist" "$widgets"; do
     [[ -s $item && -f $item && ! -L $item ]] || die "missing bundle file $item"
   done
-  [[ -x $host && -x $quant ]] || die "App and quant must be executable"
+  [[ -x $host && -x $quant && -x $widgets ]] || die "App, quant and Widgets must be executable"
   [[ "$(file -b "$guest")" == WebAssembly* ]] || die "app.wasm must be a WebAssembly guest"
   expect_plist "$info" CFBundleIdentifier string "$app_id"
   expect_plist "$info" CFBundleExecutable string App
@@ -76,15 +79,21 @@ verify_bundle() {
   [[ $version == "$workspace_version" ]] ||
     die "App bundle version $version does not match Cargo.toml workspace.package.version $workspace_version"
   expect_plist "$info" CFBundleVersion string "$build_number"
+  expect_plist "$extension/Contents/Info.plist" CFBundleIdentifier string "$widgets_id"
+  expect_plist "$extension/Contents/Info.plist" CFBundleShortVersionString string "$version"
+  expect_plist "$extension/Contents/Info.plist" CFBundleVersion string "$build_number"
+  expect_plist "$extension/Contents/Info.plist" NSExtension.NSExtensionPointIdentifier string \
+    com.apple.widgetkit-extension
 
   arch=$(lipo -archs "$host")
   [[ $arch == arm64 || $arch == x86_64 ]] || die "unsupported app architecture: $arch"
   [[ "$(lipo -archs "$quant")" == "$arch" ]] || die "App and quant must target the same architecture"
+  [[ "$(lipo -archs "$widgets")" == "$arch" ]] || die "App and Widgets must target the same architecture"
 
-  # This bundle has two Mach-O files. New executable code needs its own signing policy.
+  # This bundle has three Mach-O files. New executable code needs its own signing policy.
   find "$contents" -type f -print0 > "$scratch/files"
   while IFS= read -r -d '' item; do
-    [[ $item == "$host" || $item == "$quant" || $item == "$guest" ]] && continue
+    [[ $item == "$host" || $item == "$quant" || $item == "$widgets" || $item == "$guest" ]] && continue
     kind=$(file -b "$item")
     [[ ! -x $item && $kind != Mach-O* ]] || die "unexpected executable code: $item"
   done < "$scratch/files"
@@ -92,6 +101,9 @@ verify_bundle() {
   codesign --verify --deep --strict --verbose=2 "$app"
   verify_code "$app" "$app_id"
   verify_code "$quant" "$daemon_id"
+  verify_code "$extension" "$widgets_id"
+  # macOS starts a widget only in the App Sandbox, in a development build too.
+  verify_entitlements "$extension" "$platform_dir/Widgets.entitlements"
 
   xcrun segedit "$quant" -extract __TEXT __info_plist "$daemon_plist"
   expect_plist "$daemon_plist" CFBundleIdentifier string "$daemon_id"
@@ -114,7 +126,7 @@ verify_bundle() {
   else
     [[ "$("$quant" --version)" == "quant $version" ]] || die "quant --version does not match the bundle"
   fi
-  echo "Verified $mode Quant.app and quant ($arch, $version)"
+  echo "Verified $mode Quant.app, quant and Widgets ($arch, $version)"
 }
 
 mode=${1:-}

@@ -42,6 +42,8 @@ zeroize = { workspace = true }
 
 [dev-dependencies]
 http = "1"
+leptoskit_plugin_home_widgets = { workspace = true }
+quant_widgets = { workspace = true, features = ["desktop"] }
 rqrr = { version = "0.11", default-features = false }
 
 # The Linux and Windows runners host the window's guest themselves (GTK and
@@ -51,8 +53,10 @@ leptoskit_bridge = { workspace = true, features = ["async-host"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 dispatch2 = { workspace = true }
+leptoskit_plugin_home_widgets = { workspace = true }
 objc2 = { workspace = true }
 objc2-app-kit = { workspace = true, features = ["std", "NSAppearance", "NSApplication", "NSResponder", "NSWindow"] }
+quant_widgets = { workspace = true, features = ["desktop"] }
 
 [build-dependencies]
 png = { workspace = true }

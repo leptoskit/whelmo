@@ -498,16 +498,25 @@ codesign --force --sign "$QUANT_APP_SIGN_ID" --options runtime --timestamp \
   --identifier dev.leptoskit.quant.daemon --entitlements platforms/macos/Daemon.entitlements \
   "$app/Contents/MacOS/quant"
 codesign --force --sign "$QUANT_APP_SIGN_ID" --options runtime --timestamp \
+  --entitlements platforms/macos/Widgets.entitlements \
+  "$app/Contents/PlugIns/Widgets.appex"
+codesign --force --sign "$QUANT_APP_SIGN_ID" --options runtime --timestamp \
   --entitlements "$stage/App.entitlements" "$app"
 scripts/package-macos.sh release "$QUANT_TEAM_ID" "$app" "$stage/Quant-notary.zip"
 ```
 
+The widget extension runs in the App Sandbox and shares one folder with the
+app, `~/Library/Application Support/dev.leptoskit.quant/LeptosKitWidgets`,
+through a [temporary exception](https://developer.apple.com/library/archive/documentation/Miscellaneous/Reference/EntitlementKeyReference/Chapters/AppSandboxTemporaryExceptionEntitlements.html)
+that needs no provisioning profile. Mac App Store builds leave the extension
+out with `--without-widgets`.
+
 The release command verifies the menu-bar bundle, embedded CLI metadata and
-both code signatures before writing the archive. It checks the Developer ID
+all three code signatures before writing the archive. It checks the Developer ID
 Application certificate chain and team, hardened runtime, secure timestamp,
 reviewed entitlements, and app profile identifiers. It also verifies a
 disposable expansion of the ZIP. Each ZIP carries one matching architecture
-for both executables. Keep the default designated requirements when signing.
+for all three executables. Keep the default designated requirements when signing.
 
 After signing, submit the candidate with a preconfigured keychain profile:
 
@@ -568,6 +577,9 @@ architectures whose final packages were tested.
   second click, a click elsewhere and Escape each put it away. A right click
   still opens the menu. On Windows and Linux, do the same from the tray, and
   check that closing the window leaves whelmo there and **Quit whelmo** ends it.
+  **Pin** the panel, move it and use another app: it stays, above the others on
+  Windows. Quit and start whelmo again, and it is back; its close button puts it
+  away for good.
 - Use a clean macOS user session with a disposable vault and synthetic inputs.
   Exercise the installed daemon at its stable path through its LaunchAgent.
   Record which executable macOS attributes Microphone, Screen Recording and
@@ -773,6 +785,22 @@ and an internal-testing distribution first. Record supported OS versions and
 device classes, migration behavior and a recovery strategy; mobile storefronts
 may require a replacement release rather than an immediate downgrade. Verify
 current platform/store requirements when that release is implemented.
+
+### Widgets on an iPhone
+
+`scripts/store/ios/build.sh` builds with `--without-widgets`, because its one
+provisioning profile covers only the app. Before a store build can carry the
+widget:
+
+1. In the Apple developer account, register the App Group
+   `group.dev.leptoskit.quant`, turn on App Groups for `dev.leptoskit.quant`,
+   and register the identifier `dev.leptoskit.quant.widgets` with the same
+   group ([Apple's steps](https://developer.apple.com/help/account/identifiers/register-an-app-group/)).
+2. Make a distribution profile for each identifier. The Leptoskit CLI refuses
+   manual signing with widgets, so this also needs support there for a second
+   profile, or automatic signing.
+3. Allow the App Group in `scripts/store/ios/verify.sh`, which now rejects any
+   entitlement it does not name, and check the extension's own signature.
 
 ### Android and Wear OS bundle verification
 

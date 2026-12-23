@@ -1,5 +1,8 @@
 import AppKit
 import LeptosKitBridge
+#if canImport(LeptosKitHomeWidgets)
+import LeptosKitHomeWidgets
+#endif
 
 // The resident core in quant_service: the daemon worker and the menu-bar item.
 @_silgen_name("quant_desktop_start")
@@ -12,6 +15,12 @@ private func quantDesktopNextIsPanel()
 /// Whether the panel is down.
 @_silgen_name("quant_desktop_panel")
 private func quantDesktopPanel(_ open: Bool)
+/// How to show the widget the core draws. The bytes are only good for the call.
+@_silgen_name("quant_desktop_widget")
+private func quantDesktopWidget(_ publish: @convention(c) (UnsafePointer<UInt8>, Int) -> Void)
+/// A button in the widget was pressed, so many seconds ago.
+@_silgen_name("quant_desktop_widget_press")
+private func quantDesktopWidgetPress(_ button: UnsafePointer<CChar>, _ age: UInt32)
 
 /// whelmo is a desktop app that also lives in the menu bar. The status item and
 /// everything that talks to the daemon are native Rust, started here at launch.
@@ -65,6 +74,7 @@ final class MacApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
             ?? FileManager.default.temporaryDirectory
         let cache = caches.appendingPathComponent(Bundle.main.bundleIdentifier ?? "Quant")
+        DesktopWidget.start()
         guard quantDesktopStart(cache.path) == 0 else {
             fail(CocoaError(.featureUnsupported), title: "whelmo couldn't start")
             return
@@ -287,6 +297,44 @@ enum StatusItem {
     private static func button(in view: NSView) -> NSButton? {
         (view as? NSButton) ?? view.subviews.lazy.compactMap(button).first
     }
+}
+
+/// The widget on the desktop. The core draws it and knows what its buttons do;
+/// this hands the picture to the system and the presses back. A build without
+/// widgets, such as the preview or the Mac App Store's, has no host to ask.
+@MainActor
+enum DesktopWidget {
+    #if canImport(LeptosKitHomeWidgets)
+    private static let host = LeptosKitWidgetHost()
+
+    static func start() {
+        guard let host else { return }
+        // Only ever called on the main thread, where the core lives.
+        quantDesktopWidget { bytes, count in
+            let picture = Data(bytes: bytes, count: count)
+            MainActor.assumeIsolated { DesktopWidget.show(picture) }
+        }
+        Task {
+            do {
+                while true {
+                    let press = try await host.nextPress()
+                    let age = min(max(0, -press.at.timeIntervalSinceNow), 86_400)
+                    quantDesktopWidgetPress(press.button, UInt32(age))
+                }
+            } catch {
+                NSLog("quant: the widget's buttons stopped working: %@", error.localizedDescription)
+            }
+        }
+    }
+
+    private static func show(_ picture: Data) {
+        do { try host?.publish(picture) } catch {
+            NSLog("quant: the widget was not updated: %@", error.localizedDescription)
+        }
+    }
+    #else
+    static func start() {}
+    #endif
 }
 
 /// The quick panel: a small view of the app that slides down from the menu bar

@@ -25,6 +25,7 @@ publish = false
 quant_model = { path = "crates/quant_model" }
 quant_phone = { path = "crates/quant_phone" }
 quant_service = { path = "crates/quant_service" }
+quant_widgets = { path = "crates/quant_widgets", default-features = false }
 # LeptosKit publishes every crate in lockstep, so one exact version pins the
 # whole SDK. scripts/update-leptoskit.py moves it; every `leptoskit*` entry
 # below follows the same version.
@@ -40,6 +41,7 @@ leptoskit_plugin_battery = { version = "=0.5.1" }
 leptoskit_plugin_ble = { version = "=0.5.1" }
 leptoskit_plugin_device_keys = { version = "=0.5.1" }
 leptoskit_plugin_health = { version = "=0.5.1" }
+leptoskit_plugin_home_widgets = { version = "=0.5.1" }
 leptoskit_plugin_location = { version = "=0.5.1" }
 leptoskit_plugin_menu = { version = "=0.5.1" }
 leptoskit_plugin_notifications = { version = "=0.5.1", default-features = false }

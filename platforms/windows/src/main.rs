@@ -82,6 +82,9 @@ mod application {
 			panel: None,
 			development: None,
 		};
+		if window::is_panel_pinned() {
+			app.show_panel(None)?;
+		}
 		let background = std::env::args().any(|argument| argument == window::BACKGROUND);
 		if !(background && window::has_item()) {
 			app.open_window()?;
@@ -156,13 +159,14 @@ mod application {
 				for request in window::poll() {
 					match request {
 						Request::Open => {
-							self.close_panel();
+							self.dismiss_panel();
 							self.open_window()?;
 						}
 						Request::Panel(item) => self.toggle_panel(item)?,
-						Request::ClosePanel => self.close_panel(),
+						Request::ClosePanel => self.dismiss_panel(),
+						Request::Pin(on) => self.pin_panel(on)?,
 						Request::Menu => {
-							self.close_panel();
+							self.dismiss_panel();
 							self.shell.show_menu();
 						}
 						Request::Settle => {}
@@ -225,6 +229,15 @@ mod application {
 				self.close_panel();
 				return Ok(());
 			}
+			self.show_panel(item)?;
+			if let Some(guest) = &self.panel {
+				shell::bring_forward(&guest.window);
+			}
+			Ok(())
+		}
+
+		/// Show the panel beside the tray icon or, pinned, where it was left.
+		fn show_panel(&mut self, item: Option<Anchor>) -> runtime::AppResult<()> {
 			window::set_panel_open(true);
 			if self.panel.is_none() {
 				let guest = self.start(Surface::Panel, "whelmo quick panel", PANEL_SIZE)?;
@@ -232,18 +245,45 @@ mod application {
 				self.panel = Some(guest);
 			}
 			if let Some(guest) = &self.panel {
+				// It may still have the title bar it was pinned with.
+				shell::pin(&guest.window, false)?;
 				shell::hang(&guest.window, item, PANEL_SIZE)?;
+				if window::is_panel_pinned() {
+					shell::pin(&guest.window, true)?;
+					if let Some(place) = window::panel_place() {
+						shell::put_back(&guest.window, place)?;
+					}
+				}
 				guest.window.show();
-				shell::bring_forward(&guest.window);
 			}
 			Ok(())
 		}
 
+		/// Keep the panel on the screen, or let it go again.
+		fn pin_panel(&self, on: bool) -> runtime::AppResult<()> {
+			window::set_panel_pinned(on);
+			if let Some(guest) = &self.panel {
+				shell::pin(&guest.window, on)?;
+			}
+			Ok(())
+		}
+
+		/// The person turned to something else, so put the panel away unless
+		/// it is pinned.
+		fn dismiss_panel(&self) {
+			if !window::is_panel_pinned() {
+				self.close_panel();
+			}
+		}
+
+		/// Put the panel away, which also lets go of a pinned one: it hangs
+		/// from the tray icon the next time.
 		fn close_panel(&self) {
 			if let Some(guest) = &self.panel
 				&& shell::is_visible(&guest.window)
 			{
 				shell::hide(&guest.window);
+				window::set_panel_pinned(false);
 				window::set_panel_open(false);
 			}
 		}
