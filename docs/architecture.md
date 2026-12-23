@@ -141,8 +141,8 @@ and buffers across retries. `drain_with_budget` can reduce these limits, includi
 a zero-duration pause while the phone is too hot. It cannot raise the ceilings.
 
 The phone's service honors `Delivered::yielded`: it sends one budgeted burst,
-then waits at least a minute before the next, however often it is woken, so it
-never drains in a tight loop. Normal uploads can follow the
+then waits at least a minute before the next (ten seconds while the phone is
+charging), however often it is woken, so it never drains in a tight loop. Normal uploads can follow the
 five-minute recorder boundary or a connectivity event. Motion samples should
 be batched; use low-rate orientation or OS activity APIs, and increase sampling
 only for a feature that needs it. The OS thermal and low-power signals still

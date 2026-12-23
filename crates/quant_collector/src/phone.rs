@@ -401,6 +401,11 @@ impl PowerMonitor {
 		})
 	}
 
+	/// Whether the phone was charging, or full and still plugged in.
+	pub fn on_external_power(&self) -> bool {
+		on_external_power(self.battery)
+	}
+
 	/// How much upload work the phone can afford in its latest state.
 	pub fn budget(&self) -> UploadBudget {
 		UploadBudget::for_power(self.battery, self.thermal)
@@ -464,6 +469,15 @@ fn power_record(device: DeviceId, at: Timestamp, state: PowerState, level: Optio
 	record
 }
 
+fn on_external_power(battery: Option<battery::Snapshot>) -> bool {
+	battery.is_some_and(|snapshot| {
+		matches!(
+			snapshot.state,
+			battery::State::Charging | battery::State::Full | battery::State::NotCharging
+		)
+	})
+}
+
 impl UploadBudget {
 	/// The budget a phone can afford given its battery and thermal state.
 	///
@@ -487,12 +501,7 @@ impl UploadBudget {
 			};
 		}
 		let low_power = battery.and_then(|snapshot| snapshot.power_save) == Some(true);
-		let on_power = battery.is_some_and(|snapshot| {
-			matches!(
-				snapshot.state,
-				battery::State::Charging | battery::State::Full | battery::State::NotCharging
-			)
-		});
+		let on_power = on_external_power(battery);
 		let low_battery = !on_power
 			&& battery
 				.and_then(|snapshot| snapshot.charge)

@@ -1019,6 +1019,16 @@ to verify an integrated candidate. Any future network listener needs HTTPS.
   via `quant_inbox`, fetched the measured values via `quant_series`, persisted
   its reply via `quant_inbox_answer`, and the reply appeared in the app. Prior
   desktop QR and Android `quant://link` acceptance were independently verified.
+- **Health store evidence:** the compiled phone screen, against a made-up
+  health store and a disposable vault, imports older history once however it is
+  interrupted, delivers what the store announces, and counts a walk recorded by
+  several sources once (`cargo test -p quant_phone --test wearable` with
+  `QUANT_PHONE_TEST_WASM`, and `cargo test -p quant_store`). No real Apple
+  Health, Health Connect or watch has been read. Work through
+  [the device checks](health.md#check-it-on-your-own-devices) on the exact
+  candidate and record the phone, watch and system versions. iPhone wake-ups,
+  Wear OS 6 heart rate and Huawei health reading also need the first Leptoskit
+  release after 0.5.1.
 - **Open gates (no publication):** on-device iOS (simulator and physical
   iPhone), physical-device battery, thermal, and OS permission measurements, and
   release signing/store gates remain open.

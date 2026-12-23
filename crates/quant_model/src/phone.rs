@@ -297,6 +297,10 @@ pub struct Snapshot {
 	/// Stable device id string of this phone or watch.
 	#[serde(default)]
 	pub device_id: Option<String>,
+	/// How far back older health data has been read, such as "Older data read
+	/// back to 3 Mar 2024".
+	#[serde(default)]
+	pub health_history: Option<String>,
 }
 
 /// How this phone stands with the vault.
@@ -792,13 +796,39 @@ pub enum Command {
 	/// [`ReplyData::UsageRange`], or no data when there is nothing to read
 	/// yet.
 	UsagePlan,
-	/// Ask for the next health-store window and saved changes token. Answers
-	/// [`ReplyData::HealthWindow`].
+	/// Ask where following the health store left off. Answers
+	/// [`ReplyData::HealthPlan`].
 	HealthPlan,
-	/// Persist the latest opaque health-store incremental sync token.
-	SetHealthToken {
-		/// Next token from `Health::changes_token` / `Health::changes`.
+	/// Follow the health store's changes for `types` from now on, and start
+	/// reading older data for the types among them that are new.
+	FollowHealth {
+		/// The token from `Health::changes_token`, or none where the store
+		/// keeps no list of changes and stretches of time are read instead.
 		token: Option<String>,
+		/// The data types the token covers, as the health plugin's mask.
+		types: u32,
+		/// The `now_ms` of the plan this follows, which is where the older
+		/// data ends.
+		now_ms: i64,
+	},
+	/// Ask which stretch of older health data to read next. Answers
+	/// [`ReplyData::HealthHistory`], [`ReplyData::HealthHistoryLater`], or no
+	/// data when nothing is left.
+	HealthHistoryPlan {
+		/// The data types that may be read, as the health plugin's mask.
+		types: u32,
+		/// Whether the store shows data of any age. Health Connect stops 30
+		/// days before access was given unless past data is allowed too.
+		full: bool,
+	},
+	/// Note that a planned stretch of older health data was read and stored.
+	HealthHistoryRead {
+		/// The health plugin's data type code.
+		data_type: u32,
+		/// Where the stretch began, in Unix milliseconds.
+		since_ms: i64,
+		/// How many samples it held.
+		samples: u64,
 	},
 	/// Advance the windowed health-store watermark to `until_ms` after a
 	/// windowed read completes.
@@ -930,15 +960,30 @@ pub enum ReplyData {
 		/// To, exclusive.
 		until_ms: i64,
 	},
-	/// The next health-store read window and incremental changes token.
-	HealthWindow {
+	/// Where following the health store left off. Without a token that still
+	/// works, `since_ms..now_ms` is what has to be read by time instead.
+	HealthPlan {
+		/// When the store was last followed; `now_ms` before the first time.
+		since_ms: i64,
+		/// Now. The screen has no clock of its own.
+		now_ms: i64,
+		/// Previously persisted incremental sync token, when available.
+		token: Option<String>,
+		/// The data types followed so far, as the health plugin's mask.
+		types: u32,
+	},
+	/// The stretch of older health data to read next, in Unix milliseconds.
+	HealthHistory {
+		/// The health plugin's data type code.
+		data_type: u32,
 		/// From, inclusive.
 		since_ms: i64,
 		/// To, exclusive.
 		until_ms: i64,
-		/// Previously persisted incremental sync token, when available.
-		token: Option<String>,
 	},
+	/// Older health data is left, but the phone is hot or has many readings
+	/// to deliver first.
+	HealthHistoryLater,
 	/// The saved `quant://link?...` URI to push to a paired watch.
 	PairLink {
 		/// Pairing link URI.
