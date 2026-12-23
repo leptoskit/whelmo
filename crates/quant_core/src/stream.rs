@@ -180,6 +180,31 @@ impl StreamId {
 	pub fn as_str(&self) -> &str {
 		&self.name
 	}
+
+	/// Whether samples are amounts that add up over time, such as steps, and
+	/// that a phone and a watch both count when they go on the same walk.
+	///
+	/// Each source of such a stream records to a child of its own (see
+	/// [`Self::from_source`]) or on its own device, and totals take one
+	/// source's count for each stretch of time.
+	pub fn adds_up(&self) -> bool {
+		const AMOUNTS: [&str; 4] = [
+			"health.active_calories",
+			"health.distance",
+			"health.floors",
+			"health.steps",
+		];
+		AMOUNTS.iter().any(|amount| {
+			self.name
+				.strip_prefix(amount)
+				.is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
+		})
+	}
+
+	/// The child of this stream that holds what one source recorded.
+	pub fn from_source(&self, source: &str) -> Result<Self, CoreError> {
+		Self::new(format!("{}.{source}", self.name))
+	}
 }
 
 impl fmt::Display for StreamId {
@@ -318,7 +343,7 @@ pub fn builtin_streams() -> Vec<StreamSpec> {
 			.summarise_by(&["app"]),
 			StreamSpec::event(
 				"audio.transcript",
-				"A transcribed span of speech heard by a device microphone.",
+				"A transcribed span of speech, heard by a microphone or played by the computer.",
 			)
 			.media_hours(24)
 			.summarise_by(&["source", "speaker"])
@@ -490,6 +515,13 @@ pub fn builtin_streams() -> Vec<StreamSpec> {
 			StreamSpec::event("location.visit", "A stay at one place.")
 				.summarise_by(&["place"])
 				.sensitive(&[Class::Location]),
+			StreamSpec::event(
+				"location.trip",
+				"A journey between two places: how (walking, cycling, car, train, plane), and how \
+				 far in metres.",
+			)
+			.summarise_by(&["mode"])
+			.sensitive(&[Class::Location]),
 			StreamSpec::series(
 				"device.battery",
 				&[("level", "%")],
@@ -643,7 +675,7 @@ mod tests {
 		] {
 			assert_eq!(classes(health), vec![Class::Health], "{health}");
 		}
-		for location in ["location.fix", "location.visit"] {
+		for location in ["location.fix", "location.visit", "location.trip"] {
 			assert_eq!(classes(location), vec![Class::Location], "{location}");
 		}
 		for others in [
@@ -660,6 +692,19 @@ mod tests {
 		// Phone power and screen state say nothing about health or place.
 		assert!(classes("device.power").is_empty());
 		assert!(classes("screen.frame").is_empty());
+	}
+
+	#[test]
+	fn amounts_and_their_sources_add_up() {
+		let steps = StreamId::new("health.steps").unwrap();
+		assert!(steps.adds_up());
+		let watch = steps.from_source("watch").unwrap();
+		assert_eq!(watch.as_str(), "health.steps.watch");
+		assert!(watch.adds_up());
+		assert!(steps.from_source("My Watch").is_err());
+		for other in ["health.heart_rate", "health.steps_goal", "motion.posture"] {
+			assert!(!StreamId::new(other).unwrap().adds_up(), "{other}");
+		}
 	}
 
 	#[test]

@@ -13,6 +13,9 @@ class so agents approved with `--deny health` never see biometric data.
 > [deployment plan](deployment-plan.md#10-gates-for-future-product-web-and-mobile-releases)
 > pass.
 
+[Health data](health.md) covers the health store on the phone, which is how
+most watches reach whelmo, and how to check each route on your own devices.
+
 ## Supported wearable targets
 
 | Device family | whelmo target | Host directory | Sensors & APIs |
@@ -70,7 +73,7 @@ recording status while the device is locked.
 | `health.spo2` | series (`percent`) | `health:write` | Watch SpO2, Health store, BLE `0x2A5E`/`0x2A5F` |
 | `health.skin_temperature` | series (`celsius`) | `health:write` | Watch wrist temp, Health store, BLE `0x2A1C` |
 | `health.respiratory_rate` | series (`breaths_per_min`) | `health:write` | Health store |
-| `health.steps` | series (`steps`) | `health:write` | Watch passive steps, Health store, pedometer deltas |
+| `health.steps` | series (`steps`) | `health:write` | Watch passive steps, Health store, pedometer deltas; each source in [a stream of its own](health.md#a-walk-is-counted-once) |
 | `health.floors` | series (`floors`) | `health:write` | Watch / Health store |
 | `health.active_calories` | series (`kcal`) | `health:write` | Watch / Health store |
 | `health.distance` | series (`meters`) | `health:write` | Watch / Health store |

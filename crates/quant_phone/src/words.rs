@@ -8,6 +8,8 @@ use quant_core::Family;
 use quant_model::phone::Link;
 use quant_model::phone::Storage;
 
+use crate::history::Progress;
+
 /// The status line.
 pub fn headline(link: &Link, storage: &Storage, collecting: bool, waiting: u64) -> String {
 	if let Storage::Failed { .. } = storage {
@@ -67,6 +69,23 @@ fn host(url: &str) -> &str {
 /// A time of day, "15:30".
 pub fn clock(at: Timestamp, tz: &TimeZone) -> String {
 	at.to_zoned(tz.clone()).strftime("%H:%M").to_string()
+}
+
+/// How far back older health data has been read.
+pub fn health_history(progress: Progress, tz: &TimeZone) -> Option<String> {
+	Some(match progress {
+		Progress::Reading(from_ms) => {
+			let from = Timestamp::from_millisecond(from_ms).ok()?;
+			format!(
+				"Older data read back to {}",
+				from.to_zoned(tz.clone()).strftime("%-d %b %Y")
+			)
+		}
+		Progress::Done { full: true } => "All older data read".to_owned(),
+		Progress::Done { full: false } => {
+			"Read from 30 days before you allowed it. Allow past data to go further back".to_owned()
+		}
+	})
 }
 
 /// A stream's short name: `health.resting_heart_rate` reads "Resting heart

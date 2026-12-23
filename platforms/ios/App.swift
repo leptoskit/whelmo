@@ -6,8 +6,25 @@ import LeptosKitAppShortcuts
 #if canImport(LeptosKitBackground)
 import LeptosKitBackground
 #endif
+#if canImport(LeptosKitHealth)
+import LeptosKitHealth
+#endif
 #if canImport(LeptosKitNotifications)
 import LeptosKitNotifications
+#endif
+
+#if canImport(LeptosKitHealth)
+/// Lets this host build with SDK 0.5.1, whose health plugin can't be woken
+/// yet. The plugin's own `registerLaunchHandlers()` wins over this one as soon
+/// as it has it; then this can go.
+@MainActor
+private protocol HealthLaunchHandlers {}
+
+extension HealthLaunchHandlers {
+    static func registerLaunchHandlers() {}
+}
+
+extension HealthPlugin: HealthLaunchHandlers {}
 #endif
 
 // The host leptoskit generates for iOS apps (its native/templates/App.swift),
@@ -37,6 +54,11 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
     ) -> Bool {
         excludeAppDataFromBackup()
+        #if canImport(LeptosKitHealth)
+        // HealthKit can start the app to tell it about new data, and looks for
+        // the queries that are set up by the time launch finishes.
+        HealthPlugin.registerLaunchHandlers()
+        #endif
         if let url = launchOptions?[.url] as? URL {
             QuantLinkPlugin.claim(url)
         }
@@ -168,7 +190,13 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
     private func installController(in window: UIWindow) {
         do {
-            window.rootViewController = try applicationController()
+            let controller = try applicationController()
+            // The host keeps the screen above the home indicator; what shows
+            // below it is this view. It is night, as the launch screen is,
+            // until leptoskit colours it to match the first screen.
+            controller.view.backgroundColor = UIColor(
+                red: 14 / 255, green: 12 / 255, blue: 36 / 255, alpha: 1)
+            window.rootViewController = controller
         } catch {
             NativeLog.error(NativeLog.bridge, "cannot start the app", error)
             let controller = UIViewController()

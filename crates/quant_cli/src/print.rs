@@ -368,11 +368,10 @@ pub fn history(history: &History) {
 				.as_deref()
 				.or(record.text.as_deref())
 				.unwrap_or_default();
-			let app = record
-				.data
-				.get("app")
-				.and_then(|v| v.as_str())
-				.unwrap_or_default();
+			let named = |key: &str| record.data.get(key).and_then(|v| v.as_str());
+			let app = named("app").unwrap_or_default();
+			// A place or a journey is worth its line even without text.
+			let place = named("place").or_else(|| named("mode")).unwrap_or_default();
 			let _ = writeln!(
 				out,
 				"{}  {}  {:<18} {:<12} {}",
@@ -380,7 +379,7 @@ pub fn history(history: &History) {
 				local(record.start, tz),
 				record.stream,
 				short(app, 12),
-				short(text, 70)
+				short(if text.is_empty() { place } else { text }, 70)
 			);
 		}
 		if history.records.is_empty() {
@@ -408,11 +407,17 @@ pub fn series(series: &Series) {
 		for bucket in &series.buckets {
 			let _ = write!(out, "{}", local(bucket.start, tz));
 			for (name, s) in &bucket.channels {
-				let _ = write!(
-					out,
-					"  {name} {:.1} ({:.1}–{:.1}, n={})",
-					s.mean, s.min, s.max, s.count
-				);
+				let _ = if series.stream.adds_up() {
+					#[expect(clippy::cast_precision_loss, reason = "sample counts are small")]
+					let total = s.mean * s.count as f64;
+					write!(out, "  {name} {total:.0} in total (n={})", s.count)
+				} else {
+					write!(
+						out,
+						"  {name} {:.1} ({:.1}–{:.1}, n={})",
+						s.mean, s.min, s.max, s.count
+					)
+				};
 			}
 			let _ = writeln!(out);
 		}

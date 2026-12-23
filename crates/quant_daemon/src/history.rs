@@ -10,6 +10,7 @@ use jiff::SignedDuration;
 use jiff::Timestamp;
 use quant_api::ForgetRequest;
 use quant_api::HISTORY_HIDDEN;
+use quant_api::HISTORY_SPEECH_LIMIT;
 use quant_api::HISTORY_TEXT_LIMIT;
 use quant_api::History;
 use quant_api::HistoryDevice;
@@ -195,8 +196,13 @@ fn selector<'a>(
 
 /// The owner's own record, unredacted, with its text cut short.
 fn served(mut record: Record, snippet: Option<String>) -> ServedRecord {
+	let limit = if record.stream.as_str().starts_with("audio.") {
+		HISTORY_SPEECH_LIMIT
+	} else {
+		HISTORY_TEXT_LIMIT
+	};
 	if let Some(text) = &mut record.text
-		&& let Some((cut, _)) = text.char_indices().nth(HISTORY_TEXT_LIMIT)
+		&& let Some((cut, _)) = text.char_indices().nth(limit)
 	{
 		text.truncate(cut);
 		text.push('…');

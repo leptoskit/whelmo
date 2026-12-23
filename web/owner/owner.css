@@ -41,6 +41,10 @@ p, h1, h2, dl, dd, ul { margin: 0; }
   font-weight: 650;
 }
 
+/* The logo file keeps a quarter of its width clear on each side, for the
+   splash screen. Pull it back so the mark lines up with the page. */
+.brand img { margin: -.75rem; }
+
 .local {
   color: var(--muted);
   font: 0.78rem ui-monospace, monospace;
@@ -133,6 +137,10 @@ button:disabled { opacity: .65; cursor: wait; }
   line-height: 1.5;
 }
 
+/* An empty notice stays in the page, so a screen reader hears it fill. The
+   card gives up the gap above it, which would show as extra padding. */
+.sign-in:has(> .notice:empty) { padding-bottom: calc(clamp(1rem, 4vw, 2rem) - .8rem); }
+
 .boot { margin: 3rem auto; width: min(100% - 3rem, 68rem); color: var(--muted); }
 
 .dashboard { padding-top: clamp(2rem, 7vw, 5rem); }
@@ -178,6 +186,10 @@ button:disabled { opacity: .65; cursor: wait; }
   padding-top: .9rem;
   border-top: 1px solid var(--line);
 }
+
+/* The daemon names sources and reasons in lower case. */
+.sources li strong { display: block; }
+.sources li :is(strong, p)::first-letter { text-transform: uppercase; }
 
 .source-count, .metadata dd { font: .85rem/1.5 ui-monospace, monospace; }
 

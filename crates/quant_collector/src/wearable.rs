@@ -5,6 +5,8 @@
 //! batches are stored by content hash, so overlapping queries, crash replays,
 //! or duplicate companion deliveries store each measurement once.
 
+use std::collections::BTreeMap;
+
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use jiff::SignedDuration;
@@ -50,6 +52,22 @@ fn stream(name: &str) -> StreamId {
 
 fn timestamp(ms: i64) -> Result<Timestamp, SinkError> {
 	Timestamp::from_millisecond(ms).map_err(SinkError::from_display)
+}
+
+/// Samples of the amounts a health store holds, by the source that counted
+/// them, since a phone and a watch both count the same walk.
+type AmountsBySource = BTreeMap<String, Vec<(i64, f64)>>;
+
+/// Names a health store's source in a stream id. A digest, because the store's
+/// own names can hold the owner's.
+fn health_source(source: &health::Source) -> String {
+	let mut hash = blake3::Hasher::new_derive_key("quant health source v1");
+	for part in [&source.app_id, &source.app_name, &source.device] {
+		let part = part.as_deref().unwrap_or_default();
+		hash.update(&(part.len() as u64).to_le_bytes());
+		hash.update(part.as_bytes());
+	}
+	format!("store_{}", &hash.finalize().to_hex()[..8])
 }
 
 fn record_id(kind: &str, device: DeviceId, parts: &[&[u8]]) -> RecordId {
@@ -192,13 +210,13 @@ impl Spool {
 		let mut rhr_points: Vec<(i64, f64)> = Vec::new();
 		let mut hrv_rmssd_points: Vec<(i64, f64)> = Vec::new();
 		let mut hrv_sdnn_points: Vec<(i64, f64)> = Vec::new();
-		let mut step_points: Vec<(i64, f64)> = Vec::new();
+		let mut step_points = AmountsBySource::new();
 		let mut spo2_points: Vec<(i64, f64)> = Vec::new();
 		let mut resp_points: Vec<(i64, f64)> = Vec::new();
 		let mut temp_points: Vec<(i64, f64)> = Vec::new();
-		let mut cal_points: Vec<(i64, f64)> = Vec::new();
-		let mut dist_points: Vec<(i64, f64)> = Vec::new();
-		let mut floor_points: Vec<(i64, f64)> = Vec::new();
+		let mut cal_points = AmountsBySource::new();
+		let mut dist_points = AmountsBySource::new();
+		let mut floor_points = AmountsBySource::new();
 
 		for sample in samples {
 			if sample.start_ms <= 0 || sample.end_ms < sample.start_ms {
@@ -237,7 +255,10 @@ impl Spool {
 					}
 				}
 				health::Value::Steps { count } => {
-					step_points.push((sample.start_ms, *count as f64));
+					step_points
+						.entry(health_source(&sample.source))
+						.or_default()
+						.push((sample.start_ms, *count as f64));
 				}
 				health::Value::OxygenSaturation { percent } => {
 					if percent.is_finite() && (0.0..=100.0).contains(percent) {
@@ -262,21 +283,30 @@ impl Spool {
 				}
 				health::Value::ActiveCalories { kilocalories } => {
 					if kilocalories.is_finite() && *kilocalories >= 0.0 {
-						cal_points.push((sample.start_ms, *kilocalories));
+						cal_points
+							.entry(health_source(&sample.source))
+							.or_default()
+							.push((sample.start_ms, *kilocalories));
 					} else {
 						report.skipped += 1;
 					}
 				}
 				health::Value::Distance { meters } => {
 					if meters.is_finite() && *meters >= 0.0 {
-						dist_points.push((sample.start_ms, *meters));
+						dist_points
+							.entry(health_source(&sample.source))
+							.or_default()
+							.push((sample.start_ms, *meters));
 					} else {
 						report.skipped += 1;
 					}
 				}
 				health::Value::FloorsClimbed { floors } => {
 					if floors.is_finite() && *floors >= 0.0 {
-						floor_points.push((sample.start_ms, *floors));
+						floor_points
+							.entry(health_source(&sample.source))
+							.or_default()
+							.push((sample.start_ms, *floors));
 					} else {
 						report.skipped += 1;
 					}
@@ -362,8 +392,6 @@ impl Spool {
 			&mut batches,
 		)?;
 		report.stored +=
-			collect_scalar_series(device, "health.steps", "steps", step_points, &mut batches)?;
-		report.stored +=
 			collect_scalar_series(device, "health.spo2", "percent", spo2_points, &mut batches)?;
 		report.stored += collect_scalar_series(
 			device,
@@ -379,27 +407,22 @@ impl Spool {
 			temp_points,
 			&mut batches,
 		)?;
-		report.stored += collect_scalar_series(
-			device,
-			"health.active_calories",
-			"kcal",
-			cal_points,
-			&mut batches,
-		)?;
-		report.stored += collect_scalar_series(
-			device,
-			"health.distance",
-			"meters",
-			dist_points,
-			&mut batches,
-		)?;
-		report.stored += collect_scalar_series(
-			device,
-			"health.floors",
-			"floors",
-			floor_points,
-			&mut batches,
-		)?;
+		for (name, channel, sources) in [
+			("health.steps", "steps", step_points),
+			("health.active_calories", "kcal", cal_points),
+			("health.distance", "meters", dist_points),
+			("health.floors", "floors", floor_points),
+		] {
+			for (source, points) in sources {
+				report.stored += collect_scalar_series(
+					device,
+					&format!("{name}.{source}"),
+					channel,
+					points,
+					&mut batches,
+				)?;
+			}
+		}
 		self.insert_series_batches(&batches)?;
 
 		Ok(report)
@@ -601,25 +624,30 @@ impl Spool {
 			temp_points,
 			&mut batches,
 		)?;
-		report.stored +=
-			collect_scalar_series(device, "health.steps", "steps", step_points, &mut batches)?;
 		report.stored += collect_scalar_series(
 			device,
-			"health.floors",
+			"health.steps.wrist",
+			"steps",
+			step_points,
+			&mut batches,
+		)?;
+		report.stored += collect_scalar_series(
+			device,
+			"health.floors.wrist",
 			"floors",
 			floor_points,
 			&mut batches,
 		)?;
 		report.stored += collect_scalar_series(
 			device,
-			"health.active_calories",
+			"health.active_calories.wrist",
 			"kcal",
 			cal_points,
 			&mut batches,
 		)?;
 		report.stored += collect_scalar_series(
 			device,
-			"health.distance",
+			"health.distance.wrist",
 			"meters",
 			dist_points,
 			&mut batches,
@@ -695,7 +723,7 @@ impl Spool {
 		let mut batches = Vec::with_capacity(1);
 		let stored = collect_scalar_series(
 			device,
-			"health.steps",
+			"health.steps.pedometer",
 			"steps",
 			vec![(at.as_millisecond(), steps as f64)],
 			&mut batches,
