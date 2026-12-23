@@ -83,11 +83,7 @@ fn perform(request: Request) {
 			// long as it shows.
 			send(sel!(showQuantMenu:), unsafe { menu.as_ref() });
 		}
-		Request::Quit => {
-			if let Some(main) = MainThreadMarker::new() {
-				NSApplication::sharedApplication(main).terminate(None);
-			}
-		}
+		Request::Quit => send(sel!(quitQuant:), None),
 	}
 }
 

@@ -13,11 +13,12 @@ private func quantDesktopNextIsPanel()
 @_silgen_name("quant_desktop_panel")
 private func quantDesktopPanel(_ open: Bool)
 
-/// whelmo lives in the menu bar. The status item and everything that talks to
-/// the daemon are native Rust, started here at launch. The "Open whelmo"
-/// window and the panel that drops down from the item each show a leptoskit
-/// guest, created the first time it opens, so an app that stays in the menu
-/// bar never loads one.
+/// whelmo is a desktop app that also lives in the menu bar. The status item and
+/// everything that talks to the daemon are native Rust, started here at launch.
+/// The window and the panel that drops down from the item each show a leptoskit
+/// guest, created the first time it opens. Opening whelmo opens the window, and
+/// the Dock shows it for as long as the window is there. Opened at login, it
+/// stays in the menu bar and loads neither.
 @main
 @MainActor
 final class MacApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
@@ -33,6 +34,9 @@ final class MacApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// is made by the core, which a preview never starts.
     private var previewItem: NSStatusItem?
     private var terminating = false
+    /// `BACKGROUND` in crates/quant_service/src/autostart.rs, which the login
+    /// entry passes.
+    private static let opensQuietly = CommandLine.arguments.contains("--background")
     private static let windowSize = NSSize(width: 860, height: 780)
     /// `window` in crates/quant_app/src/palette.rs.
     fileprivate static let windowColor = NSColor(name: nil) { appearance in
@@ -65,6 +69,7 @@ final class MacApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
             fail(CocoaError(.featureUnsupported), title: "whelmo couldn't start")
             return
         }
+        if !Self.opensQuietly { openQuant(nil) }
         Snapshots.startIfAsked(self)
     }
 
@@ -109,13 +114,22 @@ final class MacApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
     }
 
+    /// Quits, for the panel and the core's menu. The core asks from the main
+    /// queue, and quitting waits for the guests, which close on that queue, so
+    /// it starts from the run loop instead.
+    @objc func quitQuant(_ sender: Any?) {
+        RunLoop.main.perform { MainActor.assumeIsolated { NSApp.terminate(nil) } }
+    }
+
     /// Shows the window, creating it and its guest the first time. The core
     /// sends this action when "Open whelmo…" is chosen, or to ask for the
     /// passphrase.
     @objc func openQuant(_ sender: Any?) {
         quick.close()
         guard let window = window ?? makeWindow() else { return }
-        if !window.isVisible { window.center() }
+        // First, so the window comes forward as a Dock app's does.
+        NSApp.setActivationPolicy(.regular)
+        if !window.isVisible, !window.isMiniaturized { window.center() }
         window.makeKeyAndOrderFront(nil)
         NSApp.activate()
     }
@@ -166,11 +180,13 @@ final class MacApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         alert.runModal()
     }
 
-    /// Closing hides the window. Its guest stays loaded: freeing it would not
-    /// give the memory back, and reopening is then instant.
+    /// Closing hides the window and leaves whelmo in the menu bar, out of the
+    /// Dock. Its guest stays loaded: freeing it would not give the memory back,
+    /// and reopening is then instant.
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         if Self.isPreview { return true }
         sender.orderOut(nil)
+        NSApp.setActivationPolicy(.accessory)
         return false
     }
 
@@ -200,21 +216,27 @@ final class MacApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         return .terminateLater
     }
 
-    /// Key equivalents for the window's text fields; an accessory app never
-    /// shows this menu. It is installed with the window, not at launch: AppKit
-    /// fills an Edit menu with Writing Tools, AutoFill, and Dictation, which
-    /// load several hundred frameworks.
+    /// The menus beside the Apple menu while the window is open, with the key
+    /// equivalents its text fields need. They are installed with the window, not
+    /// at launch: AppKit fills an Edit menu with Writing Tools, AutoFill, and
+    /// Dictation, which load several hundred frameworks.
     private func installMenu() {
         let menu = NSMenu()
         let appItem = NSMenuItem()
         let app = NSMenu()
-        app.addItem(withTitle: "Close Window", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        let name = Self.windowTitle
+        app.addItem(
+            withTitle: "About \(name)", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)),
+            keyEquivalent: ""
+        )
+        app.addItem(.separator())
         if Self.isPreview {
             app.addItem(withTitle: "Quick Panel", action: #selector(togglePanel(_:)), keyEquivalent: "p")
-            app.addItem(
-                withTitle: "Quit whelmo Preview", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"
-            )
+            app.addItem(.separator())
         }
+        app.addItem(withTitle: "Hide \(name)", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        app.addItem(.separator())
+        app.addItem(withTitle: "Quit \(name)", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         appItem.submenu = app
         menu.addItem(appItem)
 
@@ -229,7 +251,18 @@ final class MacApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
         editItem.submenu = edit
         menu.addItem(editItem)
+
+        let windowItem = NSMenuItem()
+        let window = NSMenu(title: "Window")
+        window.addItem(withTitle: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        window.addItem(
+            withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m"
+        )
+        window.addItem(withTitle: "Zoom", action: #selector(NSWindow.performZoom(_:)), keyEquivalent: "")
+        windowItem.submenu = window
+        menu.addItem(windowItem)
         NSApp.mainMenu = menu
+        NSApp.windowsMenu = window
     }
 }
 

@@ -5,7 +5,6 @@
 //! nothing runs at launch unless the owner turns it on.
 
 use leptoskit_plugin_autostart::Autostart;
-use leptoskit_plugin_autostart::Error;
 
 /// The app's identity for the login entry: its bundle identifier.
 ///
@@ -14,7 +13,7 @@ use leptoskit_plugin_autostart::Error;
 /// overwrites or removes the daemon's entry.
 const IDENTITY: &str = "dev.leptoskit.quant";
 
-/// Start in the tray, without the window. The Mac's app always does.
+/// Start in the menu bar or the tray, without the window.
 pub const BACKGROUND: &str = "--background";
 
 /// A login registration for this app, when it can be built.
@@ -28,39 +27,35 @@ fn manager(arguments: Vec<String>) -> Option<Autostart> {
 
 /// The registration this version writes.
 fn current() -> Option<Autostart> {
-	manager(if cfg!(target_os = "macos") {
-		Vec::new()
-	} else {
-		vec![BACKGROUND.to_owned()]
-	})
+	manager(vec![BACKGROUND.to_owned()])
 }
 
-/// The one written before there was a tray icon, which opens the window at
-/// login. It counts as registered until the switch is next used.
-fn earlier() -> Option<Autostart> {
-	(!cfg!(target_os = "macos"))
-		.then(|| manager(Vec::new()))
-		.flatten()
+/// Rewrite the entry of a version that opened without [`BACKGROUND`], which
+/// would now open the window at every login. The entry is only a file or a
+/// registry value, so this never stops an app that it started.
+pub fn renew() {
+	let (Some(current), Some(earlier)) = (current(), manager(Vec::new())) else {
+		return;
+	};
+	if !matches!(earlier.is_registered(), Ok(true)) {
+		return;
+	}
+	if let Err(error) = earlier.disable().and_then(|()| current.enable()) {
+		eprintln!("quant: open at login: {error}");
+		// Opening with the window is better than not opening at all.
+		let _ = earlier.enable();
+	}
 }
 
 /// Whether Quant opens at login, when the system can say. `None` on
 /// platforms without login registration, or when the entry can't be read.
 pub fn is_registered() -> Option<bool> {
-	match current()?.is_registered() {
-		Err(Error::Conflict) => earlier()?.is_registered().ok(),
-		registered => registered.ok(),
-	}
+	current()?.is_registered().ok()
 }
 
 /// Register opening at login, or stop. Returns the state afterwards.
 pub fn set_registered(enabled: bool) -> Option<bool> {
 	let manager = current()?;
-	if let Some(earlier) = earlier()
-		&& matches!(earlier.is_registered(), Ok(true))
-		&& let Err(error) = earlier.disable()
-	{
-		eprintln!("quant: open at login: {error}");
-	}
 	let result = if enabled {
 		manager.enable()
 	} else {

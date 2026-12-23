@@ -545,8 +545,9 @@ machine. The current app plist declares macOS 14 minimum support; either prove
 that version or adjust the declaration before distribution. Advertise only
 architectures whose final packages were tested.
 
-- Before setting up a vault, leave the daemon stopped. Click whelmo in the menu
-  bar, choose **Open whelmo** in the panel, then **Now → Explore sample vault**. Check that **Calls**
+- Before setting up a vault, leave the daemon stopped. Open whelmo from
+  Applications: its window appears, with a Dock icon and menus. Choose
+  **Now → Explore sample vault**. Check that **Calls**
   filters the fictional history and **All activity** restores it. Choose
   **Exit sample** and confirm you return to the offline screen without a
   permission prompt or recording.
@@ -554,9 +555,12 @@ architectures whose final packages were tested.
   pairing work. Touch ID works with the distribution signature, and declined
   authentication leaves a usable passphrase path.
 - The daemon and UI each start correctly after login; toggling UI autostart
-  does not alter the daemon. Closing the window hides it and keeps its guest
-  loaded while the menu-bar service remains available. Quitting UI and stopping
-  capture have clearly tested behavior.
+  does not alter the daemon. At login whelmo shows only its menu-bar icon.
+  Closing the window hides it, takes whelmo out of the Dock and keeps its guest
+  loaded while the menu-bar service remains available. An entry written by an
+  earlier version is renewed at the first start and is quiet from then on.
+  Quitting from the panel, from the icon's menu and with Command-Q each ends the
+  app. Quitting UI and stopping capture have clearly tested behavior.
 - Verify the [panel](desktop.md#what-it-does) on each display, including one
   with a notch and over a full-screen app. It drops down under the item, stays
   inside the screen, and leaves the app in use in front. Save five minutes from
