@@ -92,6 +92,7 @@ pub fn start(config: Config) -> std::io::Result<Handle> {
 		return Ok(handle);
 	}
 	let shared = Arc::new(Shared::default());
+	crate::autostart::renew();
 	let appearance = crate::appearance::load(&crate::appearance::path(&config.identity));
 	#[cfg(any(target_os = "linux", windows))]
 	let pinned = Pinned::load(&config.identity);
@@ -138,7 +139,8 @@ pub fn menu() -> Option<Rc<DesktopMenu>> {
 }
 
 /// Whether the app has an item in the menu bar or the tray, so that it can
-/// be found again with every window closed.
+/// be found again with every window closed. Only Linux and Windows ask.
+#[cfg(not(target_os = "macos"))]
 pub fn has_item() -> bool {
 	CORE.with(|cell| {
 		// Asked while the core is at work, it has one: only the item calls in

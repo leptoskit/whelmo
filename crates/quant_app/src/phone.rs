@@ -2045,7 +2045,9 @@ fn welcome_view(state: &State) -> Element {
 				.class("gap-2")
 				.child(Text("YOUR PRIVATE MEMORY").class(theme::EYEBROW))
 				.child(
-					Text("Measure your life. Keep it yours.")
+					// Broken where it reads well: it does not fit one line on
+					// a phone, and left "yours." alone on the second.
+					Text("Measure your life.\nKeep it yours.")
 						.class(tint!("text-2xl font-bold leading-tight text-ink"))
 						.test_id("welcome"),
 				)
@@ -2699,7 +2701,9 @@ fn pair_view(state: &State) -> Element {
 					View()
 						.child(theme::field(
 							TextInput()
-								.value(link.get_untracked())
+								// Bound, as a phone puts the field's own value back
+								// after every letter.
+								.bind_value(move || link.get())
 								.accessibility_label("Pairing link")
 								.test_id("link")
 								.on_change(move |text: &str| link.set(text.to_owned())),
@@ -2762,6 +2766,7 @@ fn forget_button(state: &State, label: &'static str, class: &'static str) -> Ele
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 struct CollectingPart {
 	sources: Vec<SourceRow>,
+	health_history: Option<String>,
 	collector: Option<String>,
 }
 
@@ -2775,6 +2780,7 @@ fn collecting_card(state: &State) -> Element {
 			vec![snapshot.with(|s| {
 				CollectingPart {
 					sources: s.sources.clone(),
+					health_history: s.health_history.clone(),
 					collector: err,
 				}
 			})]
@@ -2798,14 +2804,20 @@ fn collecting_card(state: &State) -> Element {
 								|| row.readings > 0
 								|| row.problem.is_some()
 						})
-						.map(source_row),
+						.map(|row| {
+							let note = part
+								.health_history
+								.as_deref()
+								.filter(|_| row.source == Source::Health);
+							source_row(row, note)
+						}),
 				)
 		},
 	)
 }
 
 #[cfg(companion_ui)]
-fn source_row(row: &SourceRow) -> Element {
+fn source_row(row: &SourceRow, note: Option<&str>) -> Element {
 	let count = match (row.readings, &row.last) {
 		(0, _) => "Nothing yet".to_owned(),
 		(1, Some(last)) => format!("1 reading · last {last}"),
@@ -2822,7 +2834,12 @@ fn source_row(row: &SourceRow) -> Element {
 					View()
 						.class("flex-1 gap-0.5")
 						.child(Text(row.source.label()).class(theme::LABEL))
-						.child(Text(count).class(theme::CAPTION)),
+						.child(Text(count).class(theme::CAPTION))
+						.children(note.map(|note| {
+							Text(note.to_owned())
+								.class(theme::CAPTION)
+								.test_id("health-history")
+						})),
 				),
 		)
 		.children(
@@ -3116,6 +3133,35 @@ mod tests {
 
 	use super::*;
 
+	/// Types as a phone's keyboard does. The phone puts the field's own value
+	/// back after every letter, so each letter lands on what the field shows.
+	fn type_letters(tester: &mut WidgetTester, state: &State, field: &str, text: &str) {
+		// Built once, as on a phone. The tester builds the screen again after
+		// each event, which would hide a value that does not follow the words.
+		let screen = Screen(state.clone());
+		let input = find(&screen, field).expect("the field is on the screen");
+		let shown = || {
+			let bound = input.bindings().value.as_ref();
+			bound.map_or_else(
+				|| input.props.value.clone().unwrap_or_default(),
+				leptoskit::native::reactive::Binding::read,
+			)
+		};
+		for letter in text.chars() {
+			let next = format!("{}{letter}", shown());
+			tester.enter_text(&Finder::test_id(field), next).unwrap();
+		}
+		assert_eq!(shown(), text, "the field keeps every letter");
+	}
+
+	/// The element with this test id, in a screen that was built once.
+	fn find<'a>(element: &'a Element, test: &str) -> Option<&'a Element> {
+		if element.props.test_id() == Some(test) {
+			return Some(element);
+		}
+		element.children.iter().find_map(|child| find(child, test))
+	}
+
 	fn harness(snapshot: Snapshot) -> (WidgetTester, State, Arc<Mutex<Vec<Action>>>) {
 		let done = Arc::new(Mutex::new(Vec::new()));
 		let log = Arc::clone(&done);
@@ -3243,14 +3289,14 @@ mod tests {
 
 	#[test]
 	fn an_unpaired_phone_asks_for_the_link_and_sends_it() {
-		let (mut tester, _, done) = harness(Snapshot {
+		let (mut tester, state, done) = harness(Snapshot {
 			headline: "Not connected to your vault".into(),
 			collecting: true,
 			sources: rows(0),
 			..Snapshot::default()
 		});
 		tester
-			.get_by_text("Measure your life. Keep it yours.")
+			.get_by_text("Measure your life.\nKeep it yours.")
 			.unwrap();
 		tester.tap(&Finder::test_id("get-started")).unwrap();
 		tester.get_by_text("Connect to your vault").unwrap();
@@ -3263,7 +3309,7 @@ mod tests {
 		assert!(done.lock().unwrap().is_empty());
 
 		let link = "quant://link?addr=192.168.1.4:7717&fp=ab";
-		tester.enter_text(&Finder::test_id("link"), link).unwrap();
+		type_letters(&mut tester, &state, "link", link);
 		tester.tap(&Finder::test_id("connect")).unwrap();
 		assert_eq!(
 			*done.lock().unwrap(),
@@ -3284,7 +3330,7 @@ mod tests {
 
 		tester.tap(&Finder::test_id("back")).unwrap();
 		tester
-			.get_by_text("Measure your life. Keep it yours.")
+			.get_by_text("Measure your life.\nKeep it yours.")
 			.unwrap();
 		assert!(tester.query_by_text("STEP 1 OF 2").unwrap().is_none());
 		assert!(done.lock().unwrap().is_empty());
@@ -3292,7 +3338,7 @@ mod tests {
 
 	#[test]
 	fn androids_back_returns_to_the_welcome_screen_before_it_leaves() {
-		const WELCOME: &str = "Measure your life. Keep it yours.";
+		const WELCOME: &str = "Measure your life.\nKeep it yours.";
 		let (mut tester, state, done) = harness(Snapshot {
 			headline: "Not connected to your vault".into(),
 			collecting: true,
@@ -3326,9 +3372,11 @@ mod tests {
 		tester
 			.get_by_text("Your life, measured. Yours alone.")
 			.unwrap();
+		tester.find(&Finder::test_id("splash")).unwrap();
 
 		state.splash.set(false);
 		tester.pump();
+		assert!(tester.find(&Finder::test_id("splash")).is_err());
 		assert!(
 			tester
 				.query_by_text("Your life, measured. Yours alone.")
@@ -3383,6 +3431,21 @@ mod tests {
 				Action::Command(Command::Collect { enabled: false })
 			]
 		);
+
+		// How far back older health data has been read shows on its source.
+		assert!(
+			tester
+				.query_by_text("All older data read")
+				.unwrap()
+				.is_none()
+		);
+		state.snapshot.set(Snapshot {
+			version: 4,
+			health_history: Some("All older data read".into()),
+			..ready()
+		});
+		tester.pump();
+		tester.get_by_text("All older data read").unwrap();
 
 		// A new snapshot rebuilds the cards it changes.
 		state.snapshot.set(Snapshot {
@@ -4082,9 +4145,12 @@ mod tests {
 		tester.get_by_text("To: Health Coach").unwrap();
 
 		// Type a question, switch to Phone and back: recipient + draft survive!
-		tester
-			.enter_text(&Finder::test_id("ask-question"), "How was my heart rate?")
-			.unwrap();
+		type_letters(
+			&mut tester,
+			&state,
+			"ask-question",
+			"How was my heart rate?",
+		);
 		tester.tap(&Finder::test_id("tab-phone")).unwrap();
 		tester.tap(&Finder::test_id("tab-ask")).unwrap();
 		assert_eq!(
@@ -4436,7 +4502,7 @@ mod tests {
 		tester.tap(&Finder::test_id("exit-sample-vault")).unwrap();
 		assert!(!state.in_sample_vault());
 		tester
-			.get_by_text("Measure your life. Keep it yours.")
+			.get_by_text("Measure your life.\nKeep it yours.")
 			.unwrap();
 		assert!(tester.query_by_text("SAMPLE DATA").unwrap().is_none());
 		assert!(tester.query_by_text("Sample Ask").unwrap().is_none());
@@ -4656,7 +4722,7 @@ mod tests {
 		tester.tap(&Finder::test_id("exit-sample-vault")).unwrap();
 		assert!(!state.in_sample_vault());
 		tester
-			.get_by_text("Measure your life. Keep it yours.")
+			.get_by_text("Measure your life.\nKeep it yours.")
 			.unwrap();
 		assert!(done.lock().unwrap().is_empty());
 	}

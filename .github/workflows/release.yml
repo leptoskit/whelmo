@@ -170,3 +170,18 @@ jobs:
     uses: ./.github/workflows/mac-app-store.yml
     with:
       tag: ${{ needs.release.outputs.tag }}
+
+  internal-codepush:
+    needs: release
+    if: needs.release.outputs.tag != '' && (vars.IOS_INTERNAL_RUNNER == 'true' || vars.ANDROID_INTERNAL_RUNNER == 'true')
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [ios-internal, android-internal]
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/internal-codepush.yml
+    with:
+      tag: ${{ needs.release.outputs.tag }}
+      target: ${{ matrix.target }}

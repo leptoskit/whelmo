@@ -34,7 +34,6 @@ use leptoskit::prelude::Set;
 use leptoskit::prelude::Update;
 use leptoskit::prelude::WithUntracked;
 use leptoskit_bridge::Error;
-#[cfg(any(feature = "android", feature = "ios"))]
 use leptoskit_bridge::MethodId;
 use leptoskit_bridge::guest::Client;
 use leptoskit_plugin_app_usage as app_usage;
@@ -82,7 +81,6 @@ use quant_model::phone::HEALTH_SECONDS;
 use quant_model::phone::LINK_NEXT;
 #[cfg(any(feature = "android", feature = "ios"))]
 use quant_model::phone::LINK_PLUGIN;
-#[cfg(feature = "watch")]
 use quant_model::phone::Link;
 use quant_model::phone::MAX_EVENT_PAGES;
 #[cfg(companion_ui)]
@@ -129,6 +127,19 @@ const LINK_RETRY: Duration = Duration::from_secs(5);
 /// How often battery and thermal are read when the plugin can't wait for a
 /// change.
 const POWER_POLL: Duration = Duration::from_mins(5);
+/// Samples in one page from the health store. Fixed, so that reading a stretch
+/// again gives the same pages and the vault keeps one copy.
+const HEALTH_PAGE: u32 = 200;
+/// The health plugin's method that waits until the store is written to.
+/// `HealthKit` announces that, and SDK releases after 0.5.1 pass it on; every
+/// other host answers an error, and the regular reads are all there is.
+const HEALTH_WAIT: MethodId = MethodId(7);
+/// How many seconds a change read from the health store gets to be delivered
+/// before the app waits for the next, which lets iOS suspend it again.
+const HEALTH_DELIVERY_SECONDS: u32 = 15;
+/// How long older health data waits for deliveries to catch up.
+#[cfg(not(feature = "watch"))]
+const DELIVERY_PAUSE: Duration = Duration::from_secs(10);
 /// An app usage reply holding nothing: a count of zero.
 const NO_SESSIONS: [u8; 4] = [0; 4];
 /// Whether this is the iPhone app, which collects in the background through
@@ -163,6 +174,13 @@ struct Running {
 	usage: Cell<bool>,
 	/// Whether a health-store read is under way.
 	health: Cell<bool>,
+	/// What the health store last let this app read.
+	health_access: Cell<Option<HealthAccess>>,
+	/// Whether the health store was asked to announce what is written to it.
+	listening: Cell<bool>,
+	/// Whether older health data is being read.
+	#[cfg(not(feature = "watch"))]
+	importing: Cell<bool>,
 	/// Whether on-watch passive sensor monitoring is running.
 	#[cfg(feature = "watch")]
 	wearable: Cell<bool>,
@@ -199,6 +217,10 @@ impl Running {
 			generation: Cell::new(0),
 			usage: Cell::new(false),
 			health: Cell::new(false),
+			health_access: Cell::new(None),
+			listening: Cell::new(false),
+			#[cfg(not(feature = "watch"))]
+			importing: Cell::new(false),
 			#[cfg(feature = "watch")]
 			wearable: Cell::new(false),
 			#[cfg(feature = "watch")]
@@ -1465,12 +1487,19 @@ async fn hand_over(state: &State, reading: &Reading<'_>) {
 	// BLAKE3 record IDs and series content hashes deduplicate cleanly when the
 	// watch later reaches the vault directly.
 	#[cfg(feature = "watch")]
-	if !matches!(reading, Reading::WatchSync(_))
-		&& state
-			.snapshot
-			.with_untracked(|s| matches!(s.link, Link::Unreachable { .. } | Link::Unpaired))
+	if !matches!(reading, Reading::WatchSync(_)) {
+		ferry_when_out_of_reach(state, &frame).await;
+	}
+}
+
+/// Send a reading to the paired phone while the vault can't be reached.
+#[cfg(feature = "watch")]
+async fn ferry_when_out_of_reach(state: &State, frame: &[u8]) {
+	if state
+		.snapshot
+		.with_untracked(|s| matches!(s.link, Link::Unreachable { .. } | Link::Unpaired))
 	{
-		ferry_reading_to_phone(state, &frame).await;
+		ferry_reading_to_phone(state, frame).await;
 	}
 }
 
@@ -1538,8 +1567,14 @@ async fn toggle_live_workout(state: &State) {
 		));
 		return;
 	}
+	// Passive monitoring already counts steps and the like, workout or not.
+	let sensors = if RUN.with(|run| run.wearable.get()) {
+		without_amounts(caps.sensors)
+	} else {
+		caps.sensors
+	};
 	let options = wearable::LiveOptions {
-		sensors: caps.sensors,
+		sensors,
 		interval_ms: 1_000,
 		workout_activity: 0,
 	};
@@ -1554,6 +1589,20 @@ async fn toggle_live_workout(state: &State) {
 				"Could not start live workout session: {error}"
 			)));
 		}
+	}
+}
+
+/// The sensors whose readings don't add up over time, or all of them when
+/// there are no such ones to follow.
+#[cfg(feature = "watch")]
+fn without_amounts(sensors: wearable::SensorMask) -> wearable::SensorMask {
+	let amounts = wearable::SensorMask::STEPS
+		.union(wearable::SensorMask::FLOORS)
+		.union(wearable::SensorMask::CALORIES)
+		.union(wearable::SensorMask::DISTANCE);
+	match wearable::SensorMask::from_bits(sensors.bits() & !amounts.bits()) {
+		Ok(rest) if !rest.is_empty() => rest,
+		_ => sensors,
 	}
 }
 
@@ -1599,8 +1648,8 @@ async fn wearable_loop(state: State) {
 	RUN.with(|run| run.wearable_loop_running.set(false));
 }
 
-/// Poll `HealthKit` / Health Connect / `HarmonyOS` Health for incremental
-/// changes or windowed reads.
+/// Read `HealthKit` / Health Connect / `HarmonyOS` Health: what is new, and
+/// what was recorded before this app was allowed to look.
 fn read_health(state: &State) {
 	// Allow both Granted and Unknown (HealthKit hides read authorization
 	// across restarts; Health Connect explicitly returns Needed when denied).
@@ -1611,122 +1660,320 @@ fn read_health(state: &State) {
 	}
 	let state = state.clone();
 	spawn(async move {
-		if let Err(error) = health_sync_once(&state).await
-			&& !matches!(error, Error::Unavailable | Error::PermissionDenied)
-		{
-			state
-				.collector
-				.set(Some(format!("Health store sync paused: {error}")));
+		if let Err(error) = health_sync_once(&state).await {
+			report_health(&state, &error);
 		}
 		RUN.with(|run| run.health.set(false));
 	});
 }
 
-async fn health_sync_once(state: &State) -> Result<(), Error> {
-	let reply = bridge::send(&Command::HealthPlan).await;
-	let Some(ReplyData::HealthWindow {
-		since_ms,
-		until_ms,
-		token,
-	}) = reply.data
-	else {
-		return Ok(());
-	};
-	let client = Client::new(health::NAME)?;
-	let plugin = Health::new()?;
+fn report_health(state: &State, error: &Error) {
+	if !matches!(error, Error::Unavailable | Error::PermissionDenied) {
+		state
+			.collector
+			.set(Some(format!("Health store sync paused: {error}")));
+	}
+}
 
-	if let Some(saved_token) = token {
-		let mut current = health::ChangesToken::new(saved_token);
-		let mut expired = false;
-		for _ in 0..16 {
-			let request = health::changes_request(&current)?;
-			let bytes = client.call(health::CHANGES, &request)?.await?;
-			let decoded = health::Changes::decode(&bytes)?;
-			hand_over(
-				state,
-				&Reading::Health {
-					is_changes: true,
-					payload: &bytes,
-				},
-			)
-			.await;
-			if decoded.token_expired {
-				expired = true;
+/// The health data this app may read.
+#[derive(Clone, Copy)]
+struct HealthAccess {
+	types: health::DataTypes,
+	/// Whether data of any age is shown. Health Connect stops 30 days before
+	/// access was given unless past data is allowed too.
+	#[cfg_attr(
+		feature = "watch",
+		expect(dead_code, reason = "watches read no history")
+	)]
+	full: bool,
+}
+
+async fn health_access(plugin: Health) -> Result<HealthAccess, Error> {
+	let grants = plugin.granted_permissions().await?;
+	if grants.exact {
+		return Ok(HealthAccess {
+			types: grants.read,
+			full: grants.history,
+		});
+	}
+	// `HealthKit` never says what it refuses; those reads come back empty.
+	Ok(HealthAccess {
+		types: plugin.features().await?.types,
+		full: true,
+	})
+}
+
+/// Follow what changed in the health store since last time, then carry on
+/// with what was there before.
+async fn health_sync_once(state: &State) -> Result<(), Error> {
+	let plugin = Health::new()?;
+	let access = health_access(plugin).await?;
+	if access.types.is_empty() {
+		return Ok(());
+	}
+	let client = Client::new(health::NAME)?;
+	follow_health(state, plugin, &client, access.types).await?;
+	RUN.with(|run| run.health_access.set(Some(access)));
+	listen_for_health(state);
+	// A watch keeps only a few days, and its phone reads the same store.
+	#[cfg(not(feature = "watch"))]
+	import_health(state);
+	Ok(())
+}
+
+/// Read the health store as soon as something is written to it, rather than
+/// at the next regular read. iOS wakes the app in the background for this.
+fn listen_for_health(state: &State) {
+	if RUN.with(|run| run.listening.replace(true)) {
+		return;
+	}
+	let state = state.clone();
+	spawn(async move {
+		// It ends where the store announces nothing, and is not tried again.
+		let _ = read_announced_health(&state).await;
+	});
+}
+
+async fn read_announced_health(state: &State) -> Result<(), Error> {
+	const MOMENT: Duration = Duration::from_secs(1);
+	let client = Client::new(health::NAME)?;
+	while let Some(access) = RUN.with(|run| run.health_access.get()) {
+		let request = health::types_request(access.types, 0)?;
+		match client.call(HEALTH_WAIT, &request)?.await {
+			Ok(_) => {}
+			Err(error @ (Error::Unavailable | Error::PermissionDenied)) => return Err(error),
+			Err(_) => {
+				sleep(RETRY).await?;
+				continue;
+			}
+		}
+		// A read already under way may have passed what was just written.
+		while RUN.with(|run| run.health.get()) {
+			sleep(MOMENT).await?;
+		}
+		read_health(state);
+		while RUN.with(|run| run.health.get()) {
+			sleep(MOMENT).await?;
+		}
+		bridge::send(&Command::Tick).await;
+		for _ in 0..HEALTH_DELIVERY_SECONDS {
+			let delivering = state
+				.snapshot
+				.with_untracked(|s| s.link == Link::Ready && s.waiting > 0);
+			if !delivering {
 				break;
 			}
-			if !decoded.has_more {
-				return Ok(());
-			}
-			let Some(next) = decoded.next_token else {
-				return Ok(());
-			};
-			current = next;
+			sleep(MOMENT).await?;
 		}
-		if !expired {
-			return Ok(());
-		}
-		// Token expired: fall through to capture a fresh token and backfill
-		// the missed [since_ms, until_ms] window before saving it.
-	}
-
-	// Capture a fresh changes token BEFORE reading the window so samples
-	// written during the windowed query are not lost; persist the token only
-	// after the windowed backfill succeeds.
-	let fresh_token = plugin
-		.changes_token(&health::DataType::ALL)
-		.await
-		.ok()
-		.map(|t| t.as_str().to_owned());
-
-	pull_health_window(state, &client, since_ms, until_ms).await?;
-
-	let _ = bridge::send(&Command::AdvanceHealthUntil { until_ms }).await;
-	if let Some(fresh) = fresh_token {
-		let _ = bridge::send(&Command::SetHealthToken { token: Some(fresh) }).await;
 	}
 	Ok(())
 }
 
-async fn pull_health_window(
+/// Read what the health store recorded since last time.
+async fn follow_health(
 	state: &State,
+	plugin: Health,
 	client: &Client,
-	since_ms: i64,
-	until_ms: i64,
+	types: health::DataTypes,
 ) -> Result<(), Error> {
-	if since_ms >= until_ms {
+	let Some(ReplyData::HealthPlan {
+		since_ms,
+		now_ms,
+		token,
+		types: followed,
+	}) = bridge::send(&Command::HealthPlan).await.data
+	else {
 		return Ok(());
-	}
-	for &data_type in &health::DataType::ALL {
-		let mut page_token: Option<String> = None;
-		for _ in 0..16 {
-			let request =
-				health::read_request(data_type, since_ms, until_ms, 200, page_token.as_deref())?;
-			let Ok(call) = client.call(health::READ, &request) else {
-				break;
-			};
-			let Ok(bytes) = call.await else {
-				break;
-			};
-			let Ok(page) = health::Page::decode(&bytes) else {
-				break;
-			};
-			if !page.samples.is_empty() {
-				hand_over(
-					state,
-					&Reading::Health {
-						is_changes: false,
-						payload: &bytes,
-					},
-				)
-				.await;
-			}
-			page_token = page.next_page_token;
-			if page_token.is_none() {
-				break;
-			}
+	};
+	let wanted: Vec<_> = types.iter().collect();
+	let changed = followed != types.bits();
+	// A new token is taken before anything is read, so whatever is written
+	// meanwhile shows up in its changes.
+	let mut fresh = if token.is_none() || changed {
+		plugin.changes_token(&wanted).await.ok()
+	} else {
+		None
+	};
+	let mut up_to_date = false;
+	if let Some(token) = token {
+		up_to_date = match read_health_changes(state, client, token).await {
+			// The old token names a type that is no longer allowed.
+			Err(Error::Native | Error::PermissionDenied) if changed => false,
+			outcome => outcome?,
+		};
+		if up_to_date && (!changed || fresh.is_none()) {
+			return Ok(());
 		}
 	}
+	if !up_to_date {
+		if fresh.is_none() {
+			fresh = plugin.changes_token(&wanted).await.ok();
+		}
+		let followed = health::DataTypes::from_bits(followed).unwrap_or_default();
+		let missed: Vec<_> = types
+			.iter()
+			.filter(|kind| followed.contains(*kind))
+			.collect();
+		catch_up_health(state, client, &missed, since_ms, now_ms).await?;
+	}
+	bridge::send(&Command::FollowHealth {
+		token: fresh.map(|token| token.as_str().to_owned()),
+		types: types.bits(),
+		now_ms,
+	})
+	.await;
 	Ok(())
+}
+
+/// Hand over every change since `token`. The service keeps each next token
+/// with the changes it came with. Answers whether the token still worked.
+async fn read_health_changes(state: &State, client: &Client, token: String) -> Result<bool, Error> {
+	let mut current = health::ChangesToken::new(token);
+	loop {
+		let request = health::changes_request(&current)?;
+		let bytes = client.call(health::CHANGES, &request)?.await?;
+		let changes = health::Changes::decode(&bytes)?;
+		hand_over_health(state, true, &bytes).await?;
+		if changes.token_expired {
+			return Ok(false);
+		}
+		match changes.next_token {
+			Some(next) if changes.has_more && next != current => current = next,
+			_ => return Ok(true),
+		}
+	}
+}
+
+/// Read the time a lost token leaves uncovered, a day at a time so that an
+/// interruption costs one day at most.
+async fn catch_up_health(
+	state: &State,
+	client: &Client,
+	types: &[health::DataType],
+	since_ms: i64,
+	now_ms: i64,
+) -> Result<(), Error> {
+	const DAY_MS: i64 = 24 * 60 * 60 * 1000;
+	let mut since_ms = since_ms;
+	while since_ms < now_ms && !types.is_empty() {
+		let until_ms = now_ms.min(since_ms + DAY_MS);
+		for data_type in types {
+			read_health_stretch(state, client, *data_type, since_ms, until_ms).await?;
+		}
+		bridge::send(&Command::AdvanceHealthUntil { until_ms }).await;
+		since_ms = until_ms;
+	}
+	Ok(())
+}
+
+/// Read what the health store held before this app was allowed to look,
+/// newest first, until nothing is left. It runs beside the periodic reads
+/// and carries on from the same place after an interruption.
+#[cfg(not(feature = "watch"))]
+fn import_health(state: &State) {
+	if RUN.with(|run| run.importing.replace(true)) {
+		return;
+	}
+	let state = state.clone();
+	spawn(async move {
+		if let Err(error) = import_health_history(&state).await {
+			report_health(&state, &error);
+		}
+		RUN.with(|run| run.importing.set(false));
+	});
+}
+
+#[cfg(not(feature = "watch"))]
+async fn import_health_history(state: &State) -> Result<(), Error> {
+	let client = Client::new(health::NAME)?;
+	while let Some(access) = RUN.with(|run| run.health_access.get()) {
+		let plan = Command::HealthHistoryPlan {
+			types: access.types.bits(),
+			full: access.full,
+		};
+		match bridge::send(&plan).await.data {
+			Some(ReplyData::HealthHistory {
+				data_type,
+				since_ms,
+				until_ms,
+			}) => {
+				let kind = health::DataType::from_code(data_type)?;
+				let samples = read_health_stretch(state, &client, kind, since_ms, until_ms).await?;
+				bridge::send(&Command::HealthHistoryRead {
+					data_type,
+					since_ms,
+					samples,
+				})
+				.await;
+			}
+			Some(ReplyData::HealthHistoryLater) => {
+				let ready = state.snapshot.with_untracked(|s| s.link == Link::Ready);
+				sleep(if ready { DELIVERY_PAUSE } else { RETRY }).await?;
+			}
+			_ => return Ok(()),
+		}
+		// Deliver as it goes, rather than letting years of data pile up.
+		bridge::send(&Command::Tick).await;
+	}
+	Ok(())
+}
+
+/// Hand over every sample of one type that starts in `since_ms..until_ms`,
+/// and count them. An error means the whole stretch has to be read again.
+async fn read_health_stretch(
+	state: &State,
+	client: &Client,
+	data_type: health::DataType,
+	since_ms: i64,
+	until_ms: i64,
+) -> Result<u64, Error> {
+	let mut samples = 0;
+	let mut page_size = HEALTH_PAGE;
+	let mut token: Option<String> = None;
+	loop {
+		let request =
+			health::read_request(data_type, since_ms, until_ms, page_size, token.as_deref())?;
+		let bytes = match client.call(health::READ, &request)?.await {
+			// One heart rate record can hold thousands of measurements.
+			Err(Error::TooLarge) if page_size > 1 => {
+				page_size /= 2;
+				continue;
+			}
+			reply => reply?,
+		};
+		let page = health::Page::decode(&bytes)?;
+		if !page.samples.is_empty() {
+			hand_over_health(state, false, &bytes).await?;
+			samples += page.samples.len() as u64;
+		}
+		match page.next_page_token {
+			None => return Ok(samples),
+			// The same page again would never end.
+			Some(next) if token.as_ref() == Some(&next) => return Err(Error::Native),
+			next => token = next,
+		}
+	}
+}
+
+/// Hand over a health reading and make sure it was kept: the store is moved
+/// through once, so a part that was not kept has to be read again. The
+/// service shows why on the source's row.
+async fn hand_over_health(state: &State, is_changes: bool, payload: &[u8]) -> Result<(), Error> {
+	let reading = Reading::Health {
+		is_changes,
+		payload,
+	};
+	let frame = reading.encode().ok_or(Error::TooLarge)?;
+	let kept = bridge::reading(&frame).await.ok;
+	#[cfg(feature = "watch")]
+	ferry_when_out_of_reach(state, &frame).await;
+	#[cfg(not(feature = "watch"))]
+	let _ = state;
+	if kept {
+		Ok(())
+	} else {
+		Err(Error::Unavailable)
+	}
 }
 
 /// Take a single bounded pedometer reading when the step counter is available.

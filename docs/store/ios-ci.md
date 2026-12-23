@@ -224,14 +224,15 @@ Never derive answers from the app, permissions or draft. Review submission
 does not authorize customer release, phased rollout, macOS delivery or CodePush.
 
 1. Require a published, compatible LeptosKit CLI at the reviewed workflow pin.
-   Verify both the exact bootstrap planner contract in [the release
-   runbook](../release.md) and `lk publish apple` with credential-free
+   Verify both the [approved request contract](../release.md#approved-store-requests) and `lk publish apple` with credential-free
    `--preflight`, `--submit --declarations-confirmed` and upload-free
    `--resume`. Check the existing API fields in the isolated profile with the
    owner. Do not create credentials or substitute a development CLI.
 2. Provision an ephemeral, dedicated Mac with the pinned tools and a runner
    group restricted to the trusted iOS reusable workflow on main. Only the
-   approved signing job may mount private storage. Deny PR, fork, manual,
+   approved signing job may mount private storage. Preinstall the pinned
+   Rust toolchain and iOS target, MonoSecret, 1Password CLI and identical
+   `lk` and `leptoskit` binaries. The current 0.5.1 pin blocks review. Deny PR, fork, manual,
    other workflow and interactive access. Never attach a generic runner.
    Require authenticated, encrypted, durable write-once storage mounted at
    `/Volumes/whelmo-ios-review` (distinct device, runner-owned mode 0700,
@@ -244,7 +245,11 @@ does not authorize customer release, phased rollout, macOS delivery or CodePush.
    Restrict administration of the protected `ios-store` environment to the
    account owner. Set `WHELMO_RELEASE_PLAN=true` and the approved signing team
    in `IOS_REVIEW_TEAM_ID` there. The guard outside the environment rejects
-   organization or repository values for the mode, team, declarations or digest.
+   organization or repository values for the mode, team, declarations or digests.
+   Set `IOS_REVIEW_LK_SHA256` to the reviewed CLI binary hash and
+   `IOS_REVIEW_REQUEST_SHA256` to the raw request hash from the private
+   `app-store` archive. Substitute both lowercase digests below. Keep them
+   unchanged for automatic or manual recovery.
 4. **Before merging the MonoChange release PR**, verify the reviewed head and
    its successful CI. Read its tree with `git rev-parse 'HEAD^{tree}'` on the
    exact reviewed checkout. Check the proposed version and shared build in
@@ -255,7 +260,7 @@ does not authorize customer release, phased rollout, macOS delivery or CodePush.
    stable tag, build and full lowercase tree ID substituted.
 
    ```text
-   confirmed:ios:6848247378:dev.leptoskit.quant:TEAM:vMAJOR.MINOR.PATCH:BUILD:tree:TREE
+   confirmed:ios:6848247378:dev.leptoskit.quant:TEAM:vMAJOR.MINOR.PATCH:BUILD:tree:TREE:lk:LK_SHA256:request:REQUEST_SHA256
    ```
 
 A changed tree requires fresh owner review. The trusted release workflow
@@ -294,7 +299,7 @@ below. The manual modes still require the planner, receipt and preflight.
 There is no manual signed dispatch.
 
 ```text
-confirmed:ios:6848247378:dev.leptoskit.quant:TEAM:vMAJOR.MINOR.PATCH:BUILD:SHA:RUN_ID
+confirmed:ios:6848247378:dev.leptoskit.quant:TEAM:vMAJOR.MINOR.PATCH:BUILD:SHA:RUN_ID:lk:LK_SHA256:request:REQUEST_SHA256
 ```
 
 If the original mount failed, the owner may present an

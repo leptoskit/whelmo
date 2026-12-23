@@ -358,7 +358,7 @@ public website and relay deploy independently without becoming separate apps.
 
 | Target | Code | Responsibility |
 | --- | --- | --- |
-| `desktop` | `platforms/macos`, `crates/quant_service`, `crates/quant_app` | Native menu-bar service, with a window created on demand. |
+| `desktop` | `platforms/macos`, `crates/quant_service`, `crates/quant_app` | Desktop app: a window, and a menu-bar panel for quick actions. |
 | `landing` | `crates/landing_*`, `crates/quant_landing_server` | Public site, its own routes and assets; no vault access. |
 | `relay` | `crates/quant_relay_server`, `crates/relay_db` | Blind encrypted-connection relay with its own metadata database. |
 | `linux`, `linux-preview` | `platforms/linux`, `crates/quant_service`, `crates/quant_app` | The same window as a GTK 4 app; capture runs in `quantd`. A development build, not a release. |

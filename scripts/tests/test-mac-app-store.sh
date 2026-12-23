@@ -18,6 +18,8 @@ grep -Fq "needs.release.outputs.tag != '' && vars.MAS_PRIVATE_RUNNER == 'true'" 
 [[ $(grep -Fc 'uses: ./.github/workflows/mac-app-store.yml' "$ROOT/.github/workflows/release.yml") == 1 ]]
 grep -q '^  workflow_call:$' "$workflow"
 grep -Fq "vars.MAS_REVIEW != '' || vars.MAS_APPROVAL != ''" "$workflow"
+grep -Fq "vars.MAS_REQUEST_SHA256 != ''" "$workflow"
+grep -Fq "vars.MAS_LK_SHA256 != ''" "$workflow"
 for env in sign review; do grep -q "environment: mac-app-store-$env$" "$workflow"; done
 for step in 'Sign and retain Mac App Store package' 'Submit or resume verified Mac App Store package'; do
 	grep -Fq "name: $step" "$workflow"
@@ -40,13 +42,17 @@ mkdir -p scripts/store platforms/macos
 cp "$ROOT"/scripts/{release-common.sh,release-trigger.sh,release-plan.sh,leptoskit_sdk.py} scripts/
 cp -R "$ROOT/scripts/store/mac-app-store" scripts/store/
 cp -P "$ROOT"/platforms/macos/{Info.plist,quant-macos-info} platforms/macos/
-printf '[workspace.package]\nversion = "1.0.1"\n[workspace.dependencies]\nleptoskit = { version = "=99.0.0" }\n' >Cargo.toml
-printf '[app]\nversion = "1.0.1"\ndefault_target = "desktop"\n[targets.desktop.native]\npackage_id = "dev.leptoskit.quant"\n' >leptoskit.toml
-echo '{"build":2}' >build.json
+printf '[workspace.package]\nversion = "1.0.0"\n[workspace.dependencies]\nleptoskit = { version = "=99.0.0" }\n' >Cargo.toml
+printf '[app]\nversion = "1.0.0"\ndefault_target = "desktop"\n[targets.desktop.native]\npackage_id = "dev.leptoskit.quant"\n' >leptoskit.toml
 export GIT_AUTHOR_NAME=fixture GIT_AUTHOR_EMAIL=fixture@example.invalid
 export GIT_COMMITTER_NAME=fixture GIT_COMMITTER_EMAIL=fixture@example.invalid
 git init -q -b main
+printf '{"build":1}\n' >build.json
 git add .
+git commit -qm baseline
+printf '{"build":2}\n' >build.json
+sed -i '' 's/1\.0\.0/1.0.1/g' Cargo.toml leptoskit.toml
+git add build.json Cargo.toml leptoskit.toml
 git commit -qm fixture
 git update-ref refs/remotes/origin/main HEAD
 git update-ref refs/tags/v1.0.1 HEAD
@@ -136,9 +142,10 @@ set -euo pipefail
 if [[ $1 == --version ]]; then echo 'leptoskit 99.0.0'; exit 0; fi
 if [[ $* != *--submit* ]]; then [[ -z ${LEPTOSKIT_PUBLISH_APPLE_KEY:-} ]]; fi
 if [[ $1 == release ]]; then
-	[[ $2 == plan && $3 == --input ]]
+	[[ $# == 8 && $2 == plan && $3 == --input && $5 == --request-sha256 &&
+		$6 == "$STORE_REQUEST_SHA256" && $7 == --merged-commit && $8 == "$GITHUB_SHA" ]]
 	jq -e '.target=="desktop" and .platform=="macos" and .distribution=="mac-app-store" and .candidate.build==2' "$4" >/dev/null
-	jq --arg dist "${DIST:-mac-app-store}" '. + {release_id:"fixture", route:"store", distribution:$dist}' "$4"
+	jq --arg dist "${DIST:-mac-app-store}" '.candidate.commit=env.GITHUB_SHA | . + {release_id:"fixture", reasons:[], route:"store", distribution:$dist}' "$4"
 	echo plan >>"$LOG"
 	exit 0
 fi
@@ -189,9 +196,21 @@ MAS_ENTITLEMENTS_SHA256=$(hash "$MAS_ENTITLEMENTS")
 MAS_LK_SHA256=$(hash "$fixture/bin/lk")
 labels=$(printf '%s\n%s\n' "$MAS_APP_IDENTITY" "$MAS_INSTALLER_IDENTITY" | shasum -a 256 | awk '{print $1}')
 export MAS_PROFILE_SHA256 MAS_ENTITLEMENTS_SHA256 MAS_LK_SHA256
+jq -n --arg tree "$tree" --arg shipped "$(git rev-parse HEAD^)" '
+	{app_id:"dev.leptoskit.quant",target:"desktop",platform:"macos",distribution:"mac-app-store",intent:"patch",
+		candidate:{commit:("tree:"+$tree),version:"1.0.1",build:2},
+		shipped:{commit:$shipped,version:"1.0.0",build:1}}' >"$fixture/request"
+STORE_REQUEST_SHA256=$(hash "$fixture/request")
+export STORE_REQUEST_SHA256
+archive_request() {
+	local archive="$MAS_VOLUME/requests/mac-app-store/$STORE_REQUEST_SHA256"
+	mkdir -p "$archive"
+	cp "$fixture/request" "$archive/request.json"
+}
+archive_request
 approve() {
 	export MAS_EXPIRES=${1:-4070908800}
-	export MAS_APPROVAL="confirmed:mac-app-store:desktop:macos:6848247378:dev.leptoskit.quant:3DM9TGDHP3:v1.0.1:2:tree:$tree:$MAS_CATEGORY:false:true:$MAS_PROFILE_SHA256:$MAS_ENTITLEMENTS_SHA256:$labels:$MAS_LK_SHA256:$MAS_EXPIRES:sandbox-capture-audited:no-daemon:mac-screenshots:manual-release"
+	export MAS_APPROVAL="confirmed:mac-app-store:desktop:macos:6848247378:dev.leptoskit.quant:3DM9TGDHP3:v1.0.1:2:tree:$tree:$MAS_CATEGORY:false:true:$MAS_PROFILE_SHA256:$MAS_ENTITLEMENTS_SHA256:$labels:$MAS_LK_SHA256:$MAS_EXPIRES:sandbox-capture-audited:no-daemon:mac-screenshots:manual-release:request:$STORE_REQUEST_SHA256"
 }
 approve
 slot="$MAS_VOLUME/build-2"
@@ -218,6 +237,8 @@ GITHUB_RUN_ID=43 reject history duplicate
 RUNNER_ENVIRONMENT=github-hosted reject history runner
 MAS_REVIEW=false reject history disabled
 WHELMO_RELEASE_PLAN=false reject history disabled-planner
+STORE_REQUEST_SHA256='' reject history missing-request
+STORE_REQUEST_SHA256="$MAS_PROFILE_SHA256" reject history conflicting-request
 MAS_APPROVAL='' reject history declarations
 MAS_APPROVAL=${MAS_APPROVAL/sandbox-capture-audited/unaudited} reject history sandbox-audit
 MAS_APPROVAL=${MAS_APPROVAL/6848247378/1000000000} reject history record
@@ -274,11 +295,13 @@ pass 'changed app, missing key, wrong profile and interrupted signing fail close
 # Start an independent fixture with an unused build slot.
 MAS_VOLUME="$fixture/fresh"
 mkdir "$MAS_VOLUME"
+archive_request
 slot="$MAS_VOLUME/build-2"
 : >"$LOG"
 job
 run build
 run package
+grep -Fq ":request:$STORE_REQUEST_SHA256:" "$slot/receipt"
 [[ -s $slot/receipt && ! -e $RUNNER_TEMP/whelmo-mas/whelmo.pkg ]]
 job
 DIST=direct reject preflight plan

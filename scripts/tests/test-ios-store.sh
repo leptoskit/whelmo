@@ -6,7 +6,7 @@
 set -euo pipefail
 
 # These fixtures own their counters and never inherit a real handoff.
-unset BUILD_NUMBER IOS_REVIEW_RETAIN IOS_REVIEW_MODE IOS_REVIEW_VOLUME IOS_REVIEW_SHA256 IOS_REVIEW_DECLARATIONS
+unset BUILD_NUMBER IOS_REVIEW_RETAIN IOS_REVIEW_MODE IOS_REVIEW_VOLUME IOS_REVIEW_SHA256 IOS_REVIEW_DECLARATIONS STORE_REQUEST_SHA256 IOS_REVIEW_LK_SHA256
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 WORKFLOW="$ROOT/.github/workflows/ios-store.yml"
 DOC="$ROOT/docs/store/ios-ci.md"
@@ -104,6 +104,10 @@ assert_not_contains "$preflight_step" 'secrets.' 'preflight must not receive pro
 assert_contains "$preflight_step" 'steps.build.outputs.digest || steps.route.outputs.digest' 'fresh or recovered digest'
 assert_contains "$signed_job" 'steps.ipa.outputs.digest' 'submission bound to preflight'
 assert_contains "$signed_job" 'steps.history.outputs.retained' 'approval history forwarded'
+assert_contains "$preflight_job" "vars.IOS_REVIEW_REQUEST_SHA256 != ''" 'reject unprotected request'
+assert_contains "$preflight_job" "vars.IOS_REVIEW_LK_SHA256 != ''" 'reject unprotected CLI'
+assert_contains "$signed_job" 'fetch-depth: 0' 'full signing history'
+assert_contains "$signed_job" "if: env.IOS_REVIEW_MODE == '' || env.IOS_REVIEW_MODE == 'disabled'" 'private runner uses preinstalled tools'
 assert_contains "$signed_job" 'vars.IOS_REVIEW_DECLARATIONS' 'protected confirmation'
 op_check_line=$(printf '%s\n' "$signed_job" | grep -nF 'command -v op' | head -n 1 | cut -d: -f1)
 install_op_line=$(printf '%s\n' "$signed_job" | grep -nF 'scripts/store/ios/install-op.sh' | head -n 1 | cut -d: -f1)
@@ -1387,7 +1391,7 @@ pass "verify.sh inspects generated project, archive, profile, signature and IPA 
 	export GITHUB_SHA="$signed_sha" GITHUB_EVENT_NAME=push GITHUB_REPOSITORY=leptoskit/whelmo
 	export GITHUB_REF=refs/heads/main GITHUB_RUN_ID=77 GITHUB_RUN_ATTEMPT=1
 	export GITHUB_WORKFLOW_REF=leptoskit/whelmo/.github/workflows/release.yml@refs/heads/main
-	export RELEASE_TAG=v0.1.0 BUILD_NUMBER=42 LEPTOSKIT_VERSION=0.5.1
+	export RELEASE_TAG=v0.1.0 BUILD_NUMBER=42 LEPTOSKIT_VERSION=9.8.7
 	export RUNNER_ENVIRONMENT=self-hosted IOS_REVIEW_TEAM_ID=ABCDE12345
 	export IOS_REVIEW_DECLARATIONS="confirmed:ios:6848247378:dev.leptoskit.quant:ABCDE12345:v0.1.0:42:$signed_sha:77"
 	mkdir -m 700 "$WORK/volume"
@@ -1425,10 +1429,11 @@ MOCK
 set -euo pipefail
 [[ -z ${OP_SERVICE_ACCOUNT_TOKEN:-} && -z ${APPLE_TEAM_ID:-} && -z ${IOS_DISTRIBUTION_CERTIFICATE_PASSWORD:-} ]]
 case "$1" in
---version) echo "leptoskit ${MOCK_PIN:-0.5.1}"; exit ;;
+--version) echo "leptoskit ${MOCK_PIN:-9.8.7}"; exit ;;
 release)
-	[[ $# == 4 && $2 == plan && $3 == --input && -z ${LEPTOSKIT_PUBLISH_APPLE_KEY:-} ]]
-	jq --arg route "${MOCK_ROUTE:-store}" '. + {release_id:"fixture", $route}' "$4"
+	[[ $# == 8 && $2 == plan && $3 == --input && $5 == --request-sha256 && $6 == "$STORE_REQUEST_SHA256" &&
+		$7 == --merged-commit && $8 == "$GITHUB_SHA" && -z ${LEPTOSKIT_PUBLISH_APPLE_KEY:-} ]]
+	jq --arg route "${MOCK_ROUTE:-store}" '.candidate.commit=env.GITHUB_SHA | . + {release_id:"fixture", reasons:[], $route}' "$4"
 	exit ;;
 esac
 # --platform selects the Apple destination, not the app configuration.
@@ -1456,6 +1461,21 @@ else
 fi
 MOCK
 	chmod +x "$MOCK_BIN"/{stat,gh,monosecret,lk}
+	git update-ref refs/tags/v0.1.0 HEAD
+	jq -n --arg tree "$(git rev-parse 'HEAD^{tree}')" '
+		{app_id:"dev.leptoskit.quant",target:"ios",platform:"ios",distribution:"app-store",intent:"bootstrap",
+			candidate:{commit:("tree:"+$tree),version:"0.1.0",build:42},shipped:null}' >"$WORK/request"
+	STORE_REQUEST_SHA256=$(shasum -a 256 <"$WORK/request" | awk '{print $1}')
+	IOS_REVIEW_LK_SHA256=$(shasum -a 256 <"$MOCK_BIN/lk" | awk '{print $1}')
+	export STORE_REQUEST_SHA256 IOS_REVIEW_LK_SHA256
+	pins="lk:$IOS_REVIEW_LK_SHA256:request:$STORE_REQUEST_SHA256"
+	IOS_REVIEW_DECLARATIONS+=":$pins"
+	archive_request() {
+		local archive="$IOS_REVIEW_VOLUME/requests/app-store/$STORE_REQUEST_SHA256"
+		mkdir -p "$archive"
+		cp "$WORK/request" "$archive/request.json"
+	}
+	archive_request
 	review() {
 		# Each route simulates a new isolated runner with the same durable volume.
 		if [[ $1 == route ]]; then rm -rf "$WORK/tmp"/quant-ios-review-*; fi
@@ -1475,14 +1495,17 @@ MOCK
 		(
 			export IOS_REVIEW_MODE=auto WHELMO_RELEASE_PLAN=true
 			approved_tree=$(git write-tree)
-			approved="confirmed:ios:6848247378:dev.leptoskit.quant:ABCDE12345:v0.1.0:42:tree:$approved_tree"
+			approved="confirmed:ios:6848247378:dev.leptoskit.quant:ABCDE12345:v0.1.0:42:tree:$approved_tree:$pins"
 			export IOS_REVIEW_DECLARATIONS="$approved"
 			mkdir -m 700 "$WORK/$scenario"
 			IOS_REVIEW_VOLUME=$(cd "$WORK/$scenario" && pwd -P)
 			slot="$IOS_REVIEW_VOLUME/build-42"
+			archive_request
 			REVIEW_LOG="$WORK/$scenario.log"
-			IOS_REVIEW_DECLARATIONS="${approved%:*}:$signed_sha" reject_review route 'commit cannot stand in for tree'
-			IOS_REVIEW_DECLARATIONS="${approved%:*}:0000000000000000000000000000000000000000" reject_review route 'different tree'
+			STORE_REQUEST_SHA256='' reject_review route 'no implicit bootstrap'
+			IOS_REVIEW_LK_SHA256='' reject_review route 'missing CLI digest'
+			IOS_REVIEW_DECLARATIONS="${approved/$approved_tree/$signed_sha}" reject_review route 'commit cannot stand in for tree'
+			IOS_REVIEW_DECLARATIONS="${approved/$approved_tree/0000000000000000000000000000000000000000}" reject_review route 'different tree'
 			IOS_REVIEW_DECLARATIONS="${approved/ios:/macos:}" reject_review route 'wrong platform'
 			IOS_REVIEW_DECLARATIONS="${approved/6848247378/123}" reject_review route 'wrong Apple record'
 			IOS_REVIEW_DECLARATIONS="${approved/quant/other}" reject_review route 'wrong bundle'
@@ -1502,6 +1525,7 @@ MOCK
 				! -e $signed_repo/.leptoskit/release/ios ]] || fail 'exact signed bytes did not survive cleanup'
 			printf '%s\n%s\n' "${approved#confirmed:}:$signed_sha:77" "$sha" |
 				cmp -s - "$slot/receipt" || fail 'receipt must bind tree, final SHA, run and signing digest'
+			MOCK_ROUTE=ota IOS_REVIEW_SHA256="$sha" reject_review preflight 'stale route before review'
 			IOS_REVIEW_SHA256="$sha" review preflight
 			[[ $(cat "$GITHUB_OUTPUT") == "digest=$sha" ]] || fail 'unbound preflight digest'
 			if [[ $scenario == success ]]; then
@@ -1575,7 +1599,7 @@ MOCK
 	IOS_REVIEW_MODE=disabled reject_review route 'downgrade to signing'
 	IOS_REVIEW_MODE=resume reject_review route 'premature resume'
 	IOS_REVIEW_SHA256=other reject_review route 'incorrect digest'
-	GITHUB_RUN_ID=78 IOS_REVIEW_DECLARATIONS="${IOS_REVIEW_DECLARATIONS%:*}:78" reject_review route 'duplicate event with new run ID'
+	GITHUB_RUN_ID=78 IOS_REVIEW_DECLARATIONS="${IOS_REVIEW_DECLARATIONS/:77:/:78:}" reject_review route 'duplicate event with new run ID'
 	mv "$slot" "$slot.saved"
 	IOS_REVIEW_SHA256='' reject_review route 'missing custody after delivery'
 	mv "$slot.saved" "$slot"

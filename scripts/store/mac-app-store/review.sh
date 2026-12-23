@@ -42,6 +42,8 @@ labels=$(printf '%s\n%s\n' "$MAS_APP_IDENTITY" "$MAS_INSTALLER_IDENTITY" | shasu
 approval="confirmed:mac-app-store:desktop:macos:$app:$bundle:$team:$RELEASE_TAG:$build:tree:$tree"
 approval+=":$MAS_CATEGORY:$MAS_ENCRYPTION:$MAS_NETWORK_CLIENT:$MAS_PROFILE_SHA256:$MAS_ENTITLEMENTS_SHA256"
 approval+=":$labels:$MAS_LK_SHA256:$MAS_EXPIRES:sandbox-capture-audited:no-daemon:mac-screenshots:manual-release"
+[[ ${STORE_REQUEST_SHA256:-} =~ ^[a-f0-9]{64}$ ]] || fail 'missing protected request digest'
+approval+=":request:$STORE_REQUEST_SHA256"
 [[ ${MAS_APPROVAL:-} == "$approval" ]] || fail 'owner approval required for this exact release'
 identity="$approval:$GITHUB_SHA:$GITHUB_RUN_ID"
 work="${RUNNER_TEMP:?}/whelmo-mas"
@@ -100,7 +102,7 @@ scoped() {
 
 if [[ $phase == build || $phase == preflight ]]; then
 	[[ -z $token ]] || fail 'credential-free step required'
-	bash scripts/release-plan.sh desktop mac-app-store
+	bash scripts/release-plan.sh desktop mac-app-store "$volume"
 fi
 case "$phase" in
 build)

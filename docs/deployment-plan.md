@@ -152,7 +152,10 @@ merge on main publishes and calls the protected signing workflows.
 Each platform queues signing by SHA separately from manual runs.
 Record the PR, CI run, release and per-job results,
 and follow [release recovery](release.md#verification-and-recovery) for retries.
-The optional bootstrap planner stays off until the pinned CLI supports it.
+Keep review off until the pinned CLI supports [approved store requests](release.md#approved-store-requests).
+Record the request SHA-256, shipped native and previous guest commits, archived
+evidence digests, intent and store plan for each destination. Confirm actual
+availability before advancing its baseline. Pending uploads and tags do not count.
 Signing ends at verification by default. The optional [protected iOS review
 handoff](store/ios-ci.md#protected-app-review) requires a compatible pinned CLI,
 a store plan, owner declarations bound to the reviewed release PR tree before
@@ -161,8 +164,11 @@ original run ID and review evidence together. Resume only from the same bytes.
 The separate [Mac App Store review path](store/mac-app-store.md) is off until
 the CLI, owner sandbox audit, listing, protected runners and custody are ready.
 Record the macOS tree, profile and entitlements hashes, PKG digest and review
-receipt independently of the Developer ID download. CodePush and customer
-rollout remain separate gates.
+receipt independently of the Developer ID download. Keep [internal mobile
+delivery](store/internal-codepush.md) disabled until dedicated internal
+natives have shipped and the owner has approved the SDK, private origin,
+evidence and opt-in cohort. Keep global CodePush off. Customer rollout
+remains a separate gate.
 
 ### Update before freezing
 
@@ -548,8 +554,9 @@ machine. The current app plist declares macOS 14 minimum support; either prove
 that version or adjust the declaration before distribution. Advertise only
 architectures whose final packages were tested.
 
-- Before setting up a vault, leave the daemon stopped. Click whelmo in the menu
-  bar, choose **Open whelmo** in the panel, then **Now → Explore sample vault**. Check that **Calls**
+- Before setting up a vault, leave the daemon stopped. Open whelmo from
+  Applications: its window appears, with a Dock icon and menus. Choose
+  **Now → Explore sample vault**. Check that **Calls**
   filters the fictional history and **All activity** restores it. Choose
   **Exit sample** and confirm you return to the offline screen without a
   permission prompt or recording.
@@ -557,9 +564,12 @@ architectures whose final packages were tested.
   pairing work. Touch ID works with the distribution signature, and declined
   authentication leaves a usable passphrase path.
 - The daemon and UI each start correctly after login; toggling UI autostart
-  does not alter the daemon. Closing the window hides it and keeps its guest
-  loaded while the menu-bar service remains available. Quitting UI and stopping
-  capture have clearly tested behavior.
+  does not alter the daemon. At login whelmo shows only its menu-bar icon.
+  Closing the window hides it, takes whelmo out of the Dock and keeps its guest
+  loaded while the menu-bar service remains available. An entry written by an
+  earlier version is renewed at the first start and is quiet from then on.
+  Quitting from the panel, from the icon's menu and with Command-Q each ends the
+  app. Quitting UI and stopping capture have clearly tested behavior.
 - Verify the [panel](desktop.md#what-it-does) on each display, including one
   with a notch and over a full-screen app. It drops down under the item, stays
   inside the screen, and leaves the app in use in front. Save five minutes from
@@ -883,8 +893,12 @@ signing credentials and expected certificates are provisioned. The manual
 `main` dry run is credential-free and verifies inputs only. Wear OS stays separate.
 [Protected Android review](store/android-ci.md#protected-phone-review) remains
 disabled until the CLI and private runners are pinned, the gates above pass,
-and the owner approves each store for the reviewed release tree. Play requires
-an existing production release and managed publishing kept on. Solana requires
+and the owner approves each store for the reviewed release tree. The owner
+handles the first Play listing and production release manually. For later
+releases, confirm managed publishing for at most seven days and keep it on
+through approval. Check the [private Play receipt](store/android-ci.md#retry-and-recovery)
+before recording the outcome. Treat `PUBLISHED` as already live even if
+submission failed. The workflow never starts a public rollout. Solana requires
 eligibility, spend approval and acceptance of publication upon approval.
 After any submission attempt, preserve the private receipt, original bytes
 and CLI state. Reconcile the remote status before resuming the original run.
@@ -1044,6 +1058,16 @@ to verify an integrated candidate. Any future network listener needs HTTPS.
   via `quant_inbox`, fetched the measured values via `quant_series`, persisted
   its reply via `quant_inbox_answer`, and the reply appeared in the app. Prior
   desktop QR and Android `quant://link` acceptance were independently verified.
+- **Health store evidence:** the compiled phone screen, against a made-up
+  health store and a disposable vault, imports older history once however it is
+  interrupted, delivers what the store announces, and counts a walk recorded by
+  several sources once (`cargo test -p quant_phone --test wearable` with
+  `QUANT_PHONE_TEST_WASM`, and `cargo test -p quant_store`). No real Apple
+  Health, Health Connect or watch has been read. Work through
+  [the device checks](health.md#check-it-on-your-own-devices) on the exact
+  candidate and record the phone, watch and system versions. iPhone wake-ups,
+  Wear OS 6 heart rate and Huawei health reading also need the first Leptoskit
+  release after 0.5.1.
 - **Open gates (no publication):** on-device iOS (simulator and physical
   iPhone), physical-device battery, thermal, and OS permission measurements, and
   release signing/store gates remain open.

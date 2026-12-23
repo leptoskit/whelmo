@@ -10,7 +10,7 @@ manual dispatch, download, notarization, public release or CodePush step.
 
 1. Review and pin a compatible LeptosKit SDK and matching CLI. Verify the exact
    installed binary against its trusted release digest on both runner images.
-   Exercise the `desktop` / `macos` / `mac-app-store` bootstrap planner, native
+   Exercise the `desktop` / `macos` / `mac-app-store` approved request planner, native
    unsigned build, single-executable store packager and Apple PKG preflight,
    submission and resume contracts in isolation. Verify the packager validates
    the profile, executable sandbox, signatures and installer chain, and that
@@ -82,13 +82,18 @@ with `printf '%s\n%s\n' "$MAS_APP_IDENTITY" "$MAS_INSTALLER_IDENTITY" | shasum -
 Choose a short approval window covering the expected run and recovery.
 Set `MAS_EXPIRES` to its ten-digit Unix expiry time.
 
+Follow [approved store requests](../release.md#approved-store-requests)
+for the private `mac-app-store` archive. Set `MAS_REQUEST_SHA256` to its
+raw request digest in both environments. Use that value for REQUEST_SHA256
+and keep it unchanged through recovery.
+
 Only after checking every declaration, the owner sets `MAS_APPROVAL` to this
 single line with the placeholders replaced. TREE is the result of
 `git rev-parse 'HEAD^{tree}'` on the exact reviewed release PR head. TAG
 includes the leading v. Use the matching values above in order.
 
 ```text
-confirmed:mac-app-store:desktop:macos:6848247378:dev.leptoskit.quant:3DM9TGDHP3:TAG:BUILD:tree:TREE:CATEGORY:ENCRYPTION:NETWORK:PROFILE_SHA256:ENTITLEMENTS_SHA256:LABELS:LK_SHA256:EXPIRES:sandbox-capture-audited:no-daemon:mac-screenshots:manual-release
+confirmed:mac-app-store:desktop:macos:6848247378:dev.leptoskit.quant:3DM9TGDHP3:TAG:BUILD:tree:TREE:CATEGORY:ENCRYPTION:NETWORK:PROFILE_SHA256:ENTITLEMENTS_SHA256:LABELS:LK_SHA256:EXPIRES:sandbox-capture-audited:no-daemon:mac-screenshots:manual-release:request:REQUEST_SHA256
 ```
 
 Never set `MAS_APPROVAL` or `MAS_REVIEW` at repository or organization level.

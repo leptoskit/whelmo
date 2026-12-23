@@ -24,6 +24,7 @@
 
 mod ask;
 mod companion;
+mod history;
 mod saved;
 mod service;
 mod stats;
