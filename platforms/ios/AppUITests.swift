@@ -55,7 +55,10 @@ final class AppUITests: XCTestCase {
         )
         XCTAssertTrue(app.staticTexts["Connect to your vault"].exists)
         XCTAssertTrue(app.textFields["Pairing link"].exists)
-        XCTAssertTrue(app.buttons["Connect"].exists)
+        XCTAssertTrue(
+            app.buttons["Connect"].waitForExistence(timeout: Self.stepTimeout),
+            "The Connect button did not appear after the startup recovery check"
+        )
         XCTAssertFalse(app.staticTexts["STEP 2 OF 2"].exists)
         XCTAssertFalse(app.buttons["Allow location"].exists)
         app.buttons["Connect"].tap()
@@ -120,7 +123,7 @@ final class AppUITests: XCTestCase {
             app.staticTexts["Connect to this vault?"].waitForExistence(timeout: Self.stepTimeout)
         )
         waitForLaunchAnimation(app)
-        app.buttons["Connect to the vault in the link"].tap()
+        confirmInviteConnection(in: app)
         XCTAssertTrue(
             app.buttons["Phone tab"].waitForExistence(timeout: 60),
             "The phone did not reach the out-of-reach screen"
@@ -303,7 +306,7 @@ final class AppUITests: XCTestCase {
             app.staticTexts["Connect to this vault?"].waitForExistence(timeout: Self.stepTimeout)
         )
         waitForLaunchAnimation(app)
-        app.buttons["Connect to the vault in the link"].tap()
+        confirmInviteConnection(in: app)
         XCTAssertTrue(app.buttons["Phone tab"].waitForExistence(timeout: 60))
 
         // The choice outlives the app on a phone, so an earlier run can leave one.
@@ -391,6 +394,15 @@ final class AppUITests: XCTestCase {
         picture.name = name
         picture.lifetime = .keepAlways
         add(picture)
+    }
+
+    private func confirmInviteConnection(in app: XCUIApplication) {
+        let connect = app.buttons["Connect to the vault in the link"]
+        XCTAssertTrue(
+            connect.waitForExistence(timeout: Self.stepTimeout),
+            "The invite Connect button did not appear"
+        )
+        connect.tap()
     }
 
     /// The launch animation covers the screen for a moment. Its wordmark is
