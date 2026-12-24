@@ -36,6 +36,8 @@ use leptoskit::prelude::WithUntracked;
 use leptoskit_bridge::Error;
 use leptoskit_bridge::MethodId;
 use leptoskit_bridge::guest::Client;
+#[cfg(phone_rollout)]
+use leptoskit_bridge::guest::rollout;
 use leptoskit_plugin_app_usage as app_usage;
 use leptoskit_plugin_app_usage::guest::AppUsage;
 use leptoskit_plugin_background as background;
@@ -240,6 +242,10 @@ const ASK_REFRESH: Duration = Duration::from_secs(10);
 
 /// Start following the service and collecting.
 pub fn start(state: &State) {
+	#[cfg(all(any(feature = "android", feature = "ios"), not(feature = "watch")))]
+	if let Some(check) = super::pairing::Recovery::start(state) {
+		recover_pairing(state.clone(), check);
+	}
 	#[cfg(feature = "watchos")]
 	crate::watch::complication::update(state);
 	spawn(follow(state.clone()));
@@ -282,14 +288,104 @@ async fn ask_autorefresh(state: State) {
 	}
 }
 
+// A configured phone guest requires a live permit. A disabled or missing
+// plugin on such a host is a deployment mismatch, never a store build.
+#[cfg(phone_rollout)]
+async fn begin_sensitive<E>(denied: E, unavailable: E) -> Result<Option<rollout::Token>, E> {
+	use rollout::Admission;
+	match rollout::begin(
+		rollout::Work::InFlight,
+		true,
+		rollout::Connectivity::Offline,
+	)
+	.await
+	{
+		Ok(Admission::Granted { token, .. }) => Ok(Some(token)),
+		Ok(Admission::Denied(_)) => Err(denied),
+		Ok(Admission::Disabled) | Err(_) => Err(unavailable),
+	}
+}
+
+#[cfg(phone_rollout)]
+async fn complete_sensitive(token: rollout::Token) -> bool {
+	rollout::complete(&token, rollout::Connectivity::Offline)
+		.await
+		.is_ok()
+}
+
+#[cfg(phone_rollout)]
+pub(super) fn busy() -> bool {
+	RUN.with(|r| r.health.get() || r.usage.get() || r.syncing.get() || r.again.get())
+}
+
+fn spawn_action(owner: &State, task: impl Future<Output = ()> + 'static) {
+	#[cfg(phone_rollout)]
+	{
+		let state = owner.clone();
+		let activity = state.recovery.activity();
+		spawn(async move {
+			task.await;
+			drop(activity);
+			super::readiness::mobile::update_lease(&state, false);
+			super::readiness::mobile::discover(&state);
+		});
+	}
+	#[cfg(not(phone_rollout))]
+	{
+		let _ = owner;
+		spawn(task);
+	}
+}
+
 /// Carry out something the owner asked for on the screen.
 pub fn act(state: &State, action: Action) {
 	#[cfg(companion_ui)]
 	if state.is_sample() || state.in_sample_vault() {
 		return;
 	}
+	#[cfg(companion_ui)]
+	match &action {
+		// Only the reserved composer action can submit a question.
+		Action::Command(Command::SendCompanionMessage { .. }) => return,
+		Action::Command(Command::RecoverCompanionMessage) => {
+			let seq = state.ask_ui.with_untracked(|ui| ui.send_seq);
+			let owner = state.clone();
+			spawn_action(state, async move {
+				super::submission::check(&owner, seq, bounded_call).await;
+			});
+			return;
+		}
+		_ => {}
+	}
+	#[cfg(all(any(feature = "android", feature = "ios"), not(feature = "watch")))]
+	match super::collection::route(state, &action) {
+		super::collection::Route::Pass => {}
+		super::collection::Route::Ignore => return,
+		super::collection::Route::Check(attempt) => {
+			spawn_action(state, admit_collection(state.clone(), attempt));
+			return;
+		}
+	}
+	#[cfg(all(any(feature = "android", feature = "ios"), not(feature = "watch")))]
+	if matches!(action, Action::Command(Command::Forget)) {
+		if let Some(forget) = super::pairing::Forget::reserve(state) {
+			spawn_action(state, async move { forget.run(&mobile_pair::Mobile).await });
+		}
+		return;
+	}
+	#[cfg(all(any(feature = "android", feature = "ios"), not(feature = "watch")))]
+	if let Action::Command(Command::Pair { link }) = action {
+		if let Some(attempt) = super::pairing::Attempt::reserve(state, link) {
+			spawn_action(
+				state,
+				async move { attempt.run(&mobile_pair::Mobile).await },
+			);
+		}
+		return;
+	}
+	let owner = state;
 	let state = state.clone();
-	spawn(async move {
+	spawn_action(owner, async move {
 		match action {
 			Action::Command(command) => {
 				let reply = bridge::send(&command).await;
@@ -298,9 +394,8 @@ pub fn act(state: &State, action: Action) {
 				}
 			}
 			Action::Allow(step) => {
-				allow(&state, step).await;
-				refresh(&state).await;
-				sync(&state);
+				let result = request_permission(step).await;
+				finish_permission(&state, step, result).await;
 			}
 			Action::ResetStorage => {
 				open_storage(&state, true).await;
@@ -439,26 +534,27 @@ pub fn act(state: &State, action: Action) {
 				dedupe,
 				request_id,
 			} => {
-				let reply = bridge::send(&Command::SendCompanionMessage {
+				let command = Command::SendCompanionMessage {
 					to,
 					question,
 					dedupe,
-				})
-				.await;
-				let sent = match reply.data {
-					Some(ReplyData::CompanionMessage { reply }) => reply,
-					_ => {
-						CompanionMessageReply {
-							access: state.snapshot.with_untracked(|s| s.ask.access.clone()),
-							approve: None,
-							problem: reply
-								.error
-								.or_else(|| Some("Could not send question".to_owned())),
-							message: None,
-						}
-					}
 				};
-				state.apply_ask_send(request_id, sent);
+				super::submission::send(
+					&state,
+					request_id,
+					command,
+					#[cfg(phone_rollout)]
+					begin_sensitive(super::submission::DENIED, super::submission::UNAVAILABLE),
+					#[cfg(not(phone_rollout))]
+					std::future::ready(Ok(None::<std::convert::Infallible>)),
+					bridge::watch(0),
+					bounded_call,
+					#[cfg(phone_rollout)]
+					complete_sensitive,
+					#[cfg(not(phone_rollout))]
+					async |never| match never {},
+				)
+				.await;
 			}
 			#[cfg(companion_ui)]
 			Action::CheckAskMessage { id, request_id } => {
@@ -480,6 +576,171 @@ pub fn act(state: &State, action: Action) {
 			}
 		}
 	});
+}
+
+#[cfg(companion_ui)]
+pub(super) async fn bounded_call(command: &Command) -> quant_model::phone::Reply {
+	super::submission::bounded(bridge::send(command), async {
+		let _ = sleep(Duration::from_secs(60)).await;
+	})
+	.await
+}
+
+#[cfg(all(any(feature = "android", feature = "ios"), not(feature = "watch")))]
+async fn admit_collection(state: State, attempt: super::collection::Attempt) {
+	use super::CollectionRequest;
+	use super::collection::Outcome;
+
+	let mut permission = None;
+	let current = attempt
+		.run(
+			&state,
+			#[cfg(phone_rollout)]
+			begin_sensitive(super::collection::DENIED, super::collection::UNAVAILABLE),
+			#[cfg(not(phone_rollout))]
+			std::future::ready(Ok(None::<std::convert::Infallible>)),
+			async |request| {
+				match request {
+					CollectionRequest::Start => {
+						Outcome::started(&bridge::send(&Command::Collect { enabled: true }).await)
+					}
+					CollectionRequest::Allow(step) => {
+						let result = request_permission(step).await;
+						let outcome = match result {
+							Ok(_) => Outcome::Done,
+							Err(Error::Unavailable | Error::PermissionDenied) => Outcome::Refused,
+							// InvalidArgument can come from decoding a malformed
+							// reply. Cancellation can also mean the reply was lost.
+							Err(_) => Outcome::Unknown,
+						};
+						if !matches!(outcome, Outcome::Unknown) {
+							permission = Some((step, result));
+						}
+						outcome
+					}
+				}
+			},
+			#[cfg(phone_rollout)]
+			complete_sensitive,
+			#[cfg(not(phone_rollout))]
+			async |never| match never {},
+		)
+		.await;
+	// Stale or ambiguous replies leave reconciliation to the ordinary
+	// periodic permission refresh, never another prompt.
+	if current && let Some((step, result)) = permission {
+		finish_permission(&state, step, result).await;
+	}
+}
+
+#[cfg(all(any(feature = "android", feature = "ios"), not(feature = "watch")))]
+pub(super) fn recover_pairing(owner: State, check: super::pairing::Recovery) {
+	let state = owner.clone();
+	spawn_action(&state, async move {
+		check.run(&owner, &mobile_pair::Mobile).await;
+	});
+}
+
+// Pairing markers and local review also protect store installs without
+// CodePush.
+#[cfg(all(any(feature = "android", feature = "ios"), not(feature = "watch")))]
+pub(super) mod mobile_pair {
+	use quant_model::phone::Reply;
+
+	use super::super::PairStatus;
+	#[cfg(phone_rollout)]
+	use super::super::pairing::DENIED;
+	use super::super::pairing::Host;
+	use super::super::pairing::Marker;
+	#[cfg(phone_rollout)]
+	use super::super::pairing::UNAVAILABLE;
+	use super::Command;
+	use super::KEY_SERVICE;
+	use super::Key;
+	use super::SecureStore;
+	use super::bridge;
+
+	pub(in crate::phone) struct Mobile;
+
+	fn key(name: &'static str) -> Result<Key<'static>, ()> {
+		Key::new(KEY_SERVICE, name).map_err(|_| ())
+	}
+
+	impl Host for Mobile {
+		#[cfg(phone_rollout)]
+		type Token = super::rollout::Token;
+		#[cfg(not(phone_rollout))]
+		type Token = std::convert::Infallible;
+
+		async fn pending(&self) -> Result<Option<Marker>, ()> {
+			let store = SecureStore::new().map_err(|_| ())?;
+			let reviewed = store
+				.get(key("pairing-reviewed")?)
+				.await
+				.map_err(|_| ())?
+				.as_deref()
+				.map(Marker::decode)
+				.transpose()?;
+			let Some(bytes) = store.get(key("pairing-pending")?).await.map_err(|_| ())? else {
+				return Ok(None);
+			};
+			let marker = Marker::decode(&bytes)?;
+			Ok((reviewed != Some(marker)).then_some(marker))
+		}
+
+		async fn snapshot(&self) -> Result<quant_model::phone::Snapshot, ()> {
+			// Local watch only. Never wake the vault or enqueue a command.
+			bridge::watch(0).await.map_err(|_| ())
+		}
+
+		fn begin(&self) -> impl Future<Output = Result<Option<Self::Token>, PairStatus>> {
+			#[cfg(phone_rollout)]
+			{
+				super::begin_sensitive(DENIED, UNAVAILABLE)
+			}
+			#[cfg(not(phone_rollout))]
+			{
+				std::future::ready(Ok(None))
+			}
+		}
+
+		async fn mark(&self, marker: Marker) -> Result<(), ()> {
+			SecureStore::new()
+				.map_err(|_| ())?
+				.set(key("pairing-pending")?, marker.bytes())
+				.await
+				.map_err(|_| ())?;
+			// A restarted guest could repeat its sequence on the same worker.
+			// Never dispatch with a marker already covered by an old receipt.
+			(self.pending().await? == Some(marker))
+				.then_some(())
+				.ok_or(())
+		}
+
+		async fn acknowledge(&self, marker: Marker) -> Result<(), ()> {
+			SecureStore::new()
+				.map_err(|_| ())?
+				.set(key("pairing-reviewed")?, marker.bytes())
+				.await
+				.map_err(|_| ())
+		}
+
+		async fn send(&self, command: Command) -> Reply {
+			bridge::send(&command).await
+		}
+
+		async fn complete(&self, token: Self::Token) -> Result<(), ()> {
+			#[cfg(phone_rollout)]
+			{
+				super::complete_sensitive(token)
+					.await
+					.then_some(())
+					.ok_or(())
+			}
+			#[cfg(not(phone_rollout))]
+			match token {}
+		}
+	}
 }
 
 /// Wait for a link the operating system opened, and put it in front of the
@@ -509,6 +770,8 @@ async fn watch_links(state: State) {
 			// The host is closing this guest's plugin.
 			Ok(bytes) if bytes.is_empty() => return,
 			Ok(bytes) => {
+				#[cfg(companion_ui)]
+				state.cancel_pair();
 				match std::str::from_utf8(&bytes).ok().and_then(Invite::parse) {
 					Some(invite) => {
 						#[cfg(companion_ui)]
@@ -516,6 +779,8 @@ async fn watch_links(state: State) {
 						// What went wrong before this link is no longer news.
 						state.problem.set(None);
 						state.invite.set(Some(invite));
+						#[cfg(phone_rollout)]
+						super::readiness::mobile::editors(&state);
 					}
 					None => {
 						state.problem.set(Some(
@@ -544,7 +809,15 @@ async fn follow(state: State) {
 			Ok(snapshot) => {
 				seen = snapshot.version;
 				let now = (snapshot.collecting, snapshot.storage == Storage::Open);
+				#[cfg(phone_rollout)]
+				let changed_link = state
+					.snapshot
+					.with_untracked(|previous| previous.link != snapshot.link);
 				state.apply_snapshot(snapshot);
+				#[cfg(phone_rollout)]
+				if changed_link {
+					super::readiness::mobile::editors(&state);
+				}
 				#[cfg(feature = "watchos")]
 				crate::watch::complication::update(&state);
 				if last != Some(now) {
@@ -553,6 +826,12 @@ async fn follow(state: State) {
 				}
 			}
 			Err(error) => {
+				#[cfg(all(any(feature = "android", feature = "ios"), not(feature = "watch")))]
+				{
+					state.cancel_collection_request();
+					state.cancel_ask_admission();
+					state.pair_status.set(super::pairing::LOST_SERVICE);
+				}
 				#[cfg(feature = "watchos")]
 				crate::watch::complication::service_failed();
 				state.problem.set(Some(error));
@@ -836,8 +1115,8 @@ fn battery_grant(optimization: background::BatteryOptimization) -> Grant {
 
 /// Ask the system for one permission. Each request shows the system's own
 /// prompt or settings screen.
-async fn allow(state: &State, step: Step) {
-	let outcome: Result<Option<Grant>, Error> = match step {
+async fn request_permission(step: Step) -> Result<Option<Grant>, Error> {
+	match step {
 		Step::Location => {
 			match Location::new() {
 				Ok(plugin) => plugin.request_permission(true).await.map(|_| None),
@@ -947,7 +1226,10 @@ async fn allow(state: &State, step: Step) {
 				Err(error) => Err(error),
 			}
 		}
-	};
+	}
+}
+
+async fn finish_permission(state: &State, step: Step, outcome: Result<Option<Grant>, Error>) {
 	match outcome {
 		Ok(Some(grant)) => {
 			let mut permissions = state.permissions.get_untracked();
@@ -990,6 +1272,8 @@ async fn allow(state: &State, step: Step) {
 	if step == Step::Health {
 		read_health(state);
 	}
+	refresh(state).await;
+	sync(state);
 }
 
 /// Start or stop the plugins to match what the owner chose. Calls made
@@ -1009,6 +1293,10 @@ fn sync(state: &State) {
 			}
 		}
 		RUN.with(|run| run.syncing.set(false));
+		// The existing periodic sync also notices a bundle staged after launch.
+		// Probe only after the collector releases its busy flag.
+		#[cfg(phone_rollout)]
+		super::readiness::mobile::discover(&state);
 	});
 }
 
@@ -1301,6 +1589,8 @@ fn read_usage(state: &State) {
 				.set(Some(format!("App usage could not be read: {error}")));
 		}
 		RUN.with(|run| run.usage.set(false));
+		#[cfg(phone_rollout)]
+		super::readiness::mobile::discover(&state);
 	});
 }
 
@@ -1452,6 +1742,8 @@ async fn hand_over(state: &State, reading: &Reading<'_>) {
 		));
 		return;
 	};
+	#[cfg(phone_rollout)]
+	let _handoff = state.recovery.handoff();
 	let reply = bridge::reading(&frame).await;
 	if !reply.ok {
 		state.collector.set(reply.error);
@@ -1635,13 +1927,15 @@ fn read_health(state: &State) {
 	let state = state.clone();
 	spawn(async move {
 		if let Err(error) = health_sync_once(&state).await {
-			report_health(&state, &error);
+			report_health(&state, error);
 		}
 		RUN.with(|run| run.health.set(false));
+		#[cfg(phone_rollout)]
+		super::readiness::mobile::discover(&state);
 	});
 }
 
-fn report_health(state: &State, error: &Error) {
+fn report_health(state: &State, error: Error) {
 	if !matches!(error, Error::Unavailable | Error::PermissionDenied) {
 		state
 			.collector
@@ -1851,7 +2145,7 @@ fn import_health(state: &State) {
 	let state = state.clone();
 	spawn(async move {
 		if let Err(error) = import_health_history(&state).await {
-			report_health(&state, &error);
+			report_health(&state, error);
 		}
 		RUN.with(|run| run.importing.set(false));
 	});

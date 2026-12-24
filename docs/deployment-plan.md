@@ -1052,6 +1052,92 @@ to verify an integrated candidate. Any future network listener needs HTTPS.
 
 ### Phone, Vault, and Ask pilot verification and recovery
 
+#### Native recovery pilot (inactive)
+
+**Offline evidence.** On tree `7be0ea7f5b293da01bd849df2eb533db725977e7`,
+the main Mac passed 154 `quant_app` iOS-feature library tests and strict host
+and Wasm Clippy checks. Both iOS and Android guests built and passed Binaryen
+validation with four LeptosKit SDK crates locked to Git revision
+`52f547cbefdeea0d6eef3ba3a0398b11e6f63ed3`. That evidence predates the
+return to the published SDK. Repeat both guest builds and device interruption
+and restart checks before any pilot. The earlier emulator results below cover
+a different revision.
+
+**Store builds.** Published LeptosKit 0.5.1 lacks the rollout API and host
+plugin. Keep `[codepush].enabled = false` in the root `leptoskit.toml`. Select
+`--app-target ios` or `--app-target android` for public builds. The SDK passes
+that selection to Cargo as `LEPTOSKIT_APP_TARGET`. The target name, declared
+platform and Cargo feature must match. Leave the public target's CodePush
+override unset or explicitly disabled. These builds omit update readiness even
+when an internal target is enabled. The native worker checkpoint, pairing
+review and Ask receipt recovery remain available.
+
+Internal, unknown, mismatched or ambiguous selections require the rollout API.
+Without a selector, raw Cargo builds require it unless the whole manifest is
+unambiguously off and neither internal target is configured. Expect governed
+builds to fail on 0.5.1. Pin a compatible published SDK and verify both native
+hosts before enabling a pilot. A missing, disabled or failing plugin on a
+governed phone cannot authorize new sensitive work.
+
+**Deployment order.** Keep global CodePush off. Upgrade the vault daemon first
+for signed, requester-only `POST /v1/companion/message-receipt` lookups. Then
+bootstrap each [internal target](store/internal-codepush.md) with a native
+install containing the compatible rollout host, phone worker and bundled guest.
+Verify the installed native before any guest update. A guest alone cannot add
+the worker checkpoint or receipt lookup. On governed phones, failed admission
+blocks new pairing, collection starts, permission requests and Ask sends.
+Stopping and existing sync remain available.
+
+**Before restart, upgrade or rollback**, finish or deliberately discard drafts
+in every window. Unsent Ask drafts live only in memory. Preserve the app's private
+storage, secure markers, original identities, vault and queued readings. Never
+reinstall, remove access or delete a pending claim to unblock an update.
+Keep the compatible worker and daemon until recovery is complete. Verify that
+the rollback build can read the preserved state before switching.
+
+- **Ask** — After a lost reply, use **Check submission** with the original
+  vault and companion, even after restart without a draft. Then **Refresh**
+  and compare the question and agent. Neither action resends. A matching
+  receipt confirms submission only. It leaves the current draft untouched.
+  An old server, missing receipt or identity mismatch leaves an outstanding
+  claim blocked. Recheck only with the original authorized companion
+  (`companion:write`). Escalate if that identity or grant is lost.
+  Never infer permission to resend from an empty result.
+- **Collection** — Check the Phone switch and system permissions after an
+  interrupted request. Switch off to cancel a pending start or stop collection.
+  If shown, use **Stop collection even if the status is out of date**. Verify
+  the resulting state before requesting anything again.
+- **Pairing** — After a full app restart, dismiss open links and choose
+  **Review saved connection**. Match the vault, phone and any pending code in
+  desktop **Agents** before selecting **I verified it on desktop**. This saves
+  a local review only. Approve pending devices separately on desktop. If
+  uncertain, leave the marker intact and use **Check again** later. Never
+  resend the link.
+  To remove the saved vault instead, choose **Use another link** or
+  **Forget this vault**. Wait for the welcome or pairing screen and check
+  for any warning before closing the app. Queued readings stay on the phone.
+  Only a confirmed local removal for the same connection can settle its
+  pending marker. An unpaired screen alone proves nothing. If the reply is
+  lost or storage fails, preserve the marker and escalate. Forgetting a
+  vault does not release an update hold.
+
+**Readiness (governed phones only).** Finish access changes and link reviews,
+unlock storage and let pending work finish. Return to **Phone** in every
+window. When the host requests recovery at an idle safe point, tap
+**Check update readiness**. The offline check
+uses a fresh, single-use host receipt and verifies stable identity and collection
+state around the worker checkpoint. Storage errors, changed state, unresolved
+claims or outstanding work prevent confirmation. A lost callback can leave a
+live hold even after local recovery. Preserve edits, fully restart whelmo and
+recheck. An absent button proves nothing.
+
+“Local work checked” means earlier queued writes and deferred saves passed the
+local checkpoint and stored backlog counts matched. Collection can continue.
+Queued readings still need delivery. Verify sync separately when connected.
+The check starts no update. An eligible guest can load only on a later cold start.
+
+#### Earlier Android emulator evidence and repeat procedure
+
 - **Android 15 emulator evidence:** verified on unpublished integrated Quant
   revision `3a76f8f64aa23591ebdacbcd18c3b1529d64cf16` with pinned Leptoskit SDK
   `3d2887b72737ef9972a8374a5a6d79b24500ff5a` and debug APK SHA-256

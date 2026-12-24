@@ -269,6 +269,74 @@ fn batch(items: &[Vec<u8>]) -> Vec<u8> {
 	bytes
 }
 
+#[tokio::test]
+async fn offline_checkpoint_fences_unticketed_readings_and_matches_the_reopened_spool() {
+	let dir = tempfile::tempdir().unwrap();
+	let mut phone = Phone::start(dir.path());
+	let locked = phone.command(Command::PersistenceCheckpoint).await;
+	assert!(!locked.ok && locked.error.is_some() && locked.data.is_none());
+	let Some(ReplyData::StorageKey { key }) = phone.command(Command::NewStorageKey).await.data
+	else {
+		panic!("missing test spool key");
+	};
+	let open = Command::OpenStorage { key, fresh: false };
+	assert!(phone.command(open.clone()).await.ok);
+	let first = phone.snapshot();
+	let at = Timestamp::from_millisecond(1_750_000_000_000).unwrap();
+	let fixes = updates(0, &[fix(at, 51.5)]);
+	let sessions = batch(&[UsageSession {
+		package: "org.example.notes".into(),
+		label: "Notes".into(),
+		start_ms: ms(at) - 1_000,
+		end_ms: ms(at),
+	}
+	.encode()
+	.unwrap()]);
+	for reading in [
+		Reading::Location(&fixes),
+		Reading::Usage {
+			until_ms: ms(at),
+			sessions: &sessions,
+			events: vec![],
+		},
+	] {
+		phone
+			.jobs
+			.as_ref()
+			.unwrap()
+			.send(Request {
+				job: Job::Reading(reading.encode().unwrap()),
+				ticket: None,
+			})
+			.unwrap();
+	}
+	for collecting in [true, false] {
+		if !collecting {
+			assert!(phone.command(Command::Collect { enabled: false }).await.ok);
+			phone.stop();
+			phone = Phone::start(dir.path());
+			assert!(phone.command(open.clone()).await.ok);
+		}
+		let reply = phone.command(Command::PersistenceCheckpoint).await;
+		let snapshot = phone.snapshot();
+		assert_eq!(snapshot.device_id, first.device_id);
+		assert_eq!(snapshot.collecting, collecting);
+		assert_eq!(snapshot.link, Link::Unpaired);
+		assert!(snapshot.delivered.is_none());
+		assert_eq!(
+			reply,
+			Reply::data(ReplyData::PersistenceCheckpoint {
+				device_id: snapshot.device_id.unwrap(),
+				session_nonce: snapshot.session_nonce,
+				vault_generation: snapshot.vault_generation,
+				collecting,
+				pending_records: 1,
+				pending_batches: 1,
+			})
+		);
+	}
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[allow(clippy::too_many_lines)]
 async fn a_phone_pairs_from_a_link_spools_readings_and_delivers_them() {

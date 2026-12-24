@@ -186,6 +186,10 @@ pub fn router(state: Arc<State>) -> Router {
 			get(companion::sent).post(companion::send),
 		)
 		.route(routes::COMPANION_MESSAGE, get(companion::message))
+		.route(
+			routes::COMPANION_MESSAGE_RECEIPT,
+			post(companion::message_receipt),
+		)
 		.route(routes::INBOX, get(companion::inbox))
 		.route(routes::INBOX_ANSWER, post(companion::answer))
 		.route(routes::OWNER_QUESTIONS, post(questions::owner_list))

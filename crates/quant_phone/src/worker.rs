@@ -6,6 +6,8 @@
 //! from the screen's own timer and from the platform's background wake, so
 //! a phone whose app is not running costs nothing.
 
+mod receipt;
+
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -38,6 +40,7 @@ use quant_client::Endpoint;
 use quant_client::Identity;
 use quant_collector::CompanionEnvelope;
 use quant_collector::DrainError;
+use quant_collector::Pending;
 use quant_collector::PowerMonitor;
 use quant_collector::Spool;
 use quant_collector::Uploader;
@@ -303,8 +306,16 @@ impl Shared {
 	}
 }
 
-/// Start the worker. It stops when every sender is dropped, after the job
-/// it is on.
+// Unwinding must wake the bridge too, including calls already in the queue.
+struct StopOnExit(Arc<Shared>);
+
+impl Drop for StopOnExit {
+	fn drop(&mut self) {
+		self.0.stop();
+	}
+}
+
+/// Start the worker. It drains queued jobs when every sender is dropped.
 pub fn spawn(
 	config: Config,
 	shared: Arc<Shared>,
@@ -313,13 +324,18 @@ pub fn spawn(
 	let thread = std::thread::Builder::new()
 		.name("quant-phone".into())
 		.spawn(move || {
+			let _stop = StopOnExit(Arc::clone(&shared));
+			// Drop the receiver before waking the service, even if startup
+			// unwinds.
+			let jobs = receiver;
 			let runtime = tokio::runtime::Builder::new_current_thread()
 				.enable_io()
 				.enable_time()
 				.build();
 			match runtime {
-				Ok(runtime) => runtime.block_on(run(config, Arc::clone(&shared), receiver)),
+				Ok(runtime) => runtime.block_on(run(config, Arc::clone(&shared), jobs)),
 				Err(error) => {
+					drop(jobs);
 					shared.publish(
 						Snapshot {
 							headline: format!("whelmo could not start: {error}"),
@@ -329,7 +345,6 @@ pub fn spawn(
 					);
 				}
 			}
-			shared.stop();
 		})?;
 	Ok((sender, thread))
 }
@@ -338,6 +353,8 @@ pub fn spawn(
 /// frequent pedometer boot-counter ticks. Flushed immediately on any other
 /// save, tick, or worker exit.
 const BOOT_STEPS_SAVE_INTERVAL: Duration = Duration::from_secs(30);
+const READING_FAILED: &str = "A queued reading could not be saved";
+const IDENTITY_FAILED: &str = "Could not verify local identity storage";
 
 async fn run(config: Config, shared: Arc<Shared>, mut jobs: mpsc::UnboundedReceiver<Request>) {
 	let mut worker = Worker::new(config, shared);
@@ -350,7 +367,9 @@ async fn run(config: Config, shared: Arc<Shared>, mut jobs: mpsc::UnboundedRecei
 		answers.extend(worker.handle(request).await);
 		if is_reading {
 			// Coalesce bursts of already-queued plugin readings before
-			// rebuilding and publishing the UI snapshot once.
+			// rebuilding and publishing the UI snapshot once. Process the
+			// first command in order and end the burst there. A checkpoint
+			// must include earlier frames and exclude later ones.
 			let mut coalesced = 0usize;
 			while coalesced < 64 {
 				match jobs.try_recv() {
@@ -417,6 +436,10 @@ struct Worker {
 	shared: Arc<Shared>,
 	saved: Saved,
 	vault_label: Option<String>,
+	// Unlike the latest source notice, a lost write cannot be repaired by
+	// the next successful reading. Retain the first fault for this worker.
+	persistence_fault: Option<&'static str>,
+	settings_save_failed: bool,
 	pending_boot_steps_save: bool,
 	last_boot_steps_save: Option<Instant>,
 	client: Option<Client>,
@@ -441,6 +464,8 @@ struct Worker {
 	vault_generation: u64,
 	/// Per-launch random prefix for companion message idempotency keys.
 	session_nonce: String,
+	/// Highest dispatched draft in this session, including interrupted sends.
+	last_ask: Option<(u64, Option<CompanionMessageId>)>,
 	power: PowerMonitor,
 	sources: BTreeMap<Source, Counter>,
 	delivered: Option<Timestamp>,
@@ -492,7 +517,8 @@ impl Worker {
 			approve: None,
 			problem: None,
 		};
-		let session_nonce = DeviceId::new().0.simple().to_string()[..12].to_owned();
+		// The leading 12 digits of a v7 UUID are the millisecond timestamp.
+		let session_nonce = DeviceId::new().0.simple().to_string()[20..].to_owned();
 		let mut worker = Self {
 			link: if saved.link.is_some() {
 				Link::Connecting
@@ -503,6 +529,10 @@ impl Worker {
 			shared,
 			saved,
 			vault_label,
+			persistence_fault: problem
+				.as_ref()
+				.map(|_| "Could not load the saved phone settings"),
+			settings_save_failed: false,
 			pending_boot_steps_save: false,
 			last_boot_steps_save: None,
 			client: None,
@@ -517,6 +547,7 @@ impl Worker {
 			companion_change: None,
 			vault_generation: 1,
 			session_nonce,
+			last_ask: None,
 			power: PowerMonitor::new(),
 			sources: BTreeMap::new(),
 			delivered: None,
@@ -552,11 +583,17 @@ impl Worker {
 				Reply::ok()
 			}
 			Job::Command(command) => {
+				let quiet = matches!(
+					command,
+					Command::PersistenceCheckpoint | Command::RecoverCompanionMessage
+				);
 				match self.command(command).await {
 					Ok(Some(data)) => Reply::data(data),
 					Ok(None) => Reply::ok(),
 					Err(problem) => {
-						self.say(problem.clone(), true);
+						if !quiet {
+							self.say(problem.clone(), true);
+						}
 						Reply::failed(problem)
 					}
 				}
@@ -567,6 +604,14 @@ impl Worker {
 
 	async fn command(&mut self, command: Command) -> Result<Option<ReplyData>, String> {
 		match command {
+			Command::PersistenceCheckpoint => {
+				return self.checkpoint(Spool::pending_from_store).map(Some);
+			}
+			Command::RecoverCompanionMessage => {
+				let recovered = self.recover_ask(Client::companion_message_receipt).await?;
+				self.ask.problem = None;
+				return Ok(Some(recovered));
+			}
 			Command::Tick => self.tick(false).await,
 			Command::Upload => self.tick(true).await,
 			Command::Pair { link } => self.pair(&link).await?,
@@ -778,6 +823,7 @@ impl Worker {
 			Ok(()) => Ok(()),
 			Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
 			Err(error) => {
+				self.persistence_fault.get_or_insert(IDENTITY_FAILED);
 				Err(format!(
 					"This phone's identity could not be removed: {error}"
 				))
@@ -828,6 +874,7 @@ impl Worker {
 					return Err("Companion access has not been requested on this phone".to_owned());
 				}
 				Err(error) => {
+					self.persistence_fault.get_or_insert(IDENTITY_FAILED);
 					return Err(format!(
 						"This phone's companion identity could not be read: {error}"
 					));
@@ -845,6 +892,7 @@ impl Worker {
 		let identity =
 			Identity::load_or_create(&path, || format!("{} (companion)", self.config.name))
 				.map_err(|error| {
+					self.persistence_fault.get_or_insert(IDENTITY_FAILED);
 					format!(
 						"This phone's companion identity could not be loaded or created: {error}"
 					)
@@ -873,6 +921,7 @@ impl Worker {
 			Ok(()) => Ok(()),
 			Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
 			Err(error) => {
+				self.persistence_fault.get_or_insert(IDENTITY_FAILED);
 				Err(format!(
 					"This phone's companion identity could not be removed: {error}"
 				))
@@ -1095,6 +1144,7 @@ impl Worker {
 		// Always persist the answer: a file written before the first pairing
 		// reply has no client id yet, and a pending refresh must repair it.
 		if let Err(error) = client.identity().save(&path) {
+			self.persistence_fault.get_or_insert(IDENTITY_FAILED);
 			return Err(format!(
 				"This phone's companion identity could not be saved: {error}"
 			));
@@ -1532,17 +1582,44 @@ impl Worker {
 		}
 	}
 
-	/// Send one question to an approved agent, keeping the caller's dedupe key.
+	/// An outstanding send blocks new questions before any access refresh.
 	async fn send_companion_message(
 		&mut self,
 		to: &str,
 		question: String,
 		dedupe: String,
 	) -> CompanionMessageReply {
-		let capability = CompanionCapability::AskAgents;
-		let companion = match self.companion_for(capability).await {
-			Ok(companion) => companion,
-			Err(access) => {
+		let problem = |reason: &str| {
+			CompanionMessageReply {
+				access: self.ask.access.clone(),
+				approve: self.ask.approve.clone(),
+				problem: Some(reason.into()),
+				message: None,
+			}
+		};
+		let Ok(target) = to.trim().parse::<ClientId>() else {
+			return problem("Choose an approved agent first");
+		};
+		let slot = match receipt::Slot::empty(&self.config) {
+			Ok(slot) => slot,
+			Err(reason) => return problem(reason),
+		};
+		let companion = match tokio::time::timeout(
+			receipt::WAIT,
+			self.companion_for(CompanionCapability::AskAgents),
+		)
+		.await
+		{
+			Ok(Ok(companion)) => companion,
+			Err(_) => {
+				return CompanionMessageReply {
+					access: self.ask.access.clone(),
+					approve: None,
+					problem: Some("Could not check Ask access. No question was sent.".into()),
+					message: None,
+				};
+			}
+			Ok(Err(access)) => {
 				return CompanionMessageReply {
 					access,
 					approve: self.ask.approve.clone(),
@@ -1551,42 +1628,24 @@ impl Worker {
 				};
 			}
 		};
-		let Ok(target) = to.trim().parse::<ClientId>() else {
-			return CompanionMessageReply {
-				access: StatsAccess::Ready,
-				approve: None,
-				problem: Some("Choose an approved agent first".to_owned()),
-				message: None,
-			};
-		};
-		match ask::send(
-			companion.client(),
-			target,
-			question,
-			dedupe,
-			&self.config.tz,
-		)
-		.await
-		{
-			Ok(message) => {
-				self.ask.problem = None;
-				self.ask.access = StatsAccess::Ready;
-				CompanionMessageReply {
-					access: StatsAccess::Ready,
-					approve: None,
-					problem: None,
-					message: Some(message),
-				}
-			}
-			Err(error) => {
-				let (access, problem) = self.handle_companion_error(capability, &error).await;
-				CompanionMessageReply {
-					access,
-					approve: self.ask.approve.clone(),
-					problem: Some(problem),
-					message: None,
-				}
-			}
+		let result = self
+			.dispatch_ask(
+				&slot,
+				companion.client(),
+				target,
+				question,
+				&dedupe,
+				Client::send_companion_message,
+			)
+			.await;
+		self.ask.problem = result.as_ref().err().map(|reason| (*reason).to_owned());
+		CompanionMessageReply {
+			access: self.ask.access.clone(),
+			approve: None,
+			problem: self.ask.problem.clone(),
+			message: result
+				.ok()
+				.map(|view| ask::shape_message(view, Timestamp::now(), &self.config.tz)),
 		}
 	}
 
@@ -1685,10 +1744,57 @@ impl Worker {
 		}
 	}
 
+	// Run directly on the serial worker. In particular, never use tick (which
+	// can pair or upload) or Snapshot::waiting (which defaults to zero).
+	fn checkpoint<E>(
+		&mut self,
+		read_store: impl FnOnce(&Spool) -> Result<Pending, E>,
+	) -> Result<ReplyData, String> {
+		if self.pending_boot_steps_save {
+			self.save()
+				.map_err(|_| "Could not save pending phone settings")?;
+		}
+		if let Some(problem) = self.persistence_fault {
+			return Err(problem.into());
+		}
+		if self.settings_save_failed || !self.config.saved().is_file() {
+			return Err("Phone settings have not been saved".into());
+		}
+		// Fence sends from other workers through the end of the local check.
+		let _ask = receipt::Slot::empty(&self.config)?;
+		let spool = self
+			.spool
+			.as_ref()
+			.filter(|_| self.storage == Storage::Open)
+			.ok_or("This device's storage is not open")?;
+		// An open handle can still read a database whose file has disappeared.
+		if !self.config.spool().join("spool.db").is_file() {
+			return Err("The local spool is missing or inaccessible".into());
+		}
+		// Each insert or drain and its counter update finish before this
+		// worker takes the next job. Neither count should differ here.
+		let cached = spool
+			.pending()
+			.map_err(|_| "Could not inspect the local backlog")?;
+		let pending =
+			read_store(spool).map_err(|_| "Could not read the local backlog from storage")?;
+		if pending != cached {
+			return Err("The local backlog does not match the stored counts".into());
+		}
+		Ok(ReplyData::PersistenceCheckpoint {
+			device_id: self.saved.device.0.to_string(),
+			session_nonce: self.session_nonce.clone(),
+			vault_generation: self.vault_generation,
+			collecting: self.saved.collecting,
+			pending_records: pending.records as u64,
+			pending_batches: pending.batches as u64,
+		})
+	}
+
 	fn save(&mut self) -> Result<(), String> {
-		self.saved
-			.save(&self.config.saved())
-			.map_err(|error| format!("This phone's settings could not be saved: {error}"))?;
+		let result = self.saved.save(&self.config.saved());
+		self.settings_save_failed = result.is_err();
+		result.map_err(|error| format!("This phone's settings could not be saved: {error}"))?;
 		self.pending_boot_steps_save = false;
 		self.last_boot_steps_save = Some(Instant::now());
 		Ok(())
@@ -1771,6 +1877,7 @@ impl Worker {
 		// trigger async pairing and ReadingFrame can ferry an inner frame
 		// under the watch's own DeviceId without mutating phone state.
 		let Some(decoded) = Reading::decode(frame) else {
+			self.persistence_fault.get_or_insert(READING_FAILED);
 			return Ok(());
 		};
 		if let Reading::WatchSync(inner) = decoded {
@@ -1801,6 +1908,7 @@ impl Worker {
 							watch_fallback_device_id(self.saved.device, trimmed_name)
 						});
 						let Some(nested) = envelope.decoded_frame() else {
+							self.persistence_fault.get_or_insert(READING_FAILED);
 							let counter = self.sources.entry(Source::WatchSync).or_default();
 							counter.problem =
 								Some("The companion watch frame could not be decoded".to_owned());
@@ -1833,6 +1941,7 @@ impl Worker {
 	/// app-usage watermark, boot step counter, or `Source::Wearable` counts.
 	fn reading_from_watch(&mut self, watch_device: DeviceId, frame: &[u8]) {
 		let Some(reading) = Reading::decode(frame) else {
+			self.persistence_fault.get_or_insert(READING_FAILED);
 			let counter = self.sources.entry(Source::WatchSync).or_default();
 			counter.problem = Some("The companion watch reading could not be parsed".to_owned());
 			return;
@@ -1916,7 +2025,10 @@ impl Worker {
 					self.latest_heart_rate_time_ms = None;
 				}
 			}
-			Err(problem) => counter.problem = Some(problem),
+			Err(problem) => {
+				self.persistence_fault.get_or_insert(READING_FAILED);
+				counter.problem = Some(problem);
+			}
 		}
 	}
 
@@ -2096,6 +2208,7 @@ impl Worker {
 				Ok(())
 			}
 			Err(problem) => {
+				self.persistence_fault.get_or_insert(READING_FAILED);
 				counter.problem = Some(problem.clone());
 				Err(problem)
 			}
@@ -2170,6 +2283,8 @@ impl Worker {
 				}
 			}
 			Err(error) => {
+				self.persistence_fault
+					.get_or_insert("The local spool failed during delivery");
 				self.upload_pause.failed();
 				self.upload_problem = Some(error.to_string());
 			}
@@ -2185,8 +2300,11 @@ impl Worker {
 				.ok_or("No pairing link yet".to_owned())?;
 			let endpoint = endpoint(link)?;
 			let path = self.config.identity();
-			let identity = Identity::load_or_create(&path, || self.config.name.clone())
-				.map_err(|error| format!("can't load or create {}: {error}", path.display()))?;
+			let identity =
+				Identity::load_or_create(&path, || self.config.name.clone()).map_err(|error| {
+					self.persistence_fault.get_or_insert(IDENTITY_FAILED);
+					format!("can't load or create {}: {error}", path.display())
+				})?;
 			self.client = Some(Client::new(endpoint, identity));
 		}
 		Ok(self.client.as_mut().expect("just set"))
@@ -2252,6 +2370,7 @@ impl Worker {
 		if before != Some(pairing.client)
 			&& let Err(error) = client.identity().save(&identity_path)
 		{
+			self.persistence_fault.get_or_insert(IDENTITY_FAILED);
 			self.client = None;
 			return Link::Unreachable {
 				reason: format!("can't save {}: {error}", identity_path.display()),
@@ -2689,6 +2808,257 @@ fn companion_problem(error: &ClientError, capability: CompanionCapability) -> St
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	fn offline_worker(dir: &tempfile::TempDir) -> Worker {
+		Worker::new(
+			Config::for_app(dir.path().to_path_buf()),
+			Arc::new(Shared::default()),
+		)
+	}
+
+	#[test]
+	fn checkpoint_flushes_the_deferred_counter_and_refuses_failed_storage() {
+		let dir = tempfile::tempdir().unwrap();
+		let mut worker = offline_worker(&dir);
+		assert!(worker.checkpoint(Spool::pending_from_store).is_err());
+		worker
+			.open_storage(&STANDARD.encode([7; 32]), false)
+			.unwrap();
+		// A failed database query must not fall back to the cached zero.
+		assert!(worker.checkpoint(|_| Err(())).is_err());
+		worker.save().unwrap();
+		let mut payload = [0; 32];
+		payload[..4].copy_from_slice(&1_u32.to_le_bytes());
+		payload[8..16].copy_from_slice(&123_u64.to_le_bytes());
+		payload[16..24].copy_from_slice(&10.0_f64.to_le_bytes());
+		worker.reading_local(Reading::Pedometer(&payload)).unwrap();
+		assert!(worker.pending_boot_steps_save);
+		let saved = worker.config.saved();
+		assert_eq!(Saved::load(&saved).unwrap().pedometer_last_boot_steps, None);
+		assert!(matches!(
+			worker.checkpoint(Spool::pending_from_store),
+			Ok(ReplyData::PersistenceCheckpoint {
+				pending_records: 0,
+				pending_batches: 0,
+				collecting: true,
+				..
+			})
+		));
+		assert_eq!(
+			Saved::load(&saved).unwrap().pedometer_last_boot_steps,
+			Some(123)
+		);
+		assert!(!worker.pending_boot_steps_save);
+
+		// A file in place of the data directory fails even under a privileged
+		// test runner. The failed deferred write must remain outstanding.
+		worker.config.data = saved;
+		worker.pending_boot_steps_save = true;
+		assert!(worker.checkpoint(Spool::pending_from_store).is_err());
+		assert!(worker.pending_boot_steps_save);
+	}
+
+	#[tokio::test]
+	async fn checkpoint_refuses_failed_load_and_unsaved_collection_preference() {
+		let dir = tempfile::tempdir().unwrap();
+		let mut worker = offline_worker(&dir);
+		worker
+			.open_storage(&STANDARD.encode([7; 32]), false)
+			.unwrap();
+		let data = worker.config.data.clone();
+		worker.config.data = worker.config.saved();
+		assert!(
+			worker
+				.command(Command::Collect { enabled: false })
+				.await
+				.is_err()
+		);
+		assert!(!worker.saved.collecting);
+		// Restoring access alone does not save the changed preference.
+		worker.config.data = data;
+		assert!(
+			worker
+				.command(Command::PersistenceCheckpoint)
+				.await
+				.is_err()
+		);
+		drop(worker);
+		std::fs::write(dir.path().join("phone.json"), b"invalid").unwrap();
+		let mut restarted = offline_worker(&dir);
+		restarted
+			.open_storage(&STANDARD.encode([7; 32]), false)
+			.unwrap();
+		assert!(
+			restarted
+				.command(Command::PersistenceCheckpoint)
+				.await
+				.is_err()
+		);
+	}
+
+	#[test]
+	fn cached_counts_cannot_confirm_a_missing_database() {
+		let dir = tempfile::tempdir().unwrap();
+		let mut worker = offline_worker(&dir);
+		worker
+			.open_storage(&STANDARD.encode([7; 32]), false)
+			.unwrap();
+		assert!(worker.checkpoint(Spool::pending_from_store).is_ok());
+		let other = tempfile::tempdir().unwrap();
+		worker.saved.save(&other.path().join("phone.json")).unwrap();
+		worker.config.data = other.path().to_path_buf();
+		assert!(worker.checkpoint(Spool::pending_from_store).is_err());
+	}
+
+	#[tokio::test]
+	async fn checkpoint_rejects_stale_zero_counters_without_repairing_them() {
+		use quant_core::Record;
+		use quant_core::SeriesBatch;
+		use quant_core::Sink;
+
+		for stored in [
+			Pending {
+				records: 1,
+				batches: 0,
+			},
+			Pending {
+				records: 0,
+				batches: 1,
+			},
+		] {
+			let dir = tempfile::tempdir().unwrap();
+			let mut worker = offline_worker(&dir);
+			worker
+				.open_storage(&STANDARD.encode([7; 32]), false)
+				.unwrap();
+
+			// A separate writer in the fixture leaves the worker's counters
+			// stale. Close it before dispatching the actual checkpoint.
+			let writer =
+				Spool::open(&worker.config.spool(), &VaultKey::from_bytes([7; 32])).unwrap();
+			let device = worker.saved.device;
+			if stored.records == 1 {
+				writer
+					.record(Record::new("apps.focus".parse().unwrap(), device))
+					.unwrap();
+			} else {
+				writer
+					.series(SeriesBatch {
+						stream: "device.battery".parse().unwrap(),
+						device,
+						start: Timestamp::from_millisecond(1_750_000_000_000).unwrap(),
+						channels: vec!["level".into()],
+						offsets_ms: vec![0],
+						values: vec![75.0],
+					})
+					.unwrap();
+			}
+			drop(writer);
+			let spool = worker.spool.as_ref().unwrap();
+			assert_eq!(spool.pending().unwrap(), Pending::default());
+			assert_eq!(spool.pending_from_store().unwrap(), stored);
+			assert!(
+				worker
+					.command(Command::PersistenceCheckpoint)
+					.await
+					.is_err()
+			);
+			let spool = worker.spool.as_ref().unwrap();
+			assert_eq!(spool.pending().unwrap(), Pending::default());
+			assert_eq!(spool.pending_from_store().unwrap(), stored);
+		}
+	}
+
+	#[tokio::test]
+	async fn later_readings_cannot_hide_an_unsaved_local_or_watch_frame() {
+		for watch in [false, true] {
+			let dir = tempfile::tempdir().unwrap();
+			let mut worker = offline_worker(&dir);
+			let cool = thermal::Snapshot::from_android(thermal::AndroidStatus::None).encode();
+			let frame = Reading::Power {
+				battery: None,
+				thermal: Some(&cool),
+			}
+			.encode()
+			.unwrap();
+			let job = if watch {
+				Reading::WatchSync(&frame).encode().unwrap()
+			} else {
+				frame
+			};
+			worker.reading(&job).await.unwrap();
+			worker
+				.open_storage(&STANDARD.encode([7; 32]), false)
+				.unwrap();
+			worker.reading(&job).await.unwrap();
+			assert_eq!(worker.spool.as_ref().unwrap().pending().unwrap().records, 1);
+			assert!(
+				worker
+					.sources
+					.values()
+					.all(|counter| counter.problem.is_none())
+			);
+			assert_eq!(
+				worker.checkpoint(Spool::pending_from_store),
+				Err(READING_FAILED.into())
+			);
+		}
+	}
+
+	#[tokio::test]
+	async fn a_coalesced_checkpoint_covers_exactly_the_preceding_queue_prefix() {
+		let dir = tempfile::tempdir().unwrap();
+		let shared = Arc::new(Shared::default());
+		let (send, receive) = mpsc::unbounded_channel();
+		// Preload the entire queue so scheduling cannot separate the burst.
+		let empty = Reading::Location(&[0; 8]).encode().unwrap();
+		let malformed = Reading::Location(&[1]).encode().unwrap();
+		for (job, ticket) in [
+			(
+				Job::Command(Command::OpenStorage {
+					key: STANDARD.encode([7; 32]),
+					fresh: false,
+				}),
+				None,
+			),
+			(Job::Reading(empty.clone()), None),
+			(Job::Reading(empty), None),
+			(Job::Command(Command::PersistenceCheckpoint), Some(1)),
+			(Job::Reading(malformed), None),
+			(Job::Command(Command::PersistenceCheckpoint), Some(2)),
+		] {
+			send.send(Request { job, ticket }).unwrap();
+		}
+		drop(send);
+		run(
+			Config::for_app(dir.path().to_path_buf()),
+			Arc::clone(&shared),
+			receive,
+		)
+		.await;
+		let replies = shared.take_replies();
+		assert!(matches!(
+			replies.as_slice(),
+			[
+				(
+					1,
+					Reply {
+						ok: true,
+						error: None,
+						data: Some(ReplyData::PersistenceCheckpoint { .. })
+					}
+				),
+				(
+					2,
+					Reply {
+						ok: false,
+						error: Some(_),
+						data: None
+					}
+				)
+			]
+		));
+	}
 
 	#[test]
 	fn wear_os_worker_publishes_and_clears_recording_status() {
