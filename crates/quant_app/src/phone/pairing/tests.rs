@@ -117,6 +117,21 @@ impl Host for Service {
 	}
 
 	async fn send(&self, command: Command) -> Reply {
+		if command == Command::Forget {
+			// The worker publishes its new snapshot even if the bridge
+			// subsequently loses the reply.
+			{
+				let mut worker = self.worker.borrow_mut();
+				let snapshot = worker.as_mut().unwrap();
+				snapshot.version += 1;
+				// clear_companion and forget each advance the generation.
+				snapshot.vault_generation += 2;
+				snapshot.vault = None;
+				snapshot.link = Link::Unpaired;
+			}
+			self.step("forget").await;
+			return self.reply.clone();
+		}
 		assert!(self.pending_marker().is_some());
 		assert!(matches!(command, Command::Pair { link: value } if value == link()));
 		self.step("send").await;
@@ -395,7 +410,10 @@ fn marker_errors_never_send_without_a_claim_or_reverse_success() {
 		let state = phone();
 		submit(&state, &service);
 		if failed == "clear" {
-			assert!(state.pair_status.get_untracked() == ACCEPTED_UNSAVED);
+			assert!(
+				review(&state)
+					== Recovery::Local(service.pending_marker().unwrap(), ACCEPTED_UNSAVED)
+			);
 			assert!(service.pending_marker().is_some());
 			assert_eq!(
 				*service.calls.borrow(),
@@ -430,7 +448,7 @@ fn unrecognized_and_contradictory_replies_never_acknowledge_a_hold() {
 		};
 		let state = phone();
 		submit(&state, &service);
-		assert!(state.pair_status.get_untracked() == UNKNOWN);
+		assert!(review(&state) == Recovery::Local(service.pending_marker().unwrap(), UNCERTAIN));
 		assert!(service.pending_marker().is_some());
 		assert_eq!(
 			*service.calls.borrow(),
@@ -447,7 +465,7 @@ fn failed_checkpoint_preserves_accepted_result_and_marker() {
 	};
 	let state = phone();
 	submit(&state, &service);
-	assert!(state.pair_status.get_untracked() == ACCEPTED_UNSAVED);
+	assert!(review(&state) == Recovery::Local(service.pending_marker().unwrap(), ACCEPTED_UNSAVED));
 	assert!(Attempt::reserve(&state, link()).is_none());
 	assert!(service.pending_marker().is_some());
 	assert_eq!(
@@ -463,7 +481,7 @@ fn lost_reply() -> Service {
 	};
 	let original = phone();
 	submit(&original, &service);
-	assert!(original.pair_status.get_untracked() == UNKNOWN);
+	assert!(review(&original) == Recovery::Local(service.pending_marker().unwrap(), UNCERTAIN));
 	assert!(Attempt::reserve(&original, link()).is_none());
 	assert_eq!(
 		*service.calls.borrow(),
@@ -748,4 +766,234 @@ fn recovery_shows_the_desktop_check_and_allows_backing_out_without_sending() {
 	assert!(matches!(review(&state), Recovery::Found(_)));
 	assert!(service.pending_marker().is_some());
 	assert_eq!(*service.calls.borrow(), ["read", "read", "watch"]);
+}
+
+fn offline() -> Link {
+	Link::Unreachable {
+		reason: "timed out".into(),
+	}
+}
+
+#[test]
+fn forget_after_unreachable_pair_allows_a_new_invite_on_the_next_launch() {
+	use leptoskit_testing::Finder;
+	use leptoskit_testing::WidgetTester;
+
+	use super::super::Action;
+
+	for cold in [false, true] {
+		let mut service = Service {
+			reply: Reply::failed("The vault did not answer: timeout"),
+			..Service::granted()
+		};
+		let original = phone();
+		original.invite.set(Invite::parse(&link()));
+		submit(&original, &service);
+		let saved = Snapshot {
+			version: 2,
+			link: offline(),
+			vault: Some("vault.local:7717".into()),
+			vault_generation: 3,
+			..original.snapshot.get_untracked()
+		};
+		original.apply_snapshot(saved.clone());
+		service.worker.replace(Some(saved));
+		assert_eq!(
+			*service.calls.borrow(),
+			["read", "begin", "reserve", "send"]
+		);
+		let marker = service.pending_marker().unwrap();
+		let mut state = if cold {
+			let state = restart(&service, offline());
+			state.pairing.set(false);
+			state.invite.set(Invite::parse(&link()));
+			state
+		} else {
+			original
+		};
+		let (sender, receiver) = std::sync::mpsc::channel();
+		state.act = Arc::new(move |action| sender.send(action).unwrap());
+		let view = state.clone();
+		let mut tester =
+			WidgetTester::new(move || super::super::Screen(view.clone()), 390.0, 4000.0).unwrap();
+		if cold {
+			tester.tap(&Finder::test_id("invite-dismiss")).unwrap();
+		}
+		tester.tap(&Finder::test_id("forget")).unwrap();
+		assert_eq!(
+			receiver.try_recv().unwrap(),
+			Action::Command(Command::Forget)
+		);
+		assert!(receiver.try_recv().is_err());
+		service.calls.borrow_mut().clear();
+		service.reply = Reply::ok();
+		service.pause.set(Some("forget"));
+		let forget = Forget::reserve(&state).unwrap();
+		let mut task = pin!(forget.run(&service));
+		assert!(poll(task.as_mut()).is_pending());
+		assert!(Forget::reserve(&state).is_none());
+		if cold {
+			state.apply_snapshot(service.worker.borrow().clone().unwrap());
+		}
+		service.pause.set(Some("clear"));
+		assert!(poll(task.as_mut()).is_pending());
+		tester.pump();
+		assert!(tester.find(&Finder::test_id("welcome")).is_err());
+		assert!(Attempt::reserve(&state, link()).is_none());
+		assert!(service.pending_marker() == Some(marker));
+		service.pause.set(None);
+		assert!(poll(task.as_mut()).is_ready());
+		tester.pump();
+		if cold {
+			tester.find(&Finder::test_id("welcome")).unwrap();
+		}
+		assert!(state.pair_status.get_untracked().available());
+		assert!(service.reviewed.get() == Some(marker));
+		assert!(Forget::reserve(&state).is_none());
+		assert_eq!(
+			*service.calls.borrow(),
+			["read", "watch", "forget", "watch", "read", "clear", "read"]
+		);
+
+		let next = phone();
+		next.pairing.set(false);
+		next.invite.set(Invite::parse(&link()));
+		let startup = Recovery::start(&next).unwrap();
+		assert!(poll(pin!(startup.run(&next, &service))).is_ready());
+		let tester =
+			WidgetTester::new(move || super::super::Screen(next.clone()), 390.0, 840.0).unwrap();
+		tester.find(&Finder::test_id("invite-connect")).unwrap();
+	}
+}
+
+#[test]
+fn forget_needs_a_clean_reply_fresh_transition_and_the_same_marker_and_owner() {
+	for change in [
+		"failure",
+		"contradiction",
+		"session",
+		"device",
+		"generation",
+		"version",
+		"vault",
+		"link",
+		"missing",
+		"owner",
+		"marker",
+		"replaced",
+		"read",
+		"clear",
+		"lost",
+	] {
+		let mut service = lost_reply();
+		let state = restart(&service, offline());
+		service.reply = match change {
+			"failure" => Reply::failed("reply lost"),
+			"contradiction" => {
+				Reply {
+					ok: true,
+					error: Some("transport".into()),
+					data: None,
+				}
+			}
+			_ => Reply::ok(),
+		};
+		service.storage_error = match change {
+			"read" => Some("read"),
+			"clear" => Some("clear"),
+			_ => None,
+		};
+		if change == "marker" {
+			service.marker.set(Marker::new("123456789abc"));
+		}
+		service.pause.set(Some("forget"));
+		let mut task = pin!(Forget::reserve(&state).unwrap().run(&service));
+		assert!(poll(task.as_mut()).is_pending());
+		let mut after = service.worker.borrow().clone().unwrap();
+		match change {
+			"session" => after.session_nonce = "123456789abc".into(),
+			"device" => after.device_id = None,
+			"generation" => after.vault_generation += 1,
+			"version" => after.version -= 1,
+			"vault" => after.vault = Some("other".into()),
+			"link" => after.link = Link::Ready,
+			"replaced" => service.marker.set(Marker::new("123456789abc")),
+			"lost" => state.pair_status.set(LOST_SERVICE),
+			"owner" => {
+				let original = state.snapshot.get_untracked();
+				let mut other = original.clone();
+				other.vault_generation += 1;
+				state.apply_snapshot(other);
+				state.apply_snapshot(original);
+			}
+			_ => state.apply_snapshot(after.clone()),
+		}
+		service
+			.worker
+			.replace((change != "missing").then_some(after));
+		service.pause.set(None);
+		assert!(poll(task.as_mut()).is_ready());
+		assert!(!state.pair_status.get_untracked().available(), "{change}");
+		assert!(service.pending_marker().is_some(), "{change}");
+		assert_eq!(
+			service.calls.borrow().contains(&"clear"),
+			change == "clear",
+			"{change}"
+		);
+		let startup = review(&restart(&service, Link::Unpaired));
+		if change == "read" {
+			assert!(startup == Recovery::Unavailable);
+		} else {
+			assert!(startup == Recovery::Found(service.pending_marker().unwrap()));
+		}
+	}
+}
+
+#[test]
+fn ordinary_forget_does_not_need_storage_and_a_stale_button_cannot_forget_a_replacement() {
+	let service = Service::granted();
+	let state = restart(&service, Link::Ready);
+	service.calls.borrow_mut().clear();
+	let mut other = state.snapshot.get_untracked();
+	other.vault_generation += 1;
+	service.worker.replace(Some(other.clone()));
+	assert!(poll(pin!(Forget::reserve(&state).unwrap().run(&service))).is_ready());
+	assert_eq!(*service.calls.borrow(), ["watch"]);
+	state.apply_snapshot(other);
+	assert!(poll(pin!(Forget::reserve(&state).unwrap().run(&service))).is_ready());
+	assert_eq!(
+		*service.calls.borrow(),
+		["watch", "watch", "forget", "watch"]
+	);
+	assert_eq!(state.snapshot.get_untracked().link, Link::Unpaired);
+	assert!(state.pair_status.get_untracked().available());
+}
+
+#[test]
+fn late_pair_reply_and_late_forget_receipt_cannot_unlock_a_replacement() {
+	let service = Service::granted();
+	let state = phone();
+	service.pause.set(Some("send"));
+	let mut pair = pin!(Attempt::reserve(&state, link()).unwrap().run(&service));
+	assert!(poll(pair.as_mut()).is_pending());
+	let saved = Snapshot {
+		version: 2,
+		link: offline(),
+		vault: Some("vault.local:7717".into()),
+		vault_generation: 3,
+		..state.snapshot.get_untracked()
+	};
+	state.apply_snapshot(saved.clone());
+	service.worker.replace(Some(saved));
+	service.pause.set(Some("clear"));
+	let mut forget = pin!(Forget::reserve(&state).unwrap().run(&service));
+	assert!(poll(forget.as_mut()).is_pending());
+	let newer = Marker::new("abc123def456").unwrap();
+	service.marker.set(Some(newer));
+	service.pause.set(None);
+	assert!(poll(forget.as_mut()).is_ready());
+	assert!(poll(pair.as_mut()).is_ready());
+	assert!(service.pending_marker() == Some(newer));
+	assert!(!state.pair_status.get_untracked().available());
+	assert!(!service.calls.borrow().contains(&"complete"));
 }

@@ -367,6 +367,13 @@ pub fn act(state: &State, action: Action) {
 		}
 	}
 	#[cfg(all(any(feature = "android", feature = "ios"), not(feature = "watch")))]
+	if matches!(action, Action::Command(Command::Forget)) {
+		if let Some(forget) = super::pairing::Forget::reserve(state) {
+			spawn_action(state, async move { forget.run(&mobile_pair::Mobile).await });
+		}
+		return;
+	}
+	#[cfg(all(any(feature = "android", feature = "ios"), not(feature = "watch")))]
 	if let Action::Command(Command::Pair { link }) = action {
 		if let Some(attempt) = super::pairing::Attempt::reserve(state, link) {
 			spawn_action(
@@ -1920,7 +1927,7 @@ fn read_health(state: &State) {
 	let state = state.clone();
 	spawn(async move {
 		if let Err(error) = health_sync_once(&state).await {
-			report_health(&state, &error);
+			report_health(&state, error);
 		}
 		RUN.with(|run| run.health.set(false));
 		#[cfg(phone_rollout)]
@@ -1928,7 +1935,7 @@ fn read_health(state: &State) {
 	});
 }
 
-fn report_health(state: &State, error: &Error) {
+fn report_health(state: &State, error: Error) {
 	if !matches!(error, Error::Unavailable | Error::PermissionDenied) {
 		state
 			.collector
@@ -2138,7 +2145,7 @@ fn import_health(state: &State) {
 	let state = state.clone();
 	spawn(async move {
 		if let Err(error) = import_health_history(&state).await {
-			report_health(&state, &error);
+			report_health(&state, error);
 		}
 		RUN.with(|run| run.importing.set(false));
 	});

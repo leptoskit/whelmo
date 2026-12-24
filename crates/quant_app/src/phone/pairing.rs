@@ -34,20 +34,16 @@ pub(super) const UNAVAILABLE: PairStatus =
 pub(super) const LOST_SERVICE: PairStatus = Locked(
 	"Vault status is unavailable. Check desktop whelmo and restart this app before connecting.",
 );
-const UNKNOWN: PairStatus = Locked(
-	"The vault may have received this request. Restart whelmo and review this phone’s connection \
-	 with desktop whelmo. Don’t resend the link.",
-);
-const ACCEPTED_UNSAVED: PairStatus = Locked(
-	"Connection request accepted. Check desktop whelmo for approval. Restart this app to review \
-	 the saved connection.",
-);
+const UNCERTAIN: &str = "The vault may have received this request. Restart whelmo and review this \
+                         phone’s connection with desktop whelmo. Don’t resend the link.";
+const UNKNOWN: PairStatus = Locked(UNCERTAIN);
+const ACCEPTED_UNSAVED: &str = "Connection request accepted. Check desktop whelmo for approval. \
+                                Restart this app to review the saved connection.";
 const CHANGED: PairStatus =
 	notice("Connection cancelled. Review the vault and link before connecting.");
 const UNSETTLED: PairStatus = Locked(
 	"Nothing was sent. Couldn’t finish cancelling the request. Restart whelmo before connecting.",
 );
-const SENDING: PairStatus = Locked("Waiting for the vault to answer…");
 
 // Only builds without rollout can proceed without a token.
 pub(super) trait Host {
@@ -105,6 +101,8 @@ impl Marker {
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub(super) enum Recovery {
+	Sending(Marker),
+	Local(Marker, &'static str),
 	Loading,
 	Unavailable,
 	Found(Marker),
@@ -126,6 +124,8 @@ impl Recovery {
 
 	pub(super) fn message(self) -> &'static str {
 		match self {
+			Self::Sending(_) => "Waiting for the vault to answer…",
+			Self::Local(_, message) => message,
 			Self::Loading | Self::Checking(..) | Self::Confirming(..) => {
 				"Checking the saved connection on this phone…"
 			}
@@ -336,8 +336,142 @@ impl Marker {
 	}
 }
 
+pub(super) struct Forget {
+	id: u32,
+	state: State,
+	before: Snapshot,
+	previous: PairStatus,
+}
+
+impl Forget {
+	pub(super) fn reserve(state: &State) -> Option<Self> {
+		let previous = state.pair_status.get_untracked();
+		if state.is_sample() || state.in_sample_vault() || previous.forget_id().is_some() {
+			return None;
+		}
+		let before = state.snapshot.get_untracked();
+		if before.link == Link::Unpaired {
+			return None;
+		}
+		// Do not restore a superseded task's busy state on failure.
+		let previous = match previous {
+			PairStatus::Recovery(Recovery::Sending(marker)) => {
+				PairStatus::Recovery(Recovery::Local(marker, UNCERTAIN))
+			}
+			PairStatus::Recovery(Recovery::Loading) => PairStatus::Recovery(Recovery::Unavailable),
+			PairStatus::Checking | PairStatus::CANCELLING => UNKNOWN,
+			other => other,
+		};
+		let id = sequence()?;
+		state
+			.pair_status
+			.set(PairStatus::Forgetting { id, changed: false });
+		Some(Self {
+			id,
+			state: state.clone(),
+			before,
+			previous,
+		})
+	}
+
+	pub(super) async fn run(self, host: &impl Host) {
+		let status = self.state.pair_status;
+		let outcome = self.dispatch(host).await;
+		if let Some(PairStatus::Forgetting { id, changed }) = status.try_get_untracked()
+			&& id == self.id
+		{
+			status.set(if changed { UNKNOWN } else { outcome });
+		}
+	}
+
+	async fn dispatch(&self, host: &impl Host) -> PairStatus {
+		let state = &self.state;
+		let current = || {
+			state.pair_status.try_get_untracked()
+				== Some(PairStatus::Forgetting {
+					id: self.id,
+					changed: false,
+				})
+		};
+		let seen = &self.before;
+		let owner = match self.previous {
+			PairStatus::Recovery(Recovery::Found(marker) | Recovery::Unresolved(marker)) => {
+				Some(marker)
+			}
+			PairStatus::Recovery(Recovery::Local(marker, _))
+				if marker.0.starts_with(seen.session_nonce.as_bytes()) =>
+			{
+				Some(marker)
+			}
+			_ => None,
+		};
+		let pending = owner.is_some() && host.pending().await == Ok(owner);
+		let Ok(before) = host.snapshot().await else {
+			if current() {
+				state.problem.set(Some(
+					"Couldn’t check this phone’s connection. Nothing was forgotten.".into(),
+				));
+			}
+			return self.previous;
+		};
+		if !current()
+			|| !super::same_connection(seen, &before)
+			|| before.version < seen.version
+			|| state.snapshot.with_untracked(|s| {
+				!super::same_connection(s, &before) || before.version < s.version
+			}) {
+			return self.previous;
+		}
+		// Forget stays available even if secure storage is locked. Only a
+		// known marker can be settled, and never via an update admission.
+		let reply = host.send(Command::Forget).await;
+		if !current() {
+			return UNKNOWN;
+		}
+		if reply != Reply::ok() {
+			state.problem.set(reply.error);
+			return self.previous;
+		}
+		let Ok(after) = host.snapshot().await else {
+			return UNKNOWN;
+		};
+		if !current()
+			|| !super::forgotten(&before, &after)
+			|| state.snapshot.with_untracked(|s| {
+				s.version > after.version
+					|| (s.version == after.version && !super::same_connection(s, &after))
+			}) {
+			return UNKNOWN;
+		}
+		if state.snapshot.with_untracked(|s| s.version < after.version) {
+			state.apply_snapshot(after);
+		}
+		let Some(marker) = owner else {
+			return self.previous;
+		};
+		if seen.version == 0
+			|| !Marker::valid_session(seen.session_nonce.as_bytes())
+			|| seen
+				.device_id
+				.as_ref()
+				.is_none_or(|id| id.trim().is_empty())
+			|| seen.vault_generation == 0
+			|| seen.vault.as_ref().is_none_or(|v| v.trim().is_empty())
+			|| !pending
+			|| host.pending().await != Ok(Some(marker))
+			|| !current()
+			|| host.acknowledge(marker).await.is_err()
+			|| host.pending().await != Ok(None)
+		{
+			return UNKNOWN;
+		}
+		PairStatus::Ready(None)
+	}
+}
+
 pub(super) struct Attempt {
 	state: State,
+	sent: Option<Marker>,
 	link: String,
 	incoming: bool,
 	session: String,
@@ -369,6 +503,7 @@ impl Attempt {
 		};
 		let attempt = Self {
 			state: state.clone(),
+			sent: None,
 			link,
 			incoming: state.invite.with_untracked(Option::is_some),
 			session,
@@ -416,13 +551,18 @@ impl Attempt {
 		let status = self.state.pair_status;
 		let outcome = self.dispatch(host).await;
 		// Release our reservation without replacing a newer owner's feedback.
-		let next = match status.try_get_untracked() {
-			Some(PairStatus::Checking | PairStatus::CANCELLING)
+		let next = match (self.sent, status.try_get_untracked()) {
+			(None, Some(PairStatus::Checking | PairStatus::CANCELLING))
 				if outcome.available() && !self.same_owner() =>
 			{
 				PairStatus::Ready(None)
 			}
-			Some(PairStatus::Checking | PairStatus::CANCELLING | SENDING) => outcome,
+			(None, Some(PairStatus::Checking | PairStatus::CANCELLING)) => outcome,
+			(Some(sent), Some(PairStatus::Recovery(Recovery::Sending(marker))))
+				if marker == sent =>
+			{
+				outcome
+			}
 			_ => return,
 		};
 		let _ = status.try_set(next);
@@ -465,7 +605,10 @@ impl Attempt {
 			}
 			return CHANGED;
 		}
-		self.state.pair_status.set(SENDING);
+		let local = |message| PairStatus::Recovery(Recovery::Local(marker, message));
+		let sending = PairStatus::Recovery(Recovery::Sending(marker));
+		self.sent = Some(marker);
+		self.state.pair_status.set(sending);
 		if self.incoming {
 			self.state.invite.set(None);
 			self.state.pairing.set(true);
@@ -475,6 +618,9 @@ impl Attempt {
 				link: std::mem::take(&mut self.link),
 			})
 			.await;
+		if self.state.pair_status.try_get_untracked() != Some(sending) {
+			return UNKNOWN;
+		}
 		// Only endpoint validation refuses before changing identity. A generic
 		// failure can be a lost bridge reply or an error AFTER persisting a
 		// link.
@@ -483,7 +629,7 @@ impl Attempt {
 				ok: true,
 				error: None,
 				data: None,
-			} => (PairStatus::Ready(None), ACCEPTED_UNSAVED),
+			} => (PairStatus::Ready(None), local(ACCEPTED_UNSAVED)),
 			Reply {
 				ok: false,
 				error: Some(error),
@@ -502,14 +648,16 @@ impl Attempt {
 					Locked("Link refused. Restart whelmo to check the saved connection."),
 				)
 			}
-			_ => return UNKNOWN,
+			_ => return local(UNCERTAIN),
 		};
 		if let Some(token) = token
 			&& host.complete(token).await.is_err()
 		{
 			return unsaved;
 		}
-		if host.acknowledge(marker).await.is_err() {
+		if self.state.pair_status.try_get_untracked() != Some(sending)
+			|| host.acknowledge(marker).await.is_err()
+		{
 			return unsaved;
 		}
 		result

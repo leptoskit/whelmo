@@ -703,6 +703,10 @@ impl CollectionControl {
 enum PairStatus {
 	Ready(Option<&'static str>),
 	Checking,
+	Forgetting {
+		id: u32,
+		changed: bool,
+	},
 	Locked(&'static str),
 	#[cfg(any(
 		test,
@@ -723,10 +727,18 @@ impl PairStatus {
 		matches!(self, Self::Ready(_))
 	}
 
+	fn forget_id(self) -> Option<u32> {
+		match self {
+			Self::Forgetting { id, .. } => Some(id),
+			_ => None,
+		}
+	}
+
 	fn message(self) -> Option<&'static str> {
 		match self {
 			Self::Ready(text) => text,
 			Self::Checking => Some("Checking whether this phone can connect…"),
+			Self::Forgetting { .. } => Some("Forgetting this vault on this phone…"),
 			Self::Locked(text) => Some(text),
 			#[cfg(any(
 				test,
@@ -739,6 +751,29 @@ impl PairStatus {
 			Self::Recovery(review) => Some(review.message()),
 		}
 	}
+}
+
+#[cfg(companion_ui)]
+fn same_connection(old: &Snapshot, new: &Snapshot) -> bool {
+	old.session_nonce == new.session_nonce
+		&& old.device_id == new.device_id
+		&& old.vault_generation == new.vault_generation
+		&& old.vault == new.vault
+		&& old.link == new.link
+}
+
+// The worker publishes this transition and the command reply together.
+// Either callback can reach the guest first.
+#[cfg(companion_ui)]
+fn forgotten(before: &Snapshot, after: &Snapshot) -> bool {
+	before.link != Link::Unpaired
+		&& after.link == Link::Unpaired
+		&& after.vault.is_none()
+		&& after.version > before.version
+		&& after.session_nonce == before.session_nonce
+		&& after.device_id == before.device_id
+		// Worker::forget clears the companion, then the vault itself.
+		&& before.vault_generation.checked_add(2) == Some(after.vault_generation)
 }
 
 /// The screen's state.
@@ -926,26 +961,30 @@ impl State {
 		}
 		#[cfg(any(phone_rollout, all(test, not(target_arch = "wasm32"))))]
 		self.recovery.follow(self, &snapshot);
+		let changed = self
+			.snapshot
+			.with_untracked(|old| !same_connection(old, &snapshot));
 		if self.collection.with_untracked(|c| c.pending.is_some())
-			&& self.snapshot.with_untracked(|old| {
-				old.session_nonce != snapshot.session_nonce
-					|| old.device_id != snapshot.device_id
-					|| old.vault_generation != snapshot.vault_generation
-					|| old.vault != snapshot.vault
-					|| old.link != snapshot.link
-					|| old.collecting != snapshot.collecting
-			}) {
+			&& (changed
+				|| self
+					.snapshot
+					.with_untracked(|old| old.collecting != snapshot.collecting))
+		{
 			self.cancel_collection_request();
 		}
-		if !self.pair_status.get_untracked().available()
-			&& self.snapshot.with_untracked(|old| {
-				old.session_nonce != snapshot.session_nonce
-					|| old.device_id != snapshot.device_id
-					|| old.vault_generation != snapshot.vault_generation
-					|| old.vault != snapshot.vault
-					|| old.link != snapshot.link
-			}) {
-			self.cancel_pair();
+		if changed {
+			let status = self.pair_status.get_untracked();
+			if let Some(id) = status.forget_id() {
+				if !self
+					.snapshot
+					.with_untracked(|old| forgotten(old, &snapshot))
+				{
+					self.pair_status
+						.set(PairStatus::Forgetting { id, changed: true });
+				}
+			} else if !status.available() {
+				self.cancel_pair();
+			}
 		}
 		if !matches!(snapshot.link, Link::Unpaired) {
 			self.exit_sample_vault();
@@ -2219,11 +2258,17 @@ fn stage(link: &Link, pairing: bool, sample_open: bool) -> Stage {
 #[cfg(companion_ui)]
 fn stage_view(state: &State) -> Element {
 	let snapshot = state.snapshot;
+	let status = state.pair_status;
 	let pairing = state.pairing;
 	let sample_open = state.sample_open;
 	let state = state.clone();
 	For(
 		move || {
+			// Welcome signals that it is safe to close the app. Wait for
+			// local acknowledgement even when the watch wins the race.
+			if status.get().forget_id().is_some() {
+				return Vec::new();
+			}
 			let p = pairing.get();
 			let sample = sample_open.get();
 			vec![snapshot.with(|s| stage(&s.link, p, sample))]

@@ -1103,6 +1103,13 @@ the rollback build can read the preserved state before switching.
   a local review only. Approve pending devices separately on desktop. If
   uncertain, leave the marker intact and use **Check again** later. Never
   resend the link.
+  To remove the saved vault instead, choose **Use another link** or
+  **Forget this vault**. Wait for the welcome or pairing screen and check
+  for any warning before closing the app. Queued readings stay on the phone.
+  Only a confirmed local removal for the same connection can settle its
+  pending marker. An unpaired screen alone proves nothing. If the reply is
+  lost or storage fails, preserve the marker and escalate. Forgetting a
+  vault does not release an update hold.
 
 **Readiness (governed phones only).** Finish access changes and link reviews,
 unlock storage and let pending work finish. Return to **Phone** in every
