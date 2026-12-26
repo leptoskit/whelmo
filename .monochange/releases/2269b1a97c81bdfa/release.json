@@ -1,0 +1,1682 @@
+{
+  "schema_version": "0.12",
+  "kind": "monochange.releaseRecord",
+  "created_at": "2026-12-26T13:09:11Z",
+  "command": "prepare",
+  "version": "2.0.0",
+  "versions": {
+    "quant_app": "2.0.0"
+  },
+  "release_targets": [
+    {
+      "id": "quant_app",
+      "kind": "package",
+      "version": "2.0.0",
+      "version_format": "primary",
+      "tag": true,
+      "release": true,
+      "tag_name": "v2.0.0",
+      "rendered_title": "v2.0.0 (2026-12-26)",
+      "rendered_changelog_title": "2.0.0 (2026-12-26)",
+      "members": [
+        "quant_app"
+      ]
+    }
+  ],
+  "released_packages": [
+    "quant_app"
+  ],
+  "changed_files": [
+    "Cargo.lock",
+    "Cargo.toml",
+    "build.json",
+    "crates/quant_app/Cargo.toml",
+    "leptoskit.toml"
+  ],
+  "package_publications": [],
+  "updated_changelogs": [],
+  "deleted_changesets": [
+    ".changeset/after-looking-on-devices.md",
+    ".changeset/approved-shipped-baselines.md",
+    ".changeset/calmer-first-screen.md",
+    ".changeset/clearer-window.md",
+    ".changeset/even-spacing-everywhere.md",
+    ".changeset/fields-keep-what-you-type.md",
+    ".changeset/google-maps-location-history.md",
+    ".changeset/health-history-and-sources.md",
+    ".changeset/internal-codepush-delivery.md",
+    ".changeset/ios-review-handoff.md",
+    ".changeset/light-and-colour.md",
+    ".changeset/listening-modes.md",
+    ".changeset/mac-app-store-review.md",
+    ".changeset/mac-sample-vault.md",
+    ".changeset/mac-window-and-dock.md",
+    ".changeset/managed-play-observations.md",
+    ".changeset/phone-recovery.md",
+    ".changeset/quick-panel.md",
+    ".changeset/row-menus.md",
+    ".changeset/whelmo-android-review.md",
+    ".changeset/whelmo-command.md",
+    ".changeset/whelmo-release-trigger.md"
+  ],
+  "changesets": [
+    {
+      "path": ".changeset/after-looking-on-devices.md",
+      "summary": "Small fixes from Mac and Android checks",
+      "details": "- On a Mac, what you type in a search, date, app or passphrase field sits level with the hint it replaces. The hint for excluding an app fits a narrow window.\n- On Android, Back goes from connecting or the sample vault to the welcome screen. It used to close whelmo.",
+      "targets": [
+        {
+          "id": "quant_app",
+          "kind": "package",
+          "bump": "patch",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "patch"
+        }
+      ],
+      "context": {
+        "provider": "generic_git",
+        "host": null,
+        "capabilities": {
+          "commit_web_urls": false,
+          "actor_profiles": false,
+          "review_request_lookup": false,
+          "related_issues": false,
+          "issue_comments": false
+        },
+        "introduced": {
+          "actor": {
+            "provider": "generic_git",
+            "host": null,
+            "id": null,
+            "login": null,
+            "display_name": "Ifiok Jr.",
+            "url": null,
+            "source": "commit_author"
+          },
+          "commit": {
+            "provider": "generic_git",
+            "host": null,
+            "sha": "d47a48645660b69267fcd1bb18a837cbe421bd41",
+            "short_sha": "d47a486",
+            "url": null,
+            "authored_at": "2026-12-22T14:45:01Z",
+            "committed_at": "2026-12-22T14:45:01Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": null
+        },
+        "last_updated": {
+          "actor": {
+            "provider": "generic_git",
+            "host": null,
+            "id": null,
+            "login": null,
+            "display_name": "Ifiok Jr.",
+            "url": null,
+            "source": "commit_author"
+          },
+          "commit": {
+            "provider": "generic_git",
+            "host": null,
+            "sha": "5300b0483c24b0b70dd229372ba4fac8bf44e0f1",
+            "short_sha": "5300b04",
+            "url": null,
+            "authored_at": "2026-12-22T18:21:39Z",
+            "committed_at": "2026-12-22T18:21:39Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": null
+        },
+        "related_issues": []
+      }
+    },
+    {
+      "path": ".changeset/approved-shipped-baselines.md",
+      "summary": "Route store reviews against the approved shipped release",
+      "details": "Require a separate owner-approved request for each store. Check the shipped native release, previous guest and archived evidence before signing and review. Bind recovery to the original request and signed artifact.",
+      "targets": [
+        {
+          "id": "quant_app",
+          "kind": "package",
+          "bump": "patch",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "patch"
+        }
+      ],
+      "context": {
+        "provider": "generic_git",
+        "host": null,
+        "capabilities": {
+          "commit_web_urls": false,
+          "actor_profiles": false,
+          "review_request_lookup": false,
+          "related_issues": false,
+          "issue_comments": false
+        },
+        "introduced": {
+          "actor": {
+            "provider": "generic_git",
+            "host": null,
+            "id": null,
+            "login": null,
+            "display_name": "Ifiok Jr.",
+            "url": null,
+            "source": "commit_author"
+          },
+          "commit": {
+            "provider": "generic_git",
+            "host": null,
+            "sha": "7a7de16b5120e6fa57f4b39ad0a60b6acf2cfc20",
+            "short_sha": "7a7de16",
+            "url": null,
+            "authored_at": "2026-12-22T23:45:17Z",
+            "committed_at": "2026-12-22T23:45:17Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": null
+        },
+        "last_updated": {
+          "actor": {
+            "provider": "generic_git",
+            "host": null,
+            "id": null,
+            "login": null,
+            "display_name": "Ifiok Jr.",
+            "url": null,
+            "source": "commit_author"
+          },
+          "commit": {
+            "provider": "generic_git",
+            "host": null,
+            "sha": "7a7de16b5120e6fa57f4b39ad0a60b6acf2cfc20",
+            "short_sha": "7a7de16",
+            "url": null,
+            "authored_at": "2026-12-22T23:45:17Z",
+            "committed_at": "2026-12-22T23:45:17Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": null
+        },
+        "related_issues": []
+      }
+    },
+    {
+      "path": ".changeset/calmer-first-screen.md",
+      "summary": "A cleaner start on the phone, and switches VoiceOver can read",
+      "details": "- In light mode, opening whelmo no longer shows a dark box between the clock and the home indicator as the launch screen lifts.\n- The welcome title breaks as \"Measure your life.\" and \"Keep it yours.\" on every phone.\n- On an iPhone, VoiceOver reads whelmo's switches as buttons that are \"On\" or \"Off\". It used to say only their names.",
+      "targets": [
+        {
+          "id": "quant_app",
+          "kind": "package",
+          "bump": "patch",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "patch"
+        }
+      ],
+      "context": {
+        "provider": "generic_git",
+        "host": null,
+        "capabilities": {
+          "commit_web_urls": false,
+          "actor_profiles": false,
+          "review_request_lookup": false,
+          "related_issues": false,
+          "issue_comments": false
+        },
+        "introduced": {
+          "actor": {
+            "provider": "generic_git",
+            "host": null,
+            "id": null,
+            "login": null,
+            "display_name": "Ifiok Jr.",
+            "url": null,
+            "source": "commit_author"
+          },
+          "commit": {
+            "provider": "generic_git",
+            "host": null,
+            "sha": "5300b0483c24b0b70dd229372ba4fac8bf44e0f1",
+            "short_sha": "5300b04",
+            "url": null,
+            "authored_at": "2026-12-22T18:21:39Z",
+            "committed_at": "2026-12-22T18:21:39Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": null
+        },
+        "last_updated": {
+          "actor": {
+            "provider": "generic_git",
+            "host": null,
+            "id": null,
+            "login": null,
+            "display_name": "Ifiok Jr.",
+            "url": null,
+            "source": "commit_author"
+          },
+          "commit": {
+            "provider": "generic_git",
+            "host": null,
+            "sha": "5300b0483c24b0b70dd229372ba4fac8bf44e0f1",
+            "short_sha": "5300b04",
+            "url": null,
+            "authored_at": "2026-12-22T18:21:39Z",
+            "committed_at": "2026-12-22T18:21:39Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": null
+        },
+        "related_issues": []
+      }
+    },
+    {
+      "path": ".changeset/clearer-window.md",
+      "summary": "A clearer window",
+      "details": "- History starts with your day. The quick deletes moved into a **Delete recent** menu at the top of the page, the day chart lines its hours up with their labels, and the hour you chose stands out in it.\n- The four **Save the last** buttons work the same on Now and on Clips: while Rewind waits for a call, both save what it already recorded and say so.\n- **Unlock** in the sidebar puts the keyboard on the passphrase, also on a page that is already asking for it.\n- A delete or removal that is waiting for its second press is dropped when you go to another page.\n- The page you are on has a bar in its own colour, Audit has a colour of its own, headings are no longer in capitals, and the narrow sidebar shows how many agents are waiting.\n- Every page opens at its top, however far down you had scrolled on the last one.\n- The hints inside the search, date, app and passphrase fields are easy to read in light and dark, and fit a narrow window.",
+      "targets": [
+        {
+          "id": "quant_app",
+          "kind": "package",
+          "bump": "patch",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "patch"
+        }
+      ],
+      "context": {
+        "provider": "generic_git",
+        "host": null,
+        "capabilities": {
+          "commit_web_urls": false,
+          "actor_profiles": false,
+          "review_request_lookup": false,
+          "related_issues": false,
+          "issue_comments": false
+        },
+        "introduced": {
+          "actor": {
+            "provider": "generic_git",
+            "host": null,
+            "id": null,
+            "login": null,
+            "display_name": "Ifiok Jr.",
+            "url": null,
+            "source": "commit_author"
+          },
+          "commit": {
+            "provider": "generic_git",
+            "host": null,
+            "sha": "932ffbed58c2058cadb5024d922898e00b2b2123",
+            "short_sha": "932ffbe",
+            "url": null,
+            "authored_at": "2026-12-22T12:59:31Z",
+            "committed_at": "2026-12-22T12:59:31Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": null
+        },
+        "last_updated": {
+          "actor": {
+            "provider": "generic_git",
+            "host": null,
+            "id": null,
+            "login": null,
+            "display_name": "Ifiok Jr.",
+            "url": null,
+            "source": "commit_author"
+          },
+          "commit": {
+            "provider": "generic_git",
+            "host": null,
+            "sha": "932ffbed58c2058cadb5024d922898e00b2b2123",
+            "short_sha": "932ffbe",
+            "url": null,
+            "authored_at": "2026-12-22T12:59:31Z",
+            "committed_at": "2026-12-22T12:59:31Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": null
+        },
+        "related_issues": []
+      }
+    },
+    {
+      "path": ".changeset/even-spacing-everywhere.md",
+      "summary": "Even spacing on every screen, and shapes macOS and iPhone draw",
+      "details": "Phones and tablets keep one column, one card padding and one gap, and hidden cards leave no empty space. Each phone page opens at its top, and iPhone no longer cuts off the bottom of letters or the padding of pills, codes and fields.\n\nThe Mac window shows its switches, badges and dots again: macOS draws nothing for a corner radius larger than half the shape. Its title bar is dark, and the Calls page fits a narrow window.",
+      "targets": [
+        {
+          "id": "quant_app",
+          "kind": "package",
+          "bump": "patch",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "patch"
+        }
+      ],
+      "context": {
+        "provider": "generic_git",
+        "host": null,
+        "capabilities": {
+          "commit_web_urls": false,
+          "actor_profiles": false,
+          "review_request_lookup": false,
+          "related_issues": false,
+          "issue_comments": false
+        },
+        "introduced": {
+          "actor": {
+            "provider": "generic_git",
+            "host": null,
+            "id": null,
+            "login": null,
+            "display_name": "Ifiok Jr.",
+            "url": null,
+            "source": "commit_author"
+          },
+          "commit": {
+            "provider": "generic_git",
+            "host": null,
+            "sha": "563f7358fe989562d27e541998b3c89d481a8e87",
+            "short_sha": "563f735",
+            "url": null,
+            "authored_at": "2026-12-22T08:39:55Z",
+            "committed_at": "2026-12-22T08:39:55Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": null
+        },
+        "last_updated": {
+          "actor": {
+            "provider": "generic_git",
+            "host": null,
+            "id": null,
+            "login": null,
+            "display_name": "Ifiok Jr.",
+            "url": null,
+            "source": "commit_author"
+          },
+          "commit": {
+            "provider": "generic_git",
+            "host": null,
+            "sha": "563f7358fe989562d27e541998b3c89d481a8e87",
+            "short_sha": "563f735",
+            "url": null,
+            "authored_at": "2026-12-22T08:39:55Z",
+            "committed_at": "2026-12-22T08:39:55Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": null
+        },
+        "related_issues": []
+      }
+    },
+    {
+      "path": ".changeset/fields-keep-what-you-type.md",
+      "summary": "The phone's text fields show what you typed or pasted",
+      "details": "The pairing link field and the question box on the phone emptied after every letter. They now keep what you type on an iPhone, and what you paste on both phones. Typing on Android needs the next leptoskit release as well: with 0.5.1 the cursor jumps back to the start after each letter.",
+      "targets": [
+        {
+          "id": "quant_app",
+          "kind": "package",
+          "bump": "patch",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "patch"
+        }
+      ],
+      "context": {
+        "provider": "generic_git",
+        "host": null,
+        "capabilities": {
+          "commit_web_urls": false,
+          "actor_profiles": false,
+          "review_request_lookup": false,
+          "related_issues": false,
+          "issue_comments": false
+        },
+        "introduced": {
+          "actor": {
+            "provider": "generic_git",
+            "host": null,
+            "id": null,
+            "login": null,
+            "display_name": "Ifiok Jr.",
+            "url": null,
+            "source": "commit_author"
+          },
+          "commit": {
+            "provider": "generic_git",
+            "host": null,
+            "sha": "5370feb6beff576b47b00dd7a1761ee3ba83838d",
+            "short_sha": "5370feb",
+            "url": null,
+            "authored_at": "2026-12-22T19:18:51Z",
+            "committed_at": "2026-12-22T19:18:51Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": null
+        },
+        "last_updated": {
+          "actor": {
+            "provider": "generic_git",
+            "host": null,
+            "id": null,
+            "login": null,
+            "display_name": "Ifiok Jr.",
+            "url": null,
+            "source": "commit_author"
+          },
+          "commit": {
+            "provider": "generic_git",
+            "host": null,
+            "sha": "5370feb6beff576b47b00dd7a1761ee3ba83838d",
+            "short_sha": "5370feb",
+            "url": null,
+            "authored_at": "2026-12-22T19:18:51Z",
+            "committed_at": "2026-12-22T19:18:51Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": null
+        },
+        "related_issues": []
+      }
+    },
+    {
+      "path": ".changeset/google-maps-location-history.md",
+      "summary": "Bring your Google Maps location history",
+      "details": "`whelmo import google-maps` reads the Timeline export from an Android phone or an iPhone, and older Google Takeout archives, so whelmo knows where you were before you started using it. Visits, trips and positions land beside whelmo's own, and importing again never stores anything twice.\n\nThe History tab shows them under Places, and a new date field opens any day, however far back.",
+      "targets": [
+        {
+          "id": "quant_app",
+          "kind": "package",
+          "bump": "minor",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "minor"
+        }
+      ],
+      "context": {
+        "provider": "generic_git",
+        "host": null,
+        "capabilities": {
+          "commit_web_urls": false,
+          "actor_profiles": false,
+          "review_request_lookup": false,
+          "related_issues": false,
+          "issue_comments": false
+        },
+        "introduced": {
+          "actor": {
+            "provider": "generic_git",
+            "host": null,
+            "id": null,
+            "login": null,
+            "display_name": "Ifiok Jr.",
+            "url": null,
+            "source": "commit_author"
+          },
+          "commit": {
+            "provider": "generic_git",
+            "host": null,
+            "sha": "d3f69b5ea0058d1879c7f1241fdca7d75e64e306",
+            "short_sha": "d3f69b5",
+            "url": null,
+            "authored_at": "2026-12-22T10:40:07Z",
+            "committed_at": "2026-12-22T10:40:07Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": null
+        },
+        "last_updated": {
+          "actor": {
+            "provider": "generic_git",
+            "host": null,
+            "id": null,
+            "login": null,
+            "display_name": "Ifiok Jr.",
+            "url": null,
+            "source": "commit_author"
+          },
+          "commit": {
+            "provider": "generic_git",
+            "host": null,
+            "sha": "e8531bb4b6031a144e77a1681deafcf2564dd6fe",
+            "short_sha": "e8531bb",
+            "url": null,
+            "authored_at": "2026-12-23T22:11:32Z",
+            "committed_at": "2026-12-23T22:11:32Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": null
+        },
+        "related_issues": []
+      }
+    },
+    {
+      "path": ".changeset/health-history-and-sources.md",
+      "summary": "Your health history, counted once",
+      "details": "- The phone app reads health data from before you allowed access, back to 2010, and carries on where it stopped. The Health store row shows how far it has got.\n- Steps, distance, floors and active calories are counted once when your phone, watch and other apps all record the same walk. Totals take each quarter of an hour from the source that counted the most.\n- New health data on an iPhone is read when it arrives instead of a few minutes later, once the app is built with the Leptoskit release after 0.5.1.\n- `whelmo series health.steps` prints totals. [Health data](docs/health.md) says which route your watch takes and how to check it.",
+      "targets": [
+        {
+          "id": "quant_app",
+          "kind": "package",
+          "bump": "minor",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "minor"
+        }
+      ],
+      "context": {
+        "provider": "generic_git",
+        "host": null,
+        "capabilities": {
+          "commit_web_urls": false,
+          "actor_profiles": false,
+          "review_request_lookup": false,
+          "related_issues": false,
+          "issue_comments": false
+        },
+        "introduced": {
+          "actor": {
+            "provider": "generic_git",
+            "host": null,
+            "id": null,
+            "login": null,
+            "display_name": "Ifiok Jr.",
+            "url": null,
+            "source": "commit_author"
+          },
+          "commit": {
+            "provider": "generic_git",
+            "host": null,
+            "sha": "ff4aa40522b0133baf159dbd024abeef5a39044e",
+            "short_sha": "ff4aa40",
+            "url": null,
+            "authored_at": "2026-12-23T03:41:01Z",
+            "committed_at": "2026-12-23T03:41:01Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": null
+        },
+        "last_updated": {
+          "actor": {
+            "provider": "generic_git",
+            "host": null,
+            "id": null,
+            "login": null,
+            "display_name": "Ifiok Jr.",
+            "url": null,
+            "source": "commit_author"
+          },
+          "commit": {
+            "provider": "generic_git",
+            "host": null,
+            "sha": "e8531bb4b6031a144e77a1681deafcf2564dd6fe",
+            "short_sha": "e8531bb",
+            "url": null,
+            "authored_at": "2026-12-23T22:11:32Z",
+            "committed_at": "2026-12-23T22:11:32Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": null
+        },
+        "related_issues": []
+      }
+    },
+    {
+      "path": ".changeset/internal-codepush-delivery.md",
+      "summary": "Gate internal mobile updates on verified release evidence",
+      "details": "Add an inactive, owner-approved internal delivery path for dedicated iOS and Android targets. Require a compatible shipped native baseline, private evidence transfer and an exact OTA decision before signing.",
+      "targets": [
+        {
+          "id": "quant_app",
+          "kind": "package",
+          "bump": "patch",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "patch"
+        }
+      ],
+      "context": {
+        "provider": "generic_git",
+        "host": null,
+        "capabilities": {
+          "commit_web_urls": false,
+          "actor_profiles": false,
+          "review_request_lookup": false,
+          "related_issues": false,
+          "issue_comments": false
+        },
+        "introduced": {
+          "actor": {
+            "provider": "generic_git",
+            "host": null,
+            "id": null,
+            "login": null,
+            "display_name": "Ifiok Jr.",
+            "url": null,
+            "source": "commit_author"
+          },
+          "commit": {
+            "provider": "generic_git",
+            "host": null,
+            "sha": "71054880d4fe5317762e0036d8978ab7e37e600c",
+            "short_sha": "7105488",
+            "url": null,
+            "authored_at": "2026-12-23T05:15:44Z",
+            "committed_at": "2026-12-23T05:15:44Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": null
+        },
+        "last_updated": {
+          "actor": {
+            "provider": "generic_git",
+            "host": null,
+            "id": null,
+            "login": null,
+            "display_name": "Ifiok Jr.",
+            "url": null,
+            "source": "commit_author"
+          },
+          "commit": {
+            "provider": "generic_git",
+            "host": null,
+            "sha": "71054880d4fe5317762e0036d8978ab7e37e600c",
+            "short_sha": "7105488",
+            "url": null,
+            "authored_at": "2026-12-23T05:15:44Z",
+            "committed_at": "2026-12-23T05:15:44Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": null
+        },
+        "related_issues": []
+      }
+    },
+    {
+      "path": ".changeset/ios-review-handoff.md",
+      "summary": "Gate iOS App Review on the verified release IPA",
+      "details": "Allow the owner to approve the exact release tree before merge. Submit the verified IPA and resume review using the same bytes. Signing remains verification-only by default.",
+      "targets": [
+        {
+          "id": "quant_app",
+          "kind": "package",
+          "bump": "patch",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "patch"
+        }
+      ],
+      "context": {
+        "provider": "generic_git",
+        "host": null,
+        "capabilities": {
+          "commit_web_urls": false,
+          "actor_profiles": false,
+          "review_request_lookup": false,
+          "related_issues": false,
+          "issue_comments": false
+        },
+        "introduced": {
+          "actor": {
+            "provider": "generic_git",
+            "host": null,
+            "id": null,
+            "login": null,
+            "display_name": "Ifiok Jr.",
+            "url": null,
+            "source": "commit_author"
+          },
+          "commit": {
+            "provider": "generic_git",
+            "host": null,
+            "sha": "5fca1ff071473eaa4157bd56e9374f8dbc6976f7",
+            "short_sha": "5fca1ff",
+            "url": null,
+            "authored_at": "2026-12-21T22:32:47Z",
+            "committed_at": "2026-12-21T22:32:47Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": null
+        },
+        "last_updated": {
+          "actor": {
+            "provider": "generic_git",
+            "host": null,
+            "id": null,
+            "login": null,
+            "display_name": "Ifiok Jr.",
+            "url": null,
+            "source": "commit_author"
+          },
+          "commit": {
+            "provider": "generic_git",
+            "host": null,
+            "sha": "5fca1ff071473eaa4157bd56e9374f8dbc6976f7",
+            "short_sha": "5fca1ff",
+            "url": null,
+            "authored_at": "2026-12-21T22:32:47Z",
+            "committed_at": "2026-12-21T22:32:47Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": null
+        },
+        "related_issues": []
+      }
+    },
+    {
+      "path": ".changeset/light-and-colour.md",
+      "summary": "Light mode, and more colour",
+      "details": "whelmo now has a light mode. A new **Settings** page chooses Auto, Light or Dark, and the phone has the same choice under Appearance. **Open whelmo at login** moved there from Devices. The choice belongs to whelmo and never changes the computer's or phone's own setting. A new install matches the computer or phone; earlier versions were always dark.\n\nEach page and each kind of recording has its own colour, in the sidebar, the icons, the clip buttons and the day chart. Every word is at least 4.5:1 against what is behind it, in light and in dark.",
+      "targets": [
+        {
+          "id": "quant_app",
+          "kind": "package",
+          "bump": "patch",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "patch"
+        }
+      ],
+      "context": {
+        "provider": "generic_git",
+        "host": null,
+        "capabilities": {
+          "commit_web_urls": false,
+          "actor_profiles": false,
+          "review_request_lookup": false,
+          "related_issues": false,
+          "issue_comments": false
+        },
+        "introduced": {
+          "actor": {
+            "provider": "generic_git",
+            "host": null,
+            "id": null,
+            "login": null,
+            "display_name": "Ifiok Jr.",
+            "url": null,
+            "source": "commit_author"
+          },
+          "commit": {
+            "provider": "generic_git",
+            "host": null,
+            "sha": "932ffbed58c2058cadb5024d922898e00b2b2123",
+            "short_sha": "932ffbe",
+            "url": null,
+            "authored_at": "2026-12-22T12:59:31Z",
+            "committed_at": "2026-12-22T12:59:31Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": null
+        },
+        "last_updated": {
+          "actor": {
+            "provider": "generic_git",
+            "host": null,
+            "id": null,
+            "login": null,
+            "display_name": "Ifiok Jr.",
+            "url": null,
+            "source": "commit_author"
+          },
+          "commit": {
+            "provider": "generic_git",
+            "host": null,
+            "sha": "932ffbed58c2058cadb5024d922898e00b2b2123",
+            "short_sha": "932ffbe",
+            "url": null,
+            "authored_at": "2026-12-22T12:59:31Z",
+            "committed_at": "2026-12-22T12:59:31Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": null
+        },
+        "related_issues": []
+      }
+    },
+    {
+      "path": ".changeset/listening-modes.md",
+      "summary": "Choose how much whelmo keeps of what it hears",
+      "details": "Capture now has one choice for listening. **Off** never listens. **Only during calls** listens while you are on a call. **Rewind**, the default, always listens and keeps nothing unless you save it. **Words only** always listens, writes down what is said, and deletes the sound about two hours later. **Everything** keeps the sound too, until you delete it or for as long as you choose.\n\nIt all happens on your computer. `whelmo capture listen` does the same from a terminal, and these modes replace the Listener switch. History shows a conversation as one row that opens in full, and plays it when its sound was kept.\n\nOn the Mac, whelmo now receives Apple's speech results on a queue of its own. Before, they went to one the background service never read, so calls and saved moments timed out without a transcript. Run `whelmo capture authorize-speech` once: it asks for macOS's permission, then transcribes a made-up sentence to show that it works.",
+      "targets": [
+        {
+          "id": "quant_app",
+          "kind": "package",
+          "bump": "minor",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "minor"
+        }
+      ],
+      "context": {
+        "provider": "generic_git",
+        "host": null,
+        "capabilities": {
+          "commit_web_urls": false,
+          "actor_profiles": false,
+          "review_request_lookup": false,
+          "related_issues": false,
+          "issue_comments": false
+        },
+        "introduced": {
+          "actor": {
+            "provider": "generic_git",
+            "host": null,
+            "id": null,
+            "login": null,
+            "display_name": "Ifiok Jr.",
+            "url": null,
+            "source": "commit_author"
+          },
+          "commit": {
+            "provider": "generic_git",
+            "host": null,
+            "sha": "6698e485eeeaadf689e01227702010d619f8cc32",
+            "short_sha": "6698e48",
+            "url": null,
+            "authored_at": "2026-12-22T13:52:31Z",
+            "committed_at": "2026-12-22T13:52:31Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": null
+        },
+        "last_updated": {
+          "actor": {
+            "provider": "generic_git",
+            "host": null,
+            "id": null,
+            "login": null,
+            "display_name": "Ifiok Jr.",
+            "url": null,
+            "source": "commit_author"
+          },
+          "commit": {
+            "provider": "generic_git",
+            "host": null,
+            "sha": "e8531bb4b6031a144e77a1681deafcf2564dd6fe",
+            "short_sha": "e8531bb",
+            "url": null,
+            "authored_at": "2026-12-23T22:11:32Z",
+            "committed_at": "2026-12-23T22:11:32Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": null
+        },
+        "related_issues": []
+      }
+    },
+    {
+      "path": ".changeset/mac-app-store-review.md",
+      "summary": "Gate Mac App Store review on the approved desktop release",
+      "details": "Keep Mac App Store packaging separate from Developer ID downloads. Require an owner-approved sandbox audit and retain the original package privately for recovery. Submission remains disabled by default.",
+      "targets": [
+        {
+          "id": "quant_app",
+          "kind": "package",
+          "bump": "patch",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "patch"
+        }
+      ],
+      "context": {
+        "provider": "generic_git",
+        "host": null,
+        "capabilities": {
+          "commit_web_urls": false,
+          "actor_profiles": false,
+          "review_request_lookup": false,
+          "related_issues": false,
+          "issue_comments": false
+        },
+        "introduced": {
+          "actor": {
+            "provider": "generic_git",
+            "host": null,
+            "id": null,
+            "login": null,
+            "display_name": "Ifiok Jr.",
+            "url": null,
+            "source": "commit_author"
+          },
+          "commit": {
+            "provider": "generic_git",
+            "host": null,
+            "sha": "96746089a763bff264b64d4f365201eef0d7a8df",
+            "short_sha": "9674608",
+            "url": null,
+            "authored_at": "2026-12-22T08:05:38Z",
+            "committed_at": "2026-12-22T08:05:38Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": null
+        },
+        "last_updated": {
+          "actor": {
+            "provider": "generic_git",
+            "host": null,
+            "id": null,
+            "login": null,
+            "display_name": "Ifiok Jr.",
+            "url": null,
+            "source": "commit_author"
+          },
+          "commit": {
+            "provider": "generic_git",
+            "host": null,
+            "sha": "96746089a763bff264b64d4f365201eef0d7a8df",
+            "short_sha": "9674608",
+            "url": null,
+            "authored_at": "2026-12-22T08:05:38Z",
+            "committed_at": "2026-12-22T08:05:38Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": null
+        },
+        "related_issues": []
+      }
+    },
+    {
+      "path": ".changeset/mac-sample-vault.md",
+      "summary": "Explore a sample vault offline on desktop",
+      "details": "When the vault service is unreachable, open a read-only sample from Now to browse fictional activity and filter calls without connecting to a vault or starting capture.",
+      "targets": [
+        {
+          "id": "quant_app",
+          "kind": "package",
+          "bump": "minor",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "minor"
+        }
+      ],
+      "context": {
+        "provider": "generic_git",
+        "host": null,
+        "capabilities": {
+          "commit_web_urls": false,
+          "actor_profiles": false,
+          "review_request_lookup": false,
+          "related_issues": false,
+          "issue_comments": false
+        },
+        "introduced": {
+          "actor": {
+            "provider": "generic_git",
+            "host": null,
+            "id": null,
+            "login": null,
+            "display_name": "Ifiok Jr.",
+            "url": null,
+            "source": "commit_author"
+          },
+          "commit": {
+            "provider": "generic_git",
+            "host": null,
+            "sha": "f19f4e673cee440b24f974defb8b42227b17ef79",
+            "short_sha": "f19f4e6",
+            "url": null,
+            "authored_at": "2026-12-21T14:28:11Z",
+            "committed_at": "2026-12-21T14:28:11Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": null
+        },
+        "last_updated": {
+          "actor": {
+            "provider": "generic_git",
+            "host": null,
+            "id": null,
+            "login": null,
+            "display_name": "Ifiok Jr.",
+            "url": null,
+            "source": "commit_author"
+          },
+          "commit": {
+            "provider": "generic_git",
+            "host": null,
+            "sha": "f19f4e673cee440b24f974defb8b42227b17ef79",
+            "short_sha": "f19f4e6",
+            "url": null,
+            "authored_at": "2026-12-21T14:28:11Z",
+            "committed_at": "2026-12-21T14:28:11Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": null
+        },
+        "related_issues": []
+      }
+    },
+    {
+      "path": ".changeset/mac-window-and-dock.md",
+      "summary": "whelmo opens its window on the Mac",
+      "details": "- Open whelmo from Applications and its window appears, as on Windows and Linux. While the window is open, whelmo is in the Dock and in Command-Tab, with its menus at the top of the screen.\n- Close the window and whelmo stays in the menu bar, out of the Dock.\n- \"Open whelmo at login\" still starts it quietly, with only the menu bar icon. A login entry from an earlier version opens the window once more, then is quiet too.\n- Quit in the panel and in the icon's menu closes whelmo. It used to hang.",
+      "targets": [
+        {
+          "id": "quant_app",
+          "kind": "package",
+          "bump": "minor",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "minor"
+        }
+      ],
+      "context": {
+        "provider": "generic_git",
+        "host": null,
+        "capabilities": {
+          "commit_web_urls": false,
+          "actor_profiles": false,
+          "review_request_lookup": false,
+          "related_issues": false,
+          "issue_comments": false
+        },
+        "introduced": {
+          "actor": {
+            "provider": "generic_git",
+            "host": null,
+            "id": null,
+            "login": null,
+            "display_name": "Ifiok Jr.",
+            "url": null,
+            "source": "commit_author"
+          },
+          "commit": {
+            "provider": "generic_git",
+            "host": null,
+            "sha": "aab4938aef3342c11675c3cb373c3ff5e96871b1",
+            "short_sha": "aab4938",
+            "url": null,
+            "authored_at": "2026-12-23T06:58:16Z",
+            "committed_at": "2026-12-23T06:58:16Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": null
+        },
+        "last_updated": {
+          "actor": {
+            "provider": "generic_git",
+            "host": null,
+            "id": null,
+            "login": null,
+            "display_name": "Ifiok Jr.",
+            "url": null,
+            "source": "commit_author"
+          },
+          "commit": {
+            "provider": "generic_git",
+            "host": null,
+            "sha": "aab4938aef3342c11675c3cb373c3ff5e96871b1",
+            "short_sha": "aab4938",
+            "url": null,
+            "authored_at": "2026-12-23T06:58:16Z",
+            "committed_at": "2026-12-23T06:58:16Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": null
+        },
+        "related_issues": []
+      }
+    },
+    {
+      "path": ".changeset/managed-play-observations.md",
+      "summary": "Verify managed Google Play review outcomes",
+      "details": "Require fresh owner approval and a private receipt matching the signed Android bundle. Distinguish pending review and held approval from an already live release, and allow only read-only recovery after an interrupted submission.",
+      "targets": [
+        {
+          "id": "quant_app",
+          "kind": "package",
+          "bump": "patch",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "patch"
+        }
+      ],
+      "context": {
+        "provider": "generic_git",
+        "host": null,
+        "capabilities": {
+          "commit_web_urls": false,
+          "actor_profiles": false,
+          "review_request_lookup": false,
+          "related_issues": false,
+          "issue_comments": false
+        },
+        "introduced": {
+          "actor": {
+            "provider": "generic_git",
+            "host": null,
+            "id": null,
+            "login": null,
+            "display_name": "Ifiok Jr.",
+            "url": null,
+            "source": "commit_author"
+          },
+          "commit": {
+            "provider": "generic_git",
+            "host": null,
+            "sha": "a40145e6ea004f65c1177f56d3c2c243e1cca7a3",
+            "short_sha": "a40145e",
+            "url": null,
+            "authored_at": "2026-12-23T06:50:28Z",
+            "committed_at": "2026-12-23T06:50:28Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": null
+        },
+        "last_updated": {
+          "actor": {
+            "provider": "generic_git",
+            "host": null,
+            "id": null,
+            "login": null,
+            "display_name": "Ifiok Jr.",
+            "url": null,
+            "source": "commit_author"
+          },
+          "commit": {
+            "provider": "generic_git",
+            "host": null,
+            "sha": "a40145e6ea004f65c1177f56d3c2c243e1cca7a3",
+            "short_sha": "a40145e",
+            "url": null,
+            "authored_at": "2026-12-23T06:50:28Z",
+            "committed_at": "2026-12-23T06:50:28Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": null
+        },
+        "related_issues": []
+      }
+    },
+    {
+      "path": ".changeset/phone-recovery.md",
+      "summary": "Protect phone work across interrupted updates",
+      "details": "The new phone worker requires a native install. Check local work before a\nmobile update, review interrupted vault pairing and verify pending Ask\nsubmissions without resending. Queued readings can remain on the phone until\nthe vault is reachable.",
+      "targets": [
+        {
+          "id": "quant_app",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "major"
+        }
+      ],
+      "context": {
+        "provider": "generic_git",
+        "host": null,
+        "capabilities": {
+          "commit_web_urls": false,
+          "actor_profiles": false,
+          "review_request_lookup": false,
+          "related_issues": false,
+          "issue_comments": false
+        },
+        "introduced": {
+          "actor": {
+            "provider": "generic_git",
+            "host": null,
+            "id": null,
+            "login": null,
+            "display_name": "Ifiok Jr.",
+            "url": null,
+            "source": "commit_author"
+          },
+          "commit": {
+            "provider": "generic_git",
+            "host": null,
+            "sha": "76c885366c1ab7720d4c8e9cef046de34302fe5b",
+            "short_sha": "76c8853",
+            "url": null,
+            "authored_at": "2026-12-24T12:44:30Z",
+            "committed_at": "2026-12-24T12:44:30Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": null
+        },
+        "last_updated": {
+          "actor": {
+            "provider": "generic_git",
+            "host": null,
+            "id": null,
+            "login": null,
+            "display_name": "Ifiok Jr.",
+            "url": null,
+            "source": "commit_author"
+          },
+          "commit": {
+            "provider": "generic_git",
+            "host": null,
+            "sha": "76c885366c1ab7720d4c8e9cef046de34302fe5b",
+            "short_sha": "76c8853",
+            "url": null,
+            "authored_at": "2026-12-24T12:44:30Z",
+            "committed_at": "2026-12-24T12:44:30Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": null
+        },
+        "related_issues": []
+      }
+    },
+    {
+      "path": ".changeset/quick-panel.md",
+      "summary": "whelmo slides down from the menu bar",
+      "details": "- Click whelmo in the Mac's menu bar and a panel slides down, without opening the window or leaving what you were doing. Save the last 5, 15, 30 or 60 minutes, 100 minutes, or 3 hours with one press, turn recording off and on, pause for a while, choose how much whelmo keeps, and play your latest clips. A right click still opens the menu.\n- Windows and Linux have the same panel and menu in the tray. Closing the window leaves whelmo in the tray, and opening it again brings back the same copy.\n- On Linux, starting whelmo with `--panel` shows the panel, so it can have a keyboard shortcut on desktops without a tray.",
+      "targets": [
+        {
+          "id": "quant_app",
+          "kind": "package",
+          "bump": "minor",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "minor"
+        }
+      ],
+      "context": {
+        "provider": "generic_git",
+        "host": null,
+        "capabilities": {
+          "commit_web_urls": false,
+          "actor_profiles": false,
+          "review_request_lookup": false,
+          "related_issues": false,
+          "issue_comments": false
+        },
+        "introduced": {
+          "actor": {
+            "provider": "generic_git",
+            "host": null,
+            "id": null,
+            "login": null,
+            "display_name": "Ifiok Jr.",
+            "url": null,
+            "source": "commit_author"
+          },
+          "commit": {
+            "provider": "generic_git",
+            "host": null,
+            "sha": "8b9504472e23f2b219ce2505d4d4b0c361733e0b",
+            "short_sha": "8b95044",
+            "url": null,
+            "authored_at": "2026-12-22T16:33:18Z",
+            "committed_at": "2026-12-22T16:33:18Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": null
+        },
+        "last_updated": {
+          "actor": {
+            "provider": "generic_git",
+            "host": null,
+            "id": null,
+            "login": null,
+            "display_name": "Ifiok Jr.",
+            "url": null,
+            "source": "commit_author"
+          },
+          "commit": {
+            "provider": "generic_git",
+            "host": null,
+            "sha": "e8531bb4b6031a144e77a1681deafcf2564dd6fe",
+            "short_sha": "e8531bb",
+            "url": null,
+            "authored_at": "2026-12-23T22:11:32Z",
+            "committed_at": "2026-12-23T22:11:32Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": null
+        },
+        "related_issues": []
+      }
+    },
+    {
+      "path": ".changeset/row-menus.md",
+      "summary": "A menu on every History row, and tidier small windows",
+      "details": "A History row keeps its main buttons and puts the rest, Delete included, behind three dots. The menu also opens with a right-click where the platform reports one. The red bin no longer repeats down the page, and deleting still asks first.\n\nIn a narrow window the History filters fill two even rows, an agent's \"Remove access\" button moves under its description, and the lock sits in the middle of the sidebar. On the phone, the space between the link field and Connect matches the rest of the card, and an old error goes away when a new link opens.",
+      "targets": [
+        {
+          "id": "quant_app",
+          "kind": "package",
+          "bump": "patch",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "patch"
+        }
+      ],
+      "context": {
+        "provider": "generic_git",
+        "host": null,
+        "capabilities": {
+          "commit_web_urls": false,
+          "actor_profiles": false,
+          "review_request_lookup": false,
+          "related_issues": false,
+          "issue_comments": false
+        },
+        "introduced": {
+          "actor": {
+            "provider": "generic_git",
+            "host": null,
+            "id": null,
+            "login": null,
+            "display_name": "Ifiok Jr.",
+            "url": null,
+            "source": "commit_author"
+          },
+          "commit": {
+            "provider": "generic_git",
+            "host": null,
+            "sha": "0202b4ef9dfbed0507e160ebbefb90f2353b1667",
+            "short_sha": "0202b4e",
+            "url": null,
+            "authored_at": "2026-12-22T09:34:10Z",
+            "committed_at": "2026-12-22T09:34:10Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": null
+        },
+        "last_updated": {
+          "actor": {
+            "provider": "generic_git",
+            "host": null,
+            "id": null,
+            "login": null,
+            "display_name": "Ifiok Jr.",
+            "url": null,
+            "source": "commit_author"
+          },
+          "commit": {
+            "provider": "generic_git",
+            "host": null,
+            "sha": "0202b4ef9dfbed0507e160ebbefb90f2353b1667",
+            "short_sha": "0202b4e",
+            "url": null,
+            "authored_at": "2026-12-22T09:34:10Z",
+            "committed_at": "2026-12-22T09:34:10Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": null
+        },
+        "related_issues": []
+      }
+    },
+    {
+      "path": ".changeset/whelmo-android-review.md",
+      "summary": "Gate Android store review on the verified phone release",
+      "details": "Allow separate owner approvals for Google Play and the Solana dApp Store. Retain the original signed bytes privately for recovery. Both submissions remain disabled by default.",
+      "targets": [
+        {
+          "id": "quant_app",
+          "kind": "package",
+          "bump": "patch",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "patch"
+        }
+      ],
+      "context": {
+        "provider": "generic_git",
+        "host": null,
+        "capabilities": {
+          "commit_web_urls": false,
+          "actor_profiles": false,
+          "review_request_lookup": false,
+          "related_issues": false,
+          "issue_comments": false
+        },
+        "introduced": {
+          "actor": {
+            "provider": "generic_git",
+            "host": null,
+            "id": null,
+            "login": null,
+            "display_name": "Ifiok Jr.",
+            "url": null,
+            "source": "commit_author"
+          },
+          "commit": {
+            "provider": "generic_git",
+            "host": null,
+            "sha": "4dfc96a98d8a32ff719dbb6444c5d7ab4c8049c5",
+            "short_sha": "4dfc96a",
+            "url": null,
+            "authored_at": "2026-12-22T02:23:18Z",
+            "committed_at": "2026-12-22T02:23:18Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": null
+        },
+        "last_updated": {
+          "actor": {
+            "provider": "generic_git",
+            "host": null,
+            "id": null,
+            "login": null,
+            "display_name": "Ifiok Jr.",
+            "url": null,
+            "source": "commit_author"
+          },
+          "commit": {
+            "provider": "generic_git",
+            "host": null,
+            "sha": "4dfc96a98d8a32ff719dbb6444c5d7ab4c8049c5",
+            "short_sha": "4dfc96a",
+            "url": null,
+            "authored_at": "2026-12-22T02:23:18Z",
+            "committed_at": "2026-12-22T02:23:18Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": null
+        },
+        "related_issues": []
+      }
+    },
+    {
+      "path": ".changeset/whelmo-command.md",
+      "summary": "The command is now `whelmo`",
+      "details": "- Type `whelmo` where you typed `quant`: `whelmo status`, `whelmo rewind save 10m`, `whelmo approve <code>`. The apps and every message show the new name.\n- The background program is `whelmod`; on Windows that is `whelmod.exe`.\n- `quant` still works when you install with Cargo, so login services, agents and scripts you set up before carry on.\n- If you use the Mac app's own copy of the command, run `/Applications/Quant.app/Contents/MacOS/whelmo service install` once after updating. macOS may ask for its permissions again.\n- Your vault, settings and pairings stay where they are.",
+      "targets": [
+        {
+          "id": "quant_app",
+          "kind": "package",
+          "bump": "minor",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "minor"
+        }
+      ],
+      "context": {
+        "provider": "generic_git",
+        "host": null,
+        "capabilities": {
+          "commit_web_urls": false,
+          "actor_profiles": false,
+          "review_request_lookup": false,
+          "related_issues": false,
+          "issue_comments": false
+        },
+        "introduced": {
+          "actor": {
+            "provider": "generic_git",
+            "host": null,
+            "id": null,
+            "login": null,
+            "display_name": "Ifiok Jr.",
+            "url": null,
+            "source": "commit_author"
+          },
+          "commit": {
+            "provider": "generic_git",
+            "host": null,
+            "sha": "e8531bb4b6031a144e77a1681deafcf2564dd6fe",
+            "short_sha": "e8531bb",
+            "url": null,
+            "authored_at": "2026-12-23T22:11:32Z",
+            "committed_at": "2026-12-23T22:11:32Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": null
+        },
+        "last_updated": {
+          "actor": {
+            "provider": "generic_git",
+            "host": null,
+            "id": null,
+            "login": null,
+            "display_name": "Ifiok Jr.",
+            "url": null,
+            "source": "commit_author"
+          },
+          "commit": {
+            "provider": "generic_git",
+            "host": null,
+            "sha": "e8531bb4b6031a144e77a1681deafcf2564dd6fe",
+            "short_sha": "e8531bb",
+            "url": null,
+            "authored_at": "2026-12-23T22:11:32Z",
+            "committed_at": "2026-12-23T22:11:32Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": null
+        },
+        "related_issues": []
+      }
+    },
+    {
+      "path": ".changeset/whelmo-release-trigger.md",
+      "summary": "Prepare signed candidates from a verified MonoChange release",
+      "details": "Route the published main commit to iOS, Android and macOS verification without submitting or rolling out a build.",
+      "targets": [
+        {
+          "id": "quant_app",
+          "kind": "package",
+          "bump": "patch",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "patch"
+        }
+      ],
+      "context": {
+        "provider": "generic_git",
+        "host": null,
+        "capabilities": {
+          "commit_web_urls": false,
+          "actor_profiles": false,
+          "review_request_lookup": false,
+          "related_issues": false,
+          "issue_comments": false
+        },
+        "introduced": {
+          "actor": {
+            "provider": "generic_git",
+            "host": null,
+            "id": null,
+            "login": null,
+            "display_name": "Ifiok Jr.",
+            "url": null,
+            "source": "commit_author"
+          },
+          "commit": {
+            "provider": "generic_git",
+            "host": null,
+            "sha": "8945c9b4dbd3cb61b6bb49460ff864a3187fe500",
+            "short_sha": "8945c9b",
+            "url": null,
+            "authored_at": "2026-12-21T11:46:51Z",
+            "committed_at": "2026-12-21T11:46:51Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": null
+        },
+        "last_updated": {
+          "actor": {
+            "provider": "generic_git",
+            "host": null,
+            "id": null,
+            "login": null,
+            "display_name": "Ifiok Jr.",
+            "url": null,
+            "source": "commit_author"
+          },
+          "commit": {
+            "provider": "generic_git",
+            "host": null,
+            "sha": "8945c9b4dbd3cb61b6bb49460ff864a3187fe500",
+            "short_sha": "8945c9b",
+            "url": null,
+            "authored_at": "2026-12-21T11:46:51Z",
+            "committed_at": "2026-12-21T11:46:51Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": null
+        },
+        "related_issues": []
+      }
+    }
+  ],
+  "changelogs": [],
+  "values": {
+    "quant_app.build": "2"
+  },
+  "label_inputs": {
+    "date": "2026-12-26",
+    "time": "130911",
+    "of_month": 1,
+    "of_quarter": 1,
+    "of_year": 1
+  },
+  "provider": null
+}
