@@ -34,8 +34,27 @@ env:
   CARGO_INCREMENTAL: 0
 
 jobs:
+  # Require this check alongside any target checks, which skip if formatting fails.
+  preflight:
+    name: App formatting
+    runs-on: ubuntu-latest
+    # A caller can pass a branch that moves while targets wait for runners.
+    outputs:
+      commit: ${{ steps.checkout.outputs.commit }}
+    steps:
+      - id: checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - name: Install the pinned toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      - name: Format
+        run: cargo fmt --all --check
+
   check:
     name: ${{ matrix.target }}
+    needs: preflight
     strategy:
       fail-fast: false
       matrix:
@@ -91,7 +110,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.ref }}
+          ref: ${{ needs.preflight.outputs.commit }}
           persist-credentials: false
       # Swift's isolated deinit needs Xcode 26.3's toolchain.
       - name: Select Xcode 26.3
@@ -106,6 +125,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: target-${{ matrix.target }}
+          # SDK sync can run on main while checking out its PR head.
+          save-if: ${{ github.ref == 'refs/heads/main' && (!inputs.ref || inputs.ref == github.sha) }}
       # ring (patched from git) and the vendored OpenSSL need a native Perl
       # and NASM where ring's build script looks for it.
       - name: Native Perl and NASM
@@ -114,10 +135,6 @@ jobs:
         run: |
           choco install nasm --yes --no-progress
           . scripts/windows-build-tools.ps1
-      - name: Format
-        run: cargo fmt --all --check
-      - name: Check
-        run: cargo check --locked --all-targets ${{ matrix.packages }}
       - name: Clippy
         run: cargo clippy --locked --all-targets ${{ matrix.packages }} -- -D warnings
       - name: Test

@@ -42,6 +42,9 @@ jobs:
       - name: Install the pinned toolchain
         run: rustup show active-toolchain || rustup toolchain install
       - uses: Swatinem/rust-cache@v2
+        with:
+          # SDK sync can run on main while checking out its PR head.
+          save-if: ${{ github.ref == 'refs/heads/main' && (!inputs.ref || inputs.ref == github.sha) }}
       # Linux capture compresses the rolling buffer with ffmpeg, and the
       # daemon's clip tests encode real chunks through it.
       - name: Install ffmpeg
@@ -108,6 +111,8 @@ jobs:
       - name: Install the pinned toolchain
         run: rustup show active-toolchain || rustup toolchain install
       - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' && (!inputs.ref || inputs.ref == github.sha) }}
       # Capture compresses the rolling buffer with ffmpeg, and the daemon's
       # clip tests encode real chunks through it.
       - name: Install ffmpeg
