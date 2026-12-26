@@ -1000,6 +1000,21 @@ impl OwnerSession {
 		decode(status, &answer)
 	}
 
+	/// The journal never travels over TCP, including paired and relayed
+	/// connections.
+	pub async fn journal(
+		&self,
+		request: &quant_api::journal::Request,
+	) -> Result<quant_api::journal::Reply> {
+		if !matches!(self.pool.endpoint(), Endpoint::Unix(_)) {
+			return Err(ClientError::Http(
+				"journal requires a local vault socket".into(),
+			));
+		}
+		self.call(Method::POST, routes::OWNER_JOURNAL, Some(request))
+			.await
+	}
+
 	/// Every client.
 	pub async fn clients(&self) -> Result<Vec<ClientView>> {
 		self.call::<(), _>(Method::GET, routes::OWNER_CLIENTS, None)

@@ -348,6 +348,21 @@ const MIGRATIONS: &[&str] = &[
 		);
 	END;
 	",
+	// 13: an owner-only journal. Attachments live in the same SQLCipher row
+	// so updates and deletes cannot orphan a file or enter shared media.
+	"
+	CREATE TABLE journal (
+		id TEXT PRIMARY KEY,
+		revision INTEGER NOT NULL,
+		created_us INTEGER NOT NULL,
+		note TEXT NOT NULL,
+		transcript TEXT NOT NULL,
+		ink TEXT,
+		mime TEXT,
+		clip BLOB,
+		CHECK ((mime IS NULL) = (clip IS NULL))
+	) STRICT;
+	",
 ];
 
 /// The newest schema this build understands: every migration below, applied

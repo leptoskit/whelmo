@@ -1,4 +1,4 @@
-//! Browser session boundary for the three owner web routes.
+//! Browser session boundary for the allowlisted owner web routes.
 
 use std::io;
 use std::net::Ipv4Addr;
@@ -98,6 +98,7 @@ pub(super) fn router(vault: &Path, address: SocketAddr) -> io::Result<Router> {
 		.route("/api/owner/status", get(status))
 		.route("/api/owner/logout", post(logout))
 		.layer(DefaultBodyLimit::max(8 * 1024))
+		.route("/api/owner/journal", post(journal))
 		.layer(middleware::from_fn_with_state(Arc::clone(&state), boundary))
 		.with_state(state))
 }
@@ -197,6 +198,51 @@ async fn status(
 		expires_at,
 		status: result?,
 	}))
+}
+
+// Check the bearer before buffering media. Never hold the session mutex
+// during recognition: logout and the privacy heartbeat must still work.
+async fn journal(
+	State(state): State<Arc<Gateway>>,
+	request: Request,
+) -> Result<Json<quant_api::journal::Reply>, StatusCode> {
+	use quant_api::journal::MAX_BODY;
+	use quant_api::journal::Request as Operation;
+
+	let (parts, body) = request.into_parts();
+	let owner = {
+		let mut session = state.session.lock().await;
+		session_for(&mut session, &parts.headers)
+			.cloned()
+			.ok_or(StatusCode::UNAUTHORIZED)?
+	};
+	if !has_header(&parts.headers, header::CONTENT_TYPE, "application/json") {
+		return Err(StatusCode::UNSUPPORTED_MEDIA_TYPE);
+	}
+	let bytes = axum::body::to_bytes(body, MAX_BODY)
+		.await
+		.map_err(|_| StatusCode::PAYLOAD_TOO_LARGE)?;
+	let Json(operation) =
+		Json::<Operation>::from_bytes(&bytes).map_err(|_| StatusCode::BAD_REQUEST)?;
+	drop(bytes);
+	let limit = if matches!(operation, Operation::Transcribe { .. }) {
+		Duration::from_mins(4)
+	} else {
+		DAEMON_TIMEOUT
+	};
+	let reply = timeout(limit, owner.journal(&operation))
+		.await
+		.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+	let mut session = state.session.lock().await;
+	session_for(&mut session, &parts.headers).ok_or(StatusCode::UNAUTHORIZED)?;
+	reply.map(Json).map_err(|error| {
+		match error.code() {
+			Some("unauthenticated") => StatusCode::UNAUTHORIZED,
+			Some("invalid") => StatusCode::BAD_REQUEST,
+			Some("not_found") => StatusCode::CONFLICT,
+			_ => StatusCode::SERVICE_UNAVAILABLE,
+		}
+	})
 }
 
 async fn logout(

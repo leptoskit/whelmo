@@ -2,7 +2,7 @@
 //!
 //! Renders directly with `web_sys` DOM APIs (styled by `/owner.css`) so the
 //! console ships as a minimal CSP-clean Wasm module without pulling any UI
-//! framework, timezone database, or JSON parser into the browser.
+//! framework or timezone database into the browser. Canvist handles ink.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -22,6 +22,7 @@ use web_sys::Window;
 use zeroize::Zeroizing;
 
 mod api;
+mod journal;
 
 use api::Paused;
 use api::Status;
@@ -53,6 +54,7 @@ struct SignInDom {
 struct DashboardDom {
 	root: Element,
 	refresh: HtmlButtonElement,
+	journal: Element,
 	body: Element,
 }
 
@@ -149,7 +151,8 @@ impl Console {
 		append(&actions, &[&refresh, &sign_out]);
 		append(&toolbar, &[&dash_h1, &actions]);
 		let dash_body = el(&doc, "div", None);
-		append(&dashboard, &[&toolbar, &dash_body]);
+		let journal = el(&doc, "section", Some("journal"));
+		append(&dashboard, &[&toolbar, &journal, &dash_body]);
 
 		let _ = slot.append_child(&access);
 
@@ -169,6 +172,7 @@ impl Console {
 			dashboard_dom: DashboardDom {
 				root: dashboard,
 				refresh: refresh.clone(),
+				journal,
 				body: dash_body,
 			},
 			showing_dashboard: false,
@@ -380,6 +384,9 @@ impl Console {
 		let mut inner = self.0.borrow_mut();
 		let want_dashboard = matches!(inner.phase, Phase::Owner(..));
 		if want_dashboard != inner.showing_dashboard {
+			if !want_dashboard {
+				journal::unmount(&inner.dashboard_dom.journal);
+			}
 			inner.slot.set_text_content(None);
 			let target = if want_dashboard {
 				&inner.dashboard_dom.root
@@ -427,6 +434,18 @@ impl Console {
 					StatusView::Loading => build_status_message(&inner.doc, "Checking the vault…"),
 				};
 				let _ = inner.dashboard_dom.body.append_child(&content);
+				if let StatusView::Ready(snapshot) = status_view
+					&& !inner.dashboard_dom.journal.has_child_nodes()
+				{
+					journal::mount(
+						&inner.dashboard_dom.journal,
+						journal::Journal {
+							console: self.clone(),
+							generation: inner.generation,
+						},
+						snapshot.expires_at_ms,
+					);
+				}
 			}
 		}
 	}
