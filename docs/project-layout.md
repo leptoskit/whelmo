@@ -12,7 +12,8 @@ quant/
   Cargo.toml           one workspace and shared SDK release
   Cargo.lock
   crates/
-    quant_app/         product UI: the desktop window and the phone screen
+    quant_app/         desktop, phone, watch and local owner interfaces
+    quant_web_server/  loopback owner gateway
     quant_model/       UI/service contracts
     quant_service/     resident desktop service and daemon client
     quant_phone/       phone service: encrypted spool, identity and uploads
@@ -32,6 +33,7 @@ quant/
   assets/app/          product assets
   assets/landing/      public assets
   web/landing/         public web entry files
+  web/owner/           local console and journal assets
   deploy/landing/      public deployment container and Fly configuration
   deploy/relay/        relay deployment container and Fly configuration
   tests/landing/       hydrated browser checks
@@ -64,10 +66,10 @@ the sensor-first watch collector (`quant_app` with `watch` features using
 are development builds, described in [whelmo on a phone](phone.md) and
 [whelmo on watches and wearables](wearables.md).
 
-`web` reserves the intended product browser destination in the same system and
-currently fails selection with an explanation until authenticated browser
-transport is implemented. Declaring a target does not enable background
-permissions or claim continuous capture support on a platform.
+The `web` development target serves vault status and the [private journal](journal.md)
+through the [loopback owner gateway](deployment-plan.md#local-product-web-gateway).
+The gateway uses the daemon’s Unix socket. The public landing site and the
+relay have no journal routes.
 
 Run `python3 scripts/check-project.py` for structural checks. Core tests use
 the workspace's default members; target CI selects explicit packages and

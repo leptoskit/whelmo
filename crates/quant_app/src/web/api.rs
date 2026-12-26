@@ -1,7 +1,7 @@
 //! The browser-facing API keeps credentials in request bodies and headers.
 //!
 //! Uses `web_sys` `fetch` and `js_sys::JSON` / `js_sys::Date` directly so the
-//! owner console Wasm bundle carries no HTTP client, serde, or timezone crates.
+//! owner console needs no additional HTTP client or timezone database.
 
 use js_sys::Array;
 use js_sys::Date;
@@ -115,6 +115,18 @@ pub(super) async fn status(handle: &str) -> Result<Snapshot, Problem> {
 pub(super) async fn logout(handle: &str) -> Result<(), Problem> {
 	let response = send("POST", "/api/owner/logout", Some(handle), None).await?;
 	check(&response, 204)
+}
+
+pub(super) async fn journal(handle: &str, body: JsValue) -> Result<JsValue, JsValue> {
+	let json = Zeroizing::new(JSON::stringify(&body)?.as_string().ok_or(JsValue::NULL)?);
+	let response = send("POST", "/api/owner/journal", Some(handle), Some(&json))
+		.await
+		.map_err(|_| JsValue::NULL)?;
+	drop(json);
+	if !response.ok() {
+		return Err(response.status().into());
+	}
+	JsFuture::from(response.json()?).await
 }
 
 async fn send(

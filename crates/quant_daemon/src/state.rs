@@ -199,6 +199,7 @@ impl State {
 		}
 		let relay_key = quant_relay::RelayKey::from_vault(vault.key());
 		let epoch = vault.store.access_epoch();
+		let capture_control = crate::capture::Control::load(&vault.store)?;
 		let state = Self {
 			vault,
 			specs: RwLock::new(specs),
@@ -212,7 +213,7 @@ impl State {
 			client_last_touched: Mutex::new(HashMap::new()),
 			device_last_touched: Mutex::new(HashMap::new()),
 			capture: Mutex::new(BTreeMap::new()),
-			capture_control: crate::capture::Control::default(),
+			capture_control,
 			heard: tokio::sync::Notify::new(),
 			started_at: Timestamp::now(),
 			tls_fingerprint: RwLock::new(None),

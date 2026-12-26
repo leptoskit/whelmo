@@ -8,6 +8,7 @@
 
 mod claim;
 mod id;
+pub mod journal;
 mod listening;
 pub mod paths;
 mod record;

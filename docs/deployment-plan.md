@@ -702,10 +702,11 @@ Migrations run on relay startup and vault open. Do not apply down migrations
 automatically or assume an old image can open newer state. Where restore loses
 newer data, retain the post-failure copy and record that loss/reconciliation.
 
-The current vault schema is 10 (`PRAGMA user_version = 10`). Migration 9
-added `companion_messages` and `companion_citations`. Migration 10 added
-indexes. This build reads the schema version after the key check and rejects
-negative versions and versions above 10 before configuring WAL or applying
+The current vault schema is 13 (`PRAGMA user_version = 13`). Migration 11
+added an audit index, 12 added the buffered audio trigger, and 13 adds the
+[owner journal](journal.md) table, including private media. This build reads
+the schema version after the key check and rejects negative versions and
+versions above 13 before configuring WAL or applying
 migrations. Binaries built before this guard may silently open newer state.
 
 Before rolling back across a schema increase, stop all writers cleanly and
@@ -973,7 +974,13 @@ again. If status becomes unavailable, restore the local connection and use
 **Refresh status**. After a throttled sign-in, wait for the daemon backoff
 before trying again.
 
-The gateway serves only the entry document, its stylesheet and bootstrap,
+The [journal](journal.md) requires the matching web build, gateway and daemon.
+Verify opening it stops background capture before displaying content. Confirm
+the pause survives a daemon restart and that an explicit resume works after
+closing the journal and waiting 20 seconds. Use only disposable vaults and
+synthetic media for these checks.
+
+The gateway serves only the entry document, its stylesheet, bootstrap and journal module,
 the whelmo mark, the JS/Wasm package files, and the generated JavaScript modules
 the wasm module imports from `pkg/snippets`. It reads that short list from the
 wasm import section before listening and serves exactly those files; other
@@ -1029,9 +1036,9 @@ accepted origin. Keep this HTTP listener on the trusted owner's machine,
 without reverse proxies or port forwarding.
 
 The guest uses relative URLs, `credentials: "omit"`, and `X-Quant-Web: 1` on
-every API request. The browser supplies the exact `Origin` on both POST
-requests. The guest clears the passphrase field on submission and keeps the
-session handle in page memory for authenticated status and logout requests.
+every API request. The browser supplies the exact `Origin` on every POST.
+The guest clears the passphrase field on submission and keeps the session
+handle in page memory for authenticated status, journal and logout requests.
 It discards the handle when the page is left, the session ends, or the owner
 signs out. Keep credentials out of browser storage, URLs, cookies, and logs.
 
@@ -1039,6 +1046,7 @@ signs out. Keep credentials out of browser storage, URLs, cookies, and logs.
 | --- | --- |
 | `POST /api/owner/login` | Send `{"passphrase":"…"}` with `Content-Type: application/json`. Success returns `200` with `{"session":"…"}`, an opaque random handle. `401` means the passphrase was refused and `429` means the daemon is throttling unlock attempts. |
 | `GET /api/owner/status` | Send `Authorization: Bearer <session>`. Returns JSON with `expires_at` and the daemon's `status` object. Prompt for a new login on `401`. |
+| `POST /api/owner/journal` | Send the bearer and JSON. Allowed operations are `open`, `pulse`, `list`, `read`, `save`, `transcribe` and `delete`. The 15 MiB wire limit includes base64. Stale revisions return `409`. The daemon mounts this route only on the private Unix socket. |
 | `POST /api/owner/logout` | Send `Authorization: Bearer <session>`. Returns `204` and revokes access at the gateway. The gateway also closes the daemon session when the daemon responds. Missing or invalid authorization returns `401`. |
 
 The gateway holds a single owner session in memory and keeps the daemon

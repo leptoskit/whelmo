@@ -30,6 +30,7 @@ const FILES: &[(&str, &str, &str)] = &[
 	("/", "index.html", "text/html; charset=utf-8"),
 	("/owner.css", "owner.css", "text/css; charset=utf-8"),
 	("/owner.js", "owner.js", JAVASCRIPT),
+	("/journal.js", "journal.js", JAVASCRIPT),
 	("/assets/splash.svg", "assets/splash.svg", "image/svg+xml"),
 	("/pkg/quant_app.js", "pkg/quant_app.js", JAVASCRIPT),
 	("/pkg/quant_app_bg.wasm", WASM, "application/wasm"),
@@ -43,7 +44,7 @@ struct Asset {
 
 const POLICY: &str = concat!(
 	"default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; ",
-	"style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; ",
+	"style-src 'self'; img-src 'self'; media-src blob:; connect-src 'self'; base-uri 'none'; ",
 	"worker-src 'none'; form-action 'none'; frame-ancestors 'none'",
 );
 

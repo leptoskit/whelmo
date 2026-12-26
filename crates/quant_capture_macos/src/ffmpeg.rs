@@ -111,7 +111,9 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<(Vec<f32>, u32), String> {
 /// Decode a file on disk to mono float samples at `rate`.
 pub(crate) fn decode_file(path: &Path, rate: u32) -> Result<Vec<f32>, String> {
 	let mut child = Command::new(program())
-		.args(["-hide_banner", "-nostdin", "-loglevel", "error", "-i"])
+		.args(["-hide_banner", "-nostdin", "-loglevel", "error"])
+		// Only decode local files, including owner journal recordings.
+		.args(["-protocol_whitelist", "file", "-i"])
 		.arg(path)
 		.args(["-f", "f32le", "-ac", "1", "-ar"])
 		.arg(rate.to_string())

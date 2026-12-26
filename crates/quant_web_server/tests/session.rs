@@ -42,6 +42,7 @@ use tokio::time::timeout;
 const PASS: &str = "synthetic owner passphrase";
 const LOGIN: &str = "/api/owner/login";
 const STATUS: &str = "/api/owner/status";
+const JOURNAL: &str = "/api/owner/journal";
 const LOGOUT: &str = "/api/owner/logout";
 const BROWSER_HEADER: (&str, &str) = ("x-quant-web", "1");
 const WAIT: Duration = Duration::from_secs(10);
@@ -278,7 +279,11 @@ async fn status_and_logout_require_one_valid_explicit_bearer() {
 		let mut headers = vec![BROWSER_HEADER, ("origin", &web.origin)];
 		headers.extend_from_slice(authorization);
 
-		for (method, path) in [(Method::GET, STATUS), (Method::POST, LOGOUT)] {
+		for (method, path) in [
+			(Method::GET, STATUS),
+			(Method::POST, LOGOUT),
+			(Method::POST, JOURNAL),
+		] {
 			let (status, headers, _) = web.request(method, path, &headers, None).await;
 			assert_eq!(status, StatusCode::UNAUTHORIZED);
 			assert_eq!(headers[header::CACHE_CONTROL], "no-store");
@@ -340,7 +345,11 @@ async fn rejects_cross_origin_credentials_and_unrecognised_authority() {
 		StatusCode::FORBIDDEN
 	);
 
-	for (method, path) in [(Method::GET, STATUS), (Method::POST, LOGOUT)] {
+	for (method, path) in [
+		(Method::GET, STATUS),
+		(Method::POST, LOGOUT),
+		(Method::POST, JOURNAL),
+	] {
 		let (status, ..) = web
 			.request(
 				method,

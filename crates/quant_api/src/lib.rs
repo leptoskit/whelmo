@@ -5,6 +5,7 @@
 //! request signed by a paired client (see [`quant_access::auth`]) or an owner
 //! session from [`routes::OWNER_UNLOCK`].
 
+pub mod journal;
 pub mod series_bin;
 
 use std::collections::BTreeMap;
@@ -39,6 +40,8 @@ use serde::Serialize;
 
 /// Route paths.
 pub mod routes {
+	/// Local Unix owner socket only. Never mounted on the network or relay.
+	pub const OWNER_JOURNAL: &str = "/v1/owner/journal";
 	/// `GET`: who the vault is. Unauthenticated.
 	pub const HELLO: &str = "/v1/hello";
 	/// `POST` [`PairRequest`](super::PairRequest): ask to pair.
