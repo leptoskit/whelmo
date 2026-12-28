@@ -120,7 +120,9 @@ check_jobs() {
 		macos) name='protected signed Developer ID release verification' ;;
 		play) name='build and verify signed Play AAB' ;;
 		solana) name='build and verify signed Solana APK' ;;
-		*) fail 'unknown signing job' ;;
+		website) name='deploy website' ;;
+		relay) name='deploy relay' ;;
+		*) fail 'unknown release job' ;;
 		esac
 		jq -er --arg name "$name" --arg job "$job" '
 			if any(.[]; . == $name or endswith(" / " + $name)) then $job + "=skip"
@@ -137,7 +139,12 @@ check)
 resume)
 	# Individual job reruns can reuse successful preflight outputs.
 	decision=$(check_jobs "$2")
-	[[ $decision == "$2=sign" ]] || fail 'signing already completed'
+	if [[ $decision != "$2=sign" ]]; then
+		case "$2" in
+		website | relay) fail 'production deployment already completed' ;;
+		*) fail 'signing already completed' ;;
+		esac
+	fi
 	;;
 *) fail 'expected route, check or resume' ;;
 esac

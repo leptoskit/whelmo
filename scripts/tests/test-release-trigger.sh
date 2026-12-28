@@ -190,14 +190,22 @@ trigger route
 [[ $(cat writes) == create && $(cat output) == tag=v1.0.1 ]] || fail 'duplicate or lost release'
 cat >"jobs" <<'JSON'
 {"jobs":[{"name":"ios / protected signed IPA build verification","conclusion":"success"},
-         {"name":"android / build and verify signed Play AAB","conclusion":"failure"}]}
+         {"name":"android / build and verify signed Play AAB","conclusion":"failure"},
+         {"name":"production-website / deploy website","conclusion":"success"},
+         {"name":"production-relay / deploy relay","conclusion":"failure"}]}
 {"jobs":[{"name":"android / build and verify signed Solana APK","conclusion":"success"}]}
 JSON
 trigger check ios macos play solana
 [[ $(cat output) == $'ios=skip\nmacos=sign\nplay=sign\nsolana=skip' ]] || fail 'retry repeated or lost jobs'
+trigger check website relay
+[[ $(cat output) == $'website=skip\nrelay=sign' ]] || fail 'production retry repeated or lost jobs'
+reject check unknown
 reject resume ios
 trigger resume play
-echo 'ok - immutable release, mismatches, duplicate runs, paginated retries and independent Solana recovery'
+reject resume website
+grep -q 'production deployment already completed' log || fail 'completed production replay must fail visibly'
+trigger resume relay
+echo 'ok - immutable release, mismatches, duplicate runs, paginated retries and independent Solana and production recovery'
 
 cat >bin/lk <<'MOCK'
 #!/usr/bin/env bash

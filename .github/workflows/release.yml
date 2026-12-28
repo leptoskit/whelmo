@@ -185,3 +185,25 @@ jobs:
     with:
       tag: ${{ needs.release.outputs.tag }}
       target: ${{ matrix.target }}
+
+  production-website:
+    needs: release
+    if: needs.release.outputs.tag != ''
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/production.yml
+    with:
+      target: website
+      tag: ${{ needs.release.outputs.tag }}
+
+  production-relay:
+    needs: release
+    if: needs.release.outputs.tag != ''
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/production.yml
+    with:
+      target: relay
+      tag: ${{ needs.release.outputs.tag }}
