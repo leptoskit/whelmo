@@ -247,7 +247,7 @@ elif command -v shasum >/dev/null 2>&1; then
 else
 	sha=$(openssl dgst -sha256 "$artifact" | awk '{print $NF}')
 fi
-pkg=${FAKE_JAVA_PACKAGE:-com.whelmo.app}
+pkg=${FAKE_JAVA_PACKAGE:-com.whelmo.android}
 version=${FAKE_JAVA_VERSION:-0.1.0}
 abi=${FAKE_JAVA_ABI:-arm64-v8a}
 if [[ ${FAKE_JAVA_CERT_MISMATCH:-0} == 1 ]]; then
@@ -294,7 +294,7 @@ if [[ ${FAKE_AAPT2_FAIL:-0} == 1 ]]; then
 	echo "badging failed"
 	exit 1
 fi
-pkg=${FAKE_APK_PACKAGE:-com.whelmo.app}
+pkg=${FAKE_APK_PACKAGE:-com.whelmo.android}
 code=${FAKE_APK_CODE:-123}
 version=${FAKE_APK_VERSION:-0.1.0}
 min=${FAKE_APK_MIN:-26}
@@ -720,17 +720,17 @@ done
 pass "both build jobs verify bundletool release metadata and SHA-256 before java runs"
 
 # Root Android identity, manifest and Kotlin package agree.
-assert_file_contains "$ROOT/leptoskit.toml" 'package_id = "com.whelmo.app"' "root Android package id"
-assert_file_contains "$ROOT/platforms/android/app/build.gradle.kts" 'applicationId = "com.whelmo.app"' "Android application id"
-assert_file_contains "$ROOT/platforms/android/app/build.gradle.kts" 'namespace = "com.whelmo.app"' "Android namespace"
-assert_file_contains "$ROOT/platforms/android/app/src/main/AndroidManifest.xml" 'android:name="com.whelmo.app.MainActivity"' "Android activity identity"
-assert_file_contains "$ROOT/platforms/android/app/src/main/java/MainActivity.kt" 'package com.whelmo.app' "Android MainActivity package"
-assert_file_contains "$ROOT/platforms/android/app/src/main/java/QuantLinkPlugin.kt" 'package com.whelmo.app' "Android link plugin package"
+assert_file_contains "$ROOT/leptoskit.toml" 'package_id = "com.whelmo.android"' "root Android package id"
+assert_file_contains "$ROOT/platforms/android/app/build.gradle.kts" 'applicationId = "com.whelmo.android"' "Android application id"
+assert_file_contains "$ROOT/platforms/android/app/build.gradle.kts" 'namespace = "com.whelmo.android"' "Android namespace"
+assert_file_contains "$ROOT/platforms/android/app/src/main/AndroidManifest.xml" 'android:name="com.whelmo.android.MainActivity"' "Android activity identity"
+assert_file_contains "$ROOT/platforms/android/app/src/main/java/MainActivity.kt" 'package com.whelmo.android' "Android MainActivity package"
+assert_file_contains "$ROOT/platforms/android/app/src/main/java/QuantLinkPlugin.kt" 'package com.whelmo.android' "Android link plugin package"
 
 # Docs structural checks.
 doc=$(cat "$DOC")
 for required in \
-	'com.whelmo.app' \
+	'com.whelmo.android' \
 	'scripts/store/android/monosecret.toml' \
 	'android-play-review' \
 	'android-solana' \
@@ -1318,7 +1318,7 @@ run_verify() {
 		FAKE_APKSIGNER_LOG="$apksigner_log" \
 		FAKE_AAPT2_LOG="$aapt2_log" \
 		FAKE_JAVA_VERSION="$version" \
-		FAKE_JAVA_PACKAGE="${FAKE_JAVA_PACKAGE:-com.whelmo.app}" \
+		FAKE_JAVA_PACKAGE="${FAKE_JAVA_PACKAGE:-com.whelmo.android}" \
 		FAKE_JAVA_ABI="${FAKE_JAVA_ABI:-arm64-v8a}" \
 		FAKE_JAVA_CERT_MISMATCH="${FAKE_JAVA_CERT_MISMATCH:-0}" \
 		FAKE_JAVA_BAD_SHA="${FAKE_JAVA_BAD_SHA:-0}" \
@@ -1329,7 +1329,7 @@ run_verify() {
 		FAKE_APKSIGNER_BAD_CERT="${FAKE_APKSIGNER_BAD_CERT:-0}" \
 		FAKE_APKSIGNER_MULTI="${FAKE_APKSIGNER_MULTI:-0}" \
 		FAKE_AAPT2_FAIL="${FAKE_AAPT2_FAIL:-0}" \
-		FAKE_APK_PACKAGE="${FAKE_APK_PACKAGE:-com.whelmo.app}" \
+		FAKE_APK_PACKAGE="${FAKE_APK_PACKAGE:-com.whelmo.android}" \
 		FAKE_APK_CODE="${FAKE_APK_CODE:-$code}" \
 		FAKE_APK_VERSION="${FAKE_APK_VERSION:-$version}" \
 		FAKE_APK_MIN="${FAKE_APK_MIN:-26}" \
@@ -1369,7 +1369,7 @@ for scenario in package version abi cert sha tree fail; do
 			BUNDLETOOL_JAR="$BUNDLETOOL" \
 			FAKE_JAVA_LOG="$java_log" \
 			FAKE_JAVA_VERSION=0.1.0 \
-			FAKE_JAVA_PACKAGE=com.whelmo.app \
+			FAKE_JAVA_PACKAGE=com.whelmo.android \
 			FAKE_JAVA_ABI=arm64-v8a \
 			FAKE_JAVA_CERT_MISMATCH=0 \
 			FAKE_JAVA_BAD_SHA=0 \
@@ -1427,7 +1427,7 @@ for scenario in cert multi no-v2 unsigned debuggable abi package code version mi
 			FAKE_APKSIGNER_CERT="$cert_b" \
 			FAKE_APKSIGNER_V2=true \
 			FAKE_APK_CODE=123 FAKE_APK_VERSION=0.1.0 FAKE_APK_MIN=26 FAKE_APK_TARGET=36 \
-			FAKE_APK_ABI=arm64-v8a FAKE_APK_PACKAGE=com.whelmo.app FAKE_APK_DEBUGGABLE=0 \
+			FAKE_APK_ABI=arm64-v8a FAKE_APK_PACKAGE=com.whelmo.android FAKE_APK_DEBUGGABLE=0 \
 			bash "$VERIFY" apk "$dup" 123 0.1.0 "$cert_b"
 	else
 		run_env \
@@ -1441,7 +1441,7 @@ for scenario in cert multi no-v2 unsigned debuggable abi package code version mi
 			FAKE_APK_MIN=26 \
 			FAKE_APK_TARGET=36 \
 			FAKE_APK_ABI=arm64-v8a \
-			FAKE_APK_PACKAGE=com.whelmo.app \
+			FAKE_APK_PACKAGE=com.whelmo.android \
 			FAKE_APK_DEBUGGABLE=0 \
 			"${extra[@]}" \
 			bash "$VERIFY" apk "$apk_file" 123 0.1.0 "$cert_b"
@@ -1490,7 +1490,7 @@ build_env_common=(
 	FAKE_APKSIGNER_LOG="$apksigner_log"
 	FAKE_AAPT2_LOG="$aapt2_log"
 	FAKE_JAVA_VERSION=0.1.0
-	FAKE_JAVA_PACKAGE=com.whelmo.app
+	FAKE_JAVA_PACKAGE=com.whelmo.android
 	FAKE_JAVA_ABI=arm64-v8a
 	FAKE_JAVA_ACTUAL_CERT="$cert_a"
 	FAKE_JAVA_CERT_MISMATCH=0
@@ -1506,7 +1506,7 @@ build_env_common=(
 	FAKE_APK_MIN=26
 	FAKE_APK_TARGET=36
 	FAKE_APK_ABI=arm64-v8a
-	FAKE_APK_PACKAGE=com.whelmo.app
+	FAKE_APK_PACKAGE=com.whelmo.android
 	FAKE_APK_DEBUGGABLE=0
 	FAKE_AAPT2_FAIL=0
 )
@@ -1745,7 +1745,7 @@ assert_file_contains "$play_stage/SHA256SUMS" "quant-0.1.0-123.aab" "Play checks
 	fail "Play stage has unexpected packaged files"
 jq -e --arg sha "$(sha_of "$play_stage/quant-0.1.0-123.aab")" '
 	.schema == 1 and
-	.package == "com.whelmo.app" and
+	.package == "com.whelmo.android" and
 	.app_version == "0.1.0" and
 	.version_code == 123 and
 	.artifact == "quant-0.1.0-123.aab" and
@@ -1764,7 +1764,7 @@ run_env "${build_env_common[@]}" bash "$PACKAGE" solana "$solana_stage"
 assert_status 0 "package Solana artifact"
 jq -e --arg sha "$(sha_of "$solana_stage/quant-0.1.0-123.apk")" '
 	.schema == 1 and
-	.package == "com.whelmo.app" and
+	.package == "com.whelmo.android" and
 	.app_version == "0.1.0" and
 	.version_code == 123 and
 	.artifact == "quant-0.1.0-123.apk" and

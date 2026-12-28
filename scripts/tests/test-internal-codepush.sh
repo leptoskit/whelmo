@@ -150,11 +150,12 @@ printf '[workspace.package]\nversion = "1.1.0"\n' >Cargo.toml
 printf '{"build":3}\n' >build.json
 printf '[app]\nname = "quant"\nversion = "1.1.0"\n[codepush]\nenabled=false\n' >leptoskit.toml
 for os in ios android; do
+	if [[ $os == ios ]]; then app_id=com.whelmo.app; else app_id=com.whelmo.android; fi
 	cat >>leptoskit.toml <<TOML
 [targets.$os-internal]
 platform="$os"
 [targets.$os-internal.native]
-package_id="com.whelmo.app"
+package_id="$app_id"
 [targets.$os-internal.codepush]
 enabled=true
 channel="$os-internal"
@@ -196,6 +197,7 @@ approve() {
 	run history
 }
 for target in ios-internal android-internal; do
+	if [[ $target == ios-internal ]]; then app_id=com.whelmo.app; else app_id=com.whelmo.android; fi
 	dir="$tmp/$target"
 	export INTERNAL_ROOT="$dir" INTERNAL_TARGET="$target" GITHUB_RUN_ATTEMPT=1 TRANSFER_MODE=rw
 	mkdir -p "$dir"/{tools,approvals,transfer,shipped,previous}
@@ -203,17 +205,17 @@ for target in ios-internal android-internal; do
 	cp -L "$(command -v taplo)" "$dir/tools/taplo"
 	for filter in initial final result; do echo . >"$dir/$filter"; done
 	echo '{}' >"$dir/data.json"
-	jq -n --arg logical "$target" --arg channel "native-v1-$(hash /dev/stdin <<<"$target")" '
+	jq -n --arg logical "$target" --arg app_id "$app_id" --arg channel "native-v1-$(hash /dev/stdin <<<"$target")" '
 		{app:"quant",$channel,enabled:true,server:"https://internal.invalid",
-			track:{package_id:"com.whelmo.app",native_version:"1.0.0",native_build:1,
+			track:{package_id:$app_id,native_version:"1.0.0",native_build:1,
 				distribution:"internal",logical_channel:$logical}}' >"$dir/shipped/codepush.json"
 	jq -n --arg sha "$(hash "$dir/shipped/codepush.json")" '{fixture_codepush_sha256:$sha}' >"$dir/shipped/receipt.json"
 	echo guest >"$dir/previous/receipt.json"
 	echo "$(($(date +%s) + 3600))" >"$dir/expiry"
-	jq -n --arg target "$target" --arg platform "${target%-internal}" --arg commit "tree:$(git rev-parse 'HEAD^{tree}')" \
+	jq -n --arg target "$target" --arg platform "${target%-internal}" --arg app_id "$app_id" --arg commit "tree:$(git rev-parse 'HEAD^{tree}')" \
 		--arg shipped "$(git rev-parse HEAD~2)" --arg previous "$(git rev-parse HEAD~1)" \
 		--arg native "$(hash "$dir/shipped/receipt.json")" --arg guest "$(hash "$dir/previous/receipt.json")" '
-		{app_id:"com.whelmo.app",$platform,$target,distribution:"internal",intent:"minor",
+		{app_id:$app_id,$platform,$target,distribution:"internal",intent:"minor",
 		shipped:{commit:$shipped,version:"1.0.0",build:1,evidence:{path:"shipped/receipt.json",sha256:$native}},
 		previous:{commit:$previous,version:"1.0.1",build:2,evidence:{path:"previous/receipt.json",sha256:$guest}},
 		candidate:{$commit,version:"1.1.0",build:3}}' >"$dir/request"
@@ -266,7 +268,7 @@ for target in ios-internal android-internal; do
 		reject prepare
 		cp "$dir/shipped/receipt.json" "$archive/shipped/"
 		for edit in '.app="other-app"' 'del(.channel)' '.channel="ios-internal"' '.enabled=false' \
-			'.server="https://other.invalid"' '.track.package_id="quant"' '.track.logical_channel="other"' \
+			'.server="https://other.invalid"' '.track.package_id="quant"' '.track.package_id="com.whelmo.android"' '.track.logical_channel="other"' \
 			'.track.distribution="app-store"' '.track.native_version="1.1.0"' '.track.native_build=3'; do
 			jq "$edit" "$dir/shipped/codepush.json" >"$archive/shipped/codepush.json"
 			reject prepare

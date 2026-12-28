@@ -27,7 +27,7 @@ import org.w3c.dom.Element;
 import org.w3c.dom.Node;
 
 class VerifyAndroidBundle {
-    private static final String PHONE_PACKAGE = "com.whelmo.app";
+    private static final String PHONE_PACKAGE = "com.whelmo.android";
     private static final String WEAR_PACKAGE = "dev.leptoskit.quant";
     private static final String ANDROID = "http://schemas.android.com/apk/res/android";
     private static final String WATCH_FEATURE = "android.hardware.type.watch";

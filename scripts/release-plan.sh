@@ -26,7 +26,7 @@ ios)
 android)
 	platform=android
 	distribution=${2-google-play}
-	app_id=com.whelmo.app
+	app_id=com.whelmo.android
 	[[ $distribution == google-play || $distribution == solana-dapp-store ]] || exit 1
 	;;
 desktop)

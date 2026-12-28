@@ -127,8 +127,8 @@ For each destination, before merging the reviewed release PR:
    original receipt digests against the private archive. Resolve uncertainty
    with the owner. Never infer a baseline or reset to bootstrap on failure.
 2. Prepare one ordinary planner request using the destination's application
-   ID (`com.whelmo.app` for `ios` and `android`, and `dev.leptoskit.quant`
-   for `desktop`) and the exact target, platform and distribution from the
+   ID (`com.whelmo.app` for `ios`, `com.whelmo.android` for `android`, and
+   `dev.leptoskit.quant` for `desktop`) and the exact target, platform and distribution from the
    table above. Read `candidate.version` and numeric `candidate.build`
    from the reviewed tree. Set `candidate.commit` to `tree:` followed by
    the full lowercase result of `git rev-parse 'HEAD^{tree}'` on that PR.
@@ -224,7 +224,7 @@ separately using a separate `WATCH_VERSION_CODE` reserved in the release
 record; keep separate Wear OS codes and the phone code in the release record
 and Play code history, and never upload both targets with the same code. Play
 codes are consumed permanently per package listing. The phone app uses
-`com.whelmo.app`; the Wear OS watch keeps the legacy `dev.leptoskit.quant`
+`com.whelmo.android`; the Wear OS watch keeps the legacy `dev.leptoskit.quant`
 package for now, so keep each package's Play Console history separate,
 including its phone or watch tracks, test tracks and uploaded-but-unreleased
 bundles. Before any Play or Wear OS upload (and before manually incrementing

@@ -59,9 +59,9 @@ make_bundle() {
                 <meta-data android:name="android.support.wearable.complications.UPDATE_PERIOD_SECONDS" android:value="300"/>
             </service>'
     else
-        package=com.whelmo.app
+        package=com.whelmo.android
         components='
-            <activity android:name="com.whelmo.app.MainActivity" android:exported="true">
+            <activity android:name="com.whelmo.android.MainActivity" android:exported="true">
                 <intent-filter>
                     <action android:name="android.intent.action.MAIN"/>
                     <category android:name="android.intent.category.LAUNCHER"/>

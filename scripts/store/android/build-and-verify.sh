@@ -60,8 +60,8 @@ android_store_regular_file "$gradle" "Android Gradle build file"
 for required in \
 	'LEPTOSKIT_ANDROID_KEYSTORE' \
 	'leptoskit.versionCode' \
-	'applicationId = "com.whelmo.app"' \
-	'namespace = "com.whelmo.app"' \
+	'applicationId = "com.whelmo.android"' \
+	'namespace = "com.whelmo.android"' \
 	'minSdk = 26' \
 	'targetSdk = 36' \
 	'compileSdk = 36'; do

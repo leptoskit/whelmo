@@ -19,7 +19,7 @@ development build at the base revision and the release gates in
 
 ## Store facts to keep on the console record
 
-- Package/application id: `com.whelmo.app`
+- Package/application id: `com.whelmo.android`
 - Current version metadata: app version `1.0.0` and checked-in `build.json`
   counter (`1` at this baseline; see `leptoskit.toml`, `Cargo.toml`,
   `monochange.toml` and the generated build version properties)
@@ -121,7 +121,7 @@ whelmo is open source under the Unlicense. Source, phone guide and support are a
 | Requirement | Status / action | Evidence |
 | --- | --- | --- |
 | Signed upload bundle and Play App Signing | Open. Use the protected signing-only Play AAB. Verify its checksum, package, versionCode and registered upload certificate before closed testing. | [Android store CI](android-ci.md#first-play-release-closed-testing-only) |
-| Version codes | Open. Use the checked-in `build.json` counter as the phone Android `versionCode`; keep the Play code history for `com.whelmo.app` and ensure the value is positive, up to 2,100,000,000, higher than prior releases and unused across that listing (including test tracks). The separate Wear OS AAB remains `dev.leptoskit.quant` and uses its own reserved code; keep its history separate in the release record and never retag an existing release. | [`release.md`](../release.md), `docs/store/android-ci.md`, `docs/deployment-plan.md` section 10 |
+| Version codes | Open. Use the checked-in `build.json` counter as the phone Android `versionCode`; keep the Play code history for `com.whelmo.android` and ensure the value is positive, up to 2,100,000,000, higher than prior releases and unused across that listing (including test tracks). The separate Wear OS AAB remains `dev.leptoskit.quant` and uses its own reserved code; keep its history separate in the release record and never retag an existing release. | [`release.md`](../release.md), `docs/store/android-ci.md`, `docs/deployment-plan.md` section 10 |
 | Bundle verification and API policy | Open. Run the pinned Leptoskit CLI, bundletool 1.18.3 verifier, and `tests/android-release.sh`; target API 36 and min SDK 26; packages are ARM64-only. | `docs/deployment-plan.md:664-716`, `platforms/android/app/build.gradle.kts:30-45` |
 | Foreground service on Android 14+ | Open. Confirm the app stays running with its collecting notification after the SDK foreground-service fix; see the release prerequisite. | `docs/deployment-plan.md:54` |
 | Device measurements and permission lifecycle | Open. Repeat emulator checks and physical-device permission/background/battery/thermal/network-loss/low-storage tests on the exact candidate; the recorded emulator pilot is on an earlier revision. | `docs/deployment-plan.md:617-628,859-891`, `docs/phone.md:494-514` |

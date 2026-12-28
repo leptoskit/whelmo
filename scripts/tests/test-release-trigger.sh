@@ -212,7 +212,7 @@ WHELMO_RELEASE_PLAN=false plan ios
 [[ ! -e request ]] || fail 'disabled planner was called'
 export WHELMO_RELEASE_PLAN=true
 echo '. + {"release_id":"r1","route":"store","extra":"allowed"}' >filter
-for row in 'ios ios app-store com.whelmo.app' 'android android google-play com.whelmo.app' 'desktop macos direct dev.leptoskit.quant'; do
+for row in 'ios ios app-store com.whelmo.app' 'android android google-play com.whelmo.android' 'desktop macos direct dev.leptoskit.quant'; do
 	read -r target platform distribution app_id <<<"$row"
 	plan "$target"
 	jq -e --arg app_id "$app_id" --arg target "$target" --arg platform "$platform" --arg distribution "$distribution" --arg commit "$GITHUB_SHA" '

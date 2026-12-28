@@ -20,7 +20,7 @@ val leptoskitVersion =
     }
 
 android {
-    namespace = "com.whelmo.app"
+    namespace = "com.whelmo.android"
     ndkPath = file("../../../.leptoskit/android/ndk-path.txt").readText().trim()
     ndkVersion =
         Properties()
@@ -29,7 +29,7 @@ android {
             }.getProperty("Pkg.Revision") ?: error("Selected Android NDK is missing Pkg.Revision")
     compileSdk = 36
     defaultConfig {
-        applicationId = "com.whelmo.app"
+        applicationId = "com.whelmo.android"
         minSdk = 26
         // Google Play takes new apps and updates only when they target
         // API 36 or later.

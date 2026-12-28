@@ -1,4 +1,4 @@
-package com.whelmo.app
+package com.whelmo.android
 
 import android.content.Intent
 import dev.leptoskit.bridge.NativePlugin

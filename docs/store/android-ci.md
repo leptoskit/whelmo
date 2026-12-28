@@ -94,7 +94,7 @@ signed APK to
 
 The scripts refuse to continue if `platforms/android/app/build.gradle.kts` no
 longer carries that signing contract, the package id
-`com.whelmo.app`, `minSdk = 26`, `targetSdk = 36` or `compileSdk = 36`.
+`com.whelmo.android`, `minSdk = 26`, `targetSdk = 36` or `compileSdk = 36`.
 The Solana job gives the same supported build only its isolated
 `LEPTOSKIT_SOLANA_*` values, remapped to Gradle's `LEPTOSKIT_ANDROID_*`
 inputs for that one child process; it does not reuse the Play upload key and
@@ -179,7 +179,7 @@ require it to be a positive integer `1..2,100,000,000`; preparation and manual
 replacement increments update that file as described in the
 [release runbook](../release.md). Keep the Play code history: codes are
 consumed permanently per package listing. The phone app's listing is
-`com.whelmo.app`; the separate Wear OS host keeps the legacy
+`com.whelmo.android`; the separate Wear OS host keeps the legacy
 `dev.leptoskit.quant` package for now, so record each package's consumed codes
 and never retag an existing release. A replacement build must use a higher
 unused counter value for its listing. The Wear OS watch AAB is built separately
@@ -191,7 +191,7 @@ must match the environment variable names Monosecret injects):
 
 | Field label | What to store | Check before first run |
 | --- | --- | --- |
-| `LEPTOSKIT_ANDROID_KEYSTORE_BASE64` | Base64 of the Play upload keystore (single base64 string; `base64 -w0 upload.jks`). | Same package `com.whelmo.app` and upload identity as Play App Signing; keystore lives outside the repository. |
+| `LEPTOSKIT_ANDROID_KEYSTORE_BASE64` | Base64 of the Play upload keystore (single base64 string; `base64 -w0 upload.jks`). | Same package `com.whelmo.android` and upload identity as Play App Signing; keystore lives outside the repository. |
 | `LEPTOSKIT_ANDROID_KEYSTORE_PASSWORD` | Play upload keystore password. | Password matches the keystore; not a debug-key password. |
 | `LEPTOSKIT_ANDROID_KEY_ALIAS` | Play upload key alias. | Not `androiddebugkey`; matches the keystore entry. |
 | `LEPTOSKIT_ANDROID_KEY_PASSWORD` | Play upload key password. | Matches the alias's key entry. |
@@ -231,7 +231,7 @@ Also check:
   traversal, no signing-material filenames.
 - AAB: runs `scripts/VerifyAndroidBundle.java` with bundletool 1.18.3, which
   validates the bundle manifest and signatures, requires one verified signer
-  with the expected SHA-256 fingerprint, package `com.whelmo.app`,
+  with the expected SHA-256 fingerprint, package `com.whelmo.android`,
   matching version name/versionCode, min SDK 26, target SDK 36, non-debuggable,
   `arm64-v8a` only, the expected guest container and no duplicate archive/
   guest entries; the script also binds the reported hash to the file bytes.
@@ -281,7 +281,7 @@ build publicly.** If Closed testing is unavailable or the owner cannot confirm
 the track and its limited tester list, stop. There is no fallback track.
 
 1. Complete the [listing and release gates](google-play.md) with the owner.
-   Check the existing `com.whelmo.app` package, Play App Signing upload
+   Check the existing `com.whelmo.android` package, Play App Signing upload
    certificate and a higher unused `build.json` versionCode across uploaded
    phone bundles and all tracks, including testing. The Wear OS host keeps
    `dev.leptoskit.quant` and is a separate listing history; do not mix them.
@@ -393,7 +393,7 @@ review opt-ins and approvals are rejected.
 
 - Set `WHELMO_RELEASE_PLAN=true` and either `ANDROID_PLAY_REVIEW=true` or
   `ANDROID_SOLANA_REVIEW=true`. Before signing and again at delivery each
-  store requires a matching approved plan for `com.whelmo.app`, target
+  store requires a matching approved plan for `com.whelmo.android`, target
   and platform `android`, and its own distribution. Play requires
   `google-play` and Solana requires `solana-dapp-store`. The CLI pin must
   support the selected distribution. Cross-store plans fail closed.
@@ -422,8 +422,8 @@ review opt-ins and approvals are rejected.
   again in the child before using the service account.
 
 ```text
-confirmed:play:com.whelmo.app:v<VERSION>:<BUILD>:tree:<TREE>:lock:<LOCK>:<UPLOAD>:production-exists:declarations:managed-publishing-on:review-only:request:<REQUEST_SHA256>:issued:<ISSUED>:expires:<EXPIRES>
-confirmed:solana:com.whelmo.app:v<VERSION>:<BUILD>:tree:<TREE>:lock:<LOCK>:<APK>:<UPLOAD>:<PLAY_APP>:<MINT>:<PUBLISHER>:<NOTES_SHA256>:eligible:first-listing:kyb:wallet-funded:spend-approved:app-nft:release-approved:public-on-approval:request:<REQUEST_SHA256>
+confirmed:play:com.whelmo.android:v<VERSION>:<BUILD>:tree:<TREE>:lock:<LOCK>:<UPLOAD>:production-exists:declarations:managed-publishing-on:review-only:request:<REQUEST_SHA256>:issued:<ISSUED>:expires:<EXPIRES>
+confirmed:solana:com.whelmo.android:v<VERSION>:<BUILD>:tree:<TREE>:lock:<LOCK>:<APK>:<UPLOAD>:<PLAY_APP>:<MINT>:<PUBLISHER>:<NOTES_SHA256>:eligible:first-listing:kyb:wallet-funded:spend-approved:app-nft:release-approved:public-on-approval:request:<REQUEST_SHA256>
 ```
 
 ### Retry and recovery
@@ -442,7 +442,7 @@ the store and owner. Never delete a claim, re-sign, re-upload, or spend again
 to clear an uncertain outcome.
 
 Play completion requires CLI success and a private SDK receipt at
-`attempted/state/com.whelmo.app-production-<BUILD>.json`. Keep both
+`attempted/state/com.whelmo.android-production-<BUILD>.json`. Keep both
 directories at 0700 and the single regular receipt at 0600, owned by the
 runner. Links are forbidden. The receipt must match the package, production
 track, version, integer build and lowercase AAB SHA-256, contain a nonempty

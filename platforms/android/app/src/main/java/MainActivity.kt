@@ -1,4 +1,4 @@
-package com.whelmo.app
+package com.whelmo.android
 
 import android.app.Activity
 import android.content.Intent
