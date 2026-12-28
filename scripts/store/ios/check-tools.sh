@@ -29,7 +29,7 @@ esac
 
 min_xcode=${XCODE_MIN_MAJOR:-26}
 min_sdk=${IOS_SDK_MIN_MAJOR:-26}
-expected_leptoskit=${LEPTOSKIT_VERSION:-0.5.1}
+expected_leptoskit=${LEPTOSKIT_VERSION:-0.5.2}
 expected_monosecret=${MONOSECRET_VERSION:-0.5.4}
 expected_op=${OP_VERSION:-2.43.0}
 reject_multiline "XCODE_MIN_MAJOR" "$min_xcode"

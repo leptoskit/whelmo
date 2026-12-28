@@ -446,10 +446,11 @@ assert_contains "$workflow" 'actions/checkout@11d5960a326750d5838078e36cf38b85af
 [ "$(grep -c 'secrets.LEPTOSKIT_CLOUD_TOKEN' "$WORKFLOW")" -eq 2 ] || fail "scoped token secret count"
 
 pin=$(cd "$ROOT" && python3 scripts/leptoskit_sdk.py version)
-[ "$pin" = '0.5.1' ] || fail "unexpected repository SDK pin: $pin"
+[ "$pin" = '0.5.2' ] || fail "unexpected repository SDK pin: $pin"
 assert_contains "$install_text" "$pin" "CLI installer version"
-assert_contains "$install_text" 'https://github.com/leptoskit/leptoskit/releases/download/v0.5.1/leptoskit-x86_64-unknown-linux-musl-v0.5.1.tar.gz' "CLI installer release URL"
-assert_contains "$install_text" '436c4c0e5c511fc51cf9bb742703c5672de77754ed1ab204b417b64f3664d36f' "CLI installer checksum"
+assert_contains "$install_text" 'https://github.com/leptoskit/leptoskit/releases/download/v0.5.2/leptoskit-x86_64-unknown-linux-musl-v0.5.2.tar.gz' "CLI installer release URL"
+assert_contains "$install_text" '2596a88f88cd434d5bed6408b0700a2a5ead84c65d40504611248bdc3a8e2cc1' "CLI installer checksum"
+assert_contains "$plan" '(`0.5.2`, verified before extracting the' "deployment plan CLI release pin"
 assert_contains "$install_text" "grep -Fxq 'lk'" "CLI installer archive entry"
 assert_contains "$install_text" 'python3 scripts/leptoskit_sdk.py version' "CLI installer repository pin check"
 assert_contains "$install_text" "\"\$destination/lk\" --version" "CLI version verification"

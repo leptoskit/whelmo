@@ -246,7 +246,7 @@ jobs:
     permissions:
       contents: read
     env:
-      LEPTOSKIT_VERSION: '0.5.1'
+      LEPTOSKIT_VERSION: '0.5.2'
       XCODE_MIN_MAJOR: '26'
       IOS_SDK_MIN_MAJOR: '26'
     steps:
@@ -309,7 +309,7 @@ jobs:
       contents: read
       actions: read
     env:
-      LEPTOSKIT_VERSION: '0.5.1'
+      LEPTOSKIT_VERSION: '0.5.2'
       MONOSECRET_VERSION: '0.5.4'
       OP_VERSION: '2.43.0'
       XCODE_MIN_MAJOR: '26'

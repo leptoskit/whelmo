@@ -84,7 +84,7 @@ leptoskit --app-target android build --release --build-number "$BUILD_VERSION_CO
 `--build-number` value), and defines the release
 signing config from `LEPTOSKIT_ANDROID_KEYSTORE`,
 `LEPTOSKIT_ANDROID_KEYSTORE_PASSWORD`, `LEPTOSKIT_ANDROID_KEY_ALIAS` and
-`LEPTOSKIT_ANDROID_KEY_PASSWORD`. The pinned LeptosKit CLI 0.5.1 accepts
+`LEPTOSKIT_ANDROID_KEY_PASSWORD`. The pinned LeptosKit CLI 0.5.2 accepts
 `LEPTOSKIT_ANDROID_KEYSTORE_BASE64` instead of a keystore path and writes the
 decoded keystore to a private temporary file for that build, so no keystore is
 placed in the checkout. Gradle writes the signed AAB to
@@ -105,12 +105,12 @@ code deliberately rather than adding a second build path here.
 
 The toolchain is pinned:
 
-- LeptosKit CLI `0.5.1` from `scripts/install-leptoskit-cli.sh`, which checks
+- LeptosKit CLI `0.5.2` from `scripts/install-leptoskit-cli.sh`, which checks
   the published release archive SHA-256 and repository SDK pin.
 - JDK 17 via `actions/setup-java`, Rust targets `aarch64-linux-android` and
   `wasm32-unknown-unknown` from `rust-toolchain.toml`.
 - Android SDK platform 36, build-tools 36.0.0, NDK `27.1.12297006`, CMake
-  `3.22.1` (the pinned LeptosKit 0.5.1 Android release setup).
+  `3.22.1` (the pinned LeptosKit 0.5.2 Android release setup).
 - bundletool `1.18.3` for `scripts/VerifyAndroidBundle.java`.
 - Monosecret `0.5.4` and 1Password CLI `2.41.1` (the installer script is
   fetched from Monosecret commit `3412d329b0fa1faa3fd2ef9f2866da2924404c21`
@@ -302,8 +302,8 @@ the track and its limited tester list, stop. There is no fallback track.
 
 ## Protected phone review
 
-**Inactive.** Keep both opt-ins and private runner selectors unset. The
-checked-in CLI 0.5.1 is blocked. Before activation, review and pin a released
+**Inactive.** Keep both opt-ins and private runner selectors unset. A 0.5.1
+CLI remains blocked. Before activation, review and pin a released
 CLI and matching SDK on the protected images, verify the planner and both artifact
 commands against fixtures, and test the runner trust and recovery policy.
 The two stores can run together or independently. The manual dry run cannot
