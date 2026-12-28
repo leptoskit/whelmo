@@ -43,7 +43,7 @@ hand for a normal release.
 ## Prepare
 
 A push to `leptoskit/whelmo` main with a pending changeset runs
-[release.yml](../.github/workflows/release.yml). It uses MonoChange 0.26.0 to
+[release.yml](../.github/workflows/release.yml). It uses MonoChange 0.27.1 to
 prepare a rolling PR from `chore/monochange-quant-app` into `main`. Enable
 GitHub Actions PR creation, protect main and reserve that branch for the
 workflow. Require review of workflow changes. No package registry is involved.
