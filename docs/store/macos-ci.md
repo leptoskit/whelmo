@@ -78,7 +78,7 @@ host is Apple silicon (`uname -m` is `arm64`), Xcode 26 or newer is installed
 path exists, the Rust target `aarch64-apple-darwin` is installed from the
 repository's pinned `rust-toolchain.toml`, and the pinned CLIs match:
 
-- **LeptosKit CLI:** `0.5.1`, matching the workspace SDK pin.
+- **LeptosKit CLI:** `0.5.2`, matching the workspace SDK pin.
 - **MonoSecret CLI:** `0.5.4`, signed job only. The unsigned job does not
   install or require MonoSecret when it is not installed.
 - **1Password CLI:** `2.43.0`, installed by the signed job before

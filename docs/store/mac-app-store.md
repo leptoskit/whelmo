@@ -1,7 +1,7 @@
 # Mac App Store review
 
 **Disabled by default.** Leave `MAS_PRIVATE_RUNNER` unset until all gates below
-are met. The current SDK pin `0.5.1` is blocked. The only caller is the verified
+are met. The `0.5.1` SDK pin remains blocked. The only caller is the verified
 MonoChange publication in [release.yml](../../.github/workflows/release.yml).
 The [Developer ID route](macos-ci.md) remains independent. This route has no
 manual dispatch, download, notarization, public release or CodePush step.

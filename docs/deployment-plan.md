@@ -1265,7 +1265,7 @@ local edits, untracked files and credentials cannot enter the build context.
 Both jobs install the same pinned CLI release through
 `scripts/install-leptoskit-cli.sh`: it reads the SDK pin with
 `python3 scripts/leptoskit_sdk.py version`, requires that pin to match the
-pinned CLI release URL and SHA-256 (`0.5.1`, verified before extracting the
+pinned CLI release URL and SHA-256 (`0.5.2`, verified before extracting the
 `lk` archive entry), and checks `lk --version` against the pin. Update those
 release constants together when the SDK pin moves. CLI installation and
 isolated packaging run without secrets.

@@ -122,6 +122,8 @@ secret_line=$(printf '%s\n' "$signed_job" | grep -nF 'secrets.OP_SERVICE_ACCOUNT
 [ "$(grep -c 'secrets.OP_SERVICE_ACCOUNT_TOKEN' "$WORKFLOW")" -eq 2 ] || fail "only signing and scoped submission can receive the provider token"
 [ "$(grep -c 'actions/checkout@11d5960a326750d5838078e36cf38b85af677262' "$WORKFLOW")" -eq 3 ] ||
 	fail "expected three pinned checkout actions"
+[ "$(grep -c "LEPTOSKIT_VERSION: '0.5.2'" "$WORKFLOW")" -eq 2 ] ||
+	fail "expected both iOS store jobs to pin LeptosKit 0.5.2"
 [ "$(grep -c 'command -v op' "$WORKFLOW")" -ge 1 ] || fail "expected 1Password CLI availability check"
 [ -x "$INSTALL_OP" ] || fail "install-op.sh must be executable"
 for required in \
@@ -544,7 +546,7 @@ cat >"$MOCK_BIN/leptoskit" <<'MOCK'
 #!/usr/bin/env bash
 set -euo pipefail
 if [ "${1:-}" = "--version" ]; then
-	printf 'leptoskit %s\n' "${MOCK_LEPTOSKIT_VERSION:-0.5.1}"
+	printf 'leptoskit %s\n' "${MOCK_LEPTOSKIT_VERSION:-0.5.2}"
 	exit 0
 fi
 if [ -n "${MOCK_LEPTOSKIT_LOG:-}" ]; then

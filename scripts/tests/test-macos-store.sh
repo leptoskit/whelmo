@@ -145,6 +145,8 @@ done
 [ "$(grep -c 'secrets.OP_SERVICE_ACCOUNT_TOKEN' "$WORKFLOW")" -eq 1 ] || fail "expected one protected secret reference"
 [ "$(grep -c 'actions/checkout@11d5960a326750d5838078e36cf38b85af677262' "$WORKFLOW")" -eq 3 ] ||
 	fail "expected three pinned checkout actions"
+[ "$(grep -c "LEPTOSKIT_VERSION: '0.5.2'" "$WORKFLOW")" -eq 2 ] ||
+	fail "expected both macOS store jobs to pin LeptosKit 0.5.2"
 [ "$(grep -c 'actions/upload-artifact' "$WORKFLOW")" -eq 0 ] ||
 	fail "workflow must not upload Actions artifacts on the public repository"
 [ "$(grep -c 'if: always()' "$WORKFLOW")" -eq 2 ] ||
@@ -537,7 +539,7 @@ cat >"$MOCK_BIN/leptoskit" <<'MOCK'
 #!/usr/bin/env bash
 set -euo pipefail
 if [ "${1:-}" = "--version" ]; then
-	printf 'leptoskit %s\n' "${MOCK_LEPTOSKIT_VERSION:-0.5.1}"
+	printf 'leptoskit %s\n' "${MOCK_LEPTOSKIT_VERSION:-0.5.2}"
 	exit 0
 fi
 for name in OP_SERVICE_ACCOUNT_TOKEN DEVELOPER_ID_APPLICATION_P12_BASE64 \
@@ -1171,7 +1173,7 @@ run_check_tools() {
 	shift
 	set +e
 	OUTPUT=$(env -i PATH="$MOCK_BIN:$PATH" HOME="$WORK/home" TMPDIR="$WORK/tmp" \
-		MOCK_SDK_PATH="$WORK/sdk" MOCK_LEPTOSKIT_VERSION=0.5.1 \
+		MOCK_SDK_PATH="$WORK/sdk" MOCK_LEPTOSKIT_VERSION=0.5.2 \
 		MOCK_MONOSECRET_VERSION=0.5.4 MOCK_OP_VERSION=2.43.0 \
 		"$@" bash "$CHECK_TOOLS" "$mode" 2>&1)
 	STATUS=$?
@@ -1184,7 +1186,7 @@ assert_contains "$OUTPUT" 'verified Apple silicon arm64 (Xcode 26.0 >= Xcode 26)
 set +e
 OUTPUT=$(env -i PATH="$NO_SIGNING_CLIS_BIN:/usr/bin:/bin:/usr/sbin:/sbin" \
 	HOME="$WORK/home" TMPDIR="$WORK/tmp" \
-	MOCK_SDK_PATH="$WORK/sdk" MOCK_LEPTOSKIT_VERSION=0.5.1 \
+	MOCK_SDK_PATH="$WORK/sdk" MOCK_LEPTOSKIT_VERSION=0.5.2 \
 	MONOSECRET_VERSION=$'ignored\nunsigned' OP_VERSION=$'ignored\nunsigned' \
 	bash "$CHECK_TOOLS" --unsigned 2>&1)
 STATUS=$?
@@ -1194,7 +1196,7 @@ assert_contains "$OUTPUT" 'verified Apple silicon arm64' "check-tools unsigned o
 assert_not_contains "$OUTPUT" 'monosecret' "check-tools unsigned does not mention MonoSecret"
 run_check_tools --signed
 assert_status 0 "check-tools signed accepts pinned tools"
-assert_contains "$OUTPUT" 'leptoskit 0.5.1' "check-tools signed output"
+assert_contains "$OUTPUT" 'leptoskit 0.5.2' "check-tools signed output"
 
 run_check_tools --unsigned MOCK_UNAME_M=x86_64
 assert_status 1 "check-tools rejects Intel host"
@@ -1206,7 +1208,7 @@ run_check_tools --unsigned MOCK_XCODE_FAIL=1
 assert_status 1 "check-tools rejects unreadable Xcode"
 run_check_tools --unsigned MOCK_LEPTOSKIT_VERSION=0.5.0
 assert_status 1 "check-tools rejects wrong leptoskit"
-assert_contains "$OUTPUT" "expected leptoskit 0.5.1, found 'leptoskit 0.5.0'" "check-tools leptoskit rejection"
+assert_contains "$OUTPUT" "expected leptoskit 0.5.2, found 'leptoskit 0.5.0'" "check-tools leptoskit rejection"
 run_check_tools --unsigned MOCK_NO_DARWIN_TARGET=1
 assert_status 1 "check-tools rejects missing aarch64-apple-darwin target"
 assert_contains "$OUTPUT" 'Rust target aarch64-apple-darwin is not installed' "check-tools target rejection"

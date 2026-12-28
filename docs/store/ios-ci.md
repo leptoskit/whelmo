@@ -70,7 +70,7 @@ required floors:
   version must be at least `26` (`IOS_SDK_MIN_MAJOR: '26'`).
 - **Rust target:** `aarch64-apple-ios` from the repository's pinned
   `rust-toolchain.toml`.
-- **LeptosKit CLI:** `0.5.1`, matching the workspace SDK pin.
+- **LeptosKit CLI:** `0.5.2`, matching the workspace SDK pin.
 - **MonoSecret CLI:** `0.5.4`, signed-job only.
 - **1Password CLI:** `2.43.0`, installed by the signed job before
   `check-tools.sh --signed`. `scripts/store/ios/install-op.sh --bin-dir
@@ -232,8 +232,9 @@ does not authorize customer release, phased rollout, macOS delivery or CodePush.
    group restricted to the trusted iOS reusable workflow on main. Only the
    approved signing job may mount private storage. Preinstall the pinned
    Rust toolchain and iOS target, MonoSecret, 1Password CLI and identical
-   `lk` and `leptoskit` binaries. The current 0.5.1 pin blocks review. Deny PR, fork, manual,
-   other workflow and interactive access. Never attach a generic runner.
+   `lk` and `leptoskit` binaries. A 0.5.1 pin remains blocked for review. Deny
+   PR, fork, manual, other workflow and interactive access. Never attach a
+   generic runner.
    Require authenticated, encrypted, durable write-once storage mounted at
    `/Volumes/whelmo-ios-review` (distinct device, runner-owned mode 0700,
    BSD stat). Require atomic exclusive directory creation, read-after-write,
