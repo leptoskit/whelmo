@@ -316,7 +316,22 @@ TOML
 	fi
 fi
 
+root_ios_native=$(awk '
+	/^\[targets\.ios\.native\]$/ { section = 1; next }
+	/^\[/ { section = 0 }
+	section { print }
+' "$ROOT/leptoskit.toml")
+root_watch_config=$(awk '
+	/^\[targets\.watchos\.native\.watchos\]$/ { section = 1; next }
+	/^\[/ { section = 0 }
+	section { print }
+' "$ROOT/leptoskit.toml")
+assert_contains "$root_ios_native" 'package_id = "com.whelmo.app"' "root iOS native package id"
+assert_contains "$root_watch_config" 'companion-bundle-id = "com.whelmo.app"' "root watchOS companion bundle id"
+assert_contains "$(cat "$ROOT/platforms/ios/Info.plist")" '<key>CFBundleIdentifier</key><string>com.whelmo.app</string>' "iOS Info.plist bundle id"
+assert_contains "$(cat "$ROOT/platforms/watchos/Info.plist")" '<key>WKCompanionAppBundleIdentifier</key><string>com.whelmo.app</string>' "watchOS Info.plist companion bundle id"
 for required in \
+	'com.whelmo.app' \
 	'workflow_call' 'workflow_dispatch' 'refs/heads/main' \
 	'unsigned' 'credential-free' 'signed' 'release tag' 'vMAJOR.MINOR.PATCH' \
 	'Trusted inline guard' 'immutable' 'main ancestry' 'app.version' \
@@ -500,12 +515,12 @@ case "${1:-}" in
 		cat <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0"><dict><key>application-identifier</key><string>${team}.dev.leptoskit.quant</string><key>com.apple.developer.team-identifier</key><string>${team}</string><key>get-task-allow</key><false/><key>keychain-access-groups</key><array><string>${team}.dev.leptoskit.quant</string></array><key>com.apple.developer.healthkit</key><true/><key>beta-reports-active</key><true/>${extra}</dict></plist>
+<plist version="1.0"><dict><key>application-identifier</key><string>${team}.com.whelmo.app</string><key>com.apple.developer.team-identifier</key><string>${team}</string><key>get-task-allow</key><false/><key>keychain-access-groups</key><array><string>${team}.com.whelmo.app</string></array><key>com.apple.developer.healthkit</key><true/><key>beta-reports-active</key><true/>${extra}</dict></plist>
 EOF
 		;;
 	*)
 		cat <<EOF
-Identifier=${MOCK_BUNDLE_ID:-dev.leptoskit.quant}
+Identifier=${MOCK_BUNDLE_ID:-com.whelmo.app}
 TeamIdentifier=${MOCK_TEAM_ID:-ABCDE12345}
 Authority=${MOCK_AUTHORITY:-Apple Distribution: Quant Test (ABCDE12345)}
 Authority=Apple Worldwide Developer Relations Certification Authority
@@ -599,16 +614,16 @@ write_info() {
 	cat >"$file" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>${MOCK_BUNDLE_ID:-dev.leptoskit.quant}</string><key>CFBundleExecutable</key><string>App</string><key>CFBundlePackageType</key><string>APPL</string><key>CFBundleShortVersionString</key><string>${short}</string><key>CFBundleVersion</key><string>${bver}</string><key>CFBundleURLTypes</key><array><dict><key>CFBundleURLSchemes</key><array><string>quant</string></array></dict></array><key>UIBackgroundModes</key><array><string>location</string><string>bluetooth-central</string></array><key>NSLocationWhenInUseUsageDescription</key><string>Location in use</string><key>NSLocationAlwaysAndWhenInUseUsageDescription</key><string>Location always</string><key>NSHealthShareUsageDescription</key><string>Health</string><key>NSMotionUsageDescription</key><string>Motion</string><key>NSBluetoothAlwaysUsageDescription</key><string>Bluetooth</string>${extra}</dict></plist>
+<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>${MOCK_BUNDLE_ID:-com.whelmo.app}</string><key>CFBundleExecutable</key><string>App</string><key>CFBundlePackageType</key><string>APPL</string><key>CFBundleShortVersionString</key><string>${short}</string><key>CFBundleVersion</key><string>${bver}</string><key>CFBundleURLTypes</key><array><dict><key>CFBundleURLSchemes</key><array><string>quant</string></array></dict></array><key>UIBackgroundModes</key><array><string>location</string><string>bluetooth-central</string></array><key>NSLocationWhenInUseUsageDescription</key><string>Location in use</string><key>NSLocationAlwaysAndWhenInUseUsageDescription</key><string>Location always</string><key>NSHealthShareUsageDescription</key><string>Health</string><key>NSMotionUsageDescription</key><string>Motion</string><key>NSBluetoothAlwaysUsageDescription</key><string>Bluetooth</string>${extra}</dict></plist>
 EOF
 }
 
 mkdir -p .leptoskit/ios/Host.xcodeproj .leptoskit/ios/lib
 cat >.leptoskit/ios/Host.xcodeproj/project.pbxproj <<EOF
-PRODUCT_BUNDLE_IDENTIFIER = ${MOCK_BUNDLE_ID:-dev.leptoskit.quant};
-PRODUCT_BUNDLE_IDENTIFIER = "${MOCK_BUNDLE_ID:-dev.leptoskit.quant}";
-PRODUCT_BUNDLE_IDENTIFIER = ${MOCK_BUNDLE_ID:-dev.leptoskit.quant}.uitests;
-PRODUCT_BUNDLE_IDENTIFIER = "${MOCK_BUNDLE_ID:-dev.leptoskit.quant}.uitests";
+PRODUCT_BUNDLE_IDENTIFIER = ${MOCK_BUNDLE_ID:-com.whelmo.app};
+PRODUCT_BUNDLE_IDENTIFIER = "${MOCK_BUNDLE_ID:-com.whelmo.app}";
+PRODUCT_BUNDLE_IDENTIFIER = ${MOCK_BUNDLE_ID:-com.whelmo.app}.uitests;
+PRODUCT_BUNDLE_IDENTIFIER = "${MOCK_BUNDLE_ID:-com.whelmo.app}.uitests";
 IPHONEOS_DEPLOYMENT_TARGET = ${MOCK_DEPLOYMENT_TARGET:-17.0};
 MARKETING_VERSION = ${app_version};
 CODE_SIGN_ENTITLEMENTS = .leptoskit/ios/App.entitlements;
@@ -641,7 +656,7 @@ cp "${MOCK_PROFILE_FILE:?}" "$archive_app/embedded.mobileprovision"
 cat >.leptoskit/release/ios/App.xcarchive/Info.plist <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0"><dict><key>ApplicationProperties</key><dict><key>CFBundleIdentifier</key><string>${MOCK_BUNDLE_ID:-dev.leptoskit.quant}</string><key>CFBundleShortVersionString</key><string>${app_version}</string><key>CFBundleVersion</key><string>${build_number}</string><key>Team</key><string>${team}</string><key>SigningIdentity</key><string>Apple Distribution: Quant Test (${team})</string></dict></dict></plist>
+<plist version="1.0"><dict><key>ApplicationProperties</key><dict><key>CFBundleIdentifier</key><string>${MOCK_BUNDLE_ID:-com.whelmo.app}</string><key>CFBundleShortVersionString</key><string>${app_version}</string><key>CFBundleVersion</key><string>${build_number}</string><key>Team</key><string>${team}</string><key>SigningIdentity</key><string>Apple Distribution: Quant Test (${team})</string></dict></dict></plist>
 EOF
 payload=.leptoskit/release/ios/ipa-payload
 ipa_app="$payload/Payload/App.app"
@@ -671,7 +686,7 @@ write_profile() {
 	cat >"$file" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0"><dict><key>Name</key><string>Quant App Store</string><key>UUID</key><string>${uuid}</string><key>TeamIdentifier</key><array><string>${team}</string></array><key>ExpirationDate</key><date>2099-01-01T00:00:00Z</date><key>Entitlements</key><dict><key>application-identifier</key><string>${team}.dev.leptoskit.quant</string><key>com.apple.developer.team-identifier</key><string>${team}</string><key>get-task-allow</key>${allow_value}<key>keychain-access-groups</key><array><string>${team}.dev.leptoskit.quant</string></array><key>com.apple.developer.healthkit</key><true/><key>beta-reports-active</key><true/></dict></dict></plist>
+<plist version="1.0"><dict><key>Name</key><string>Quant App Store</string><key>UUID</key><string>${uuid}</string><key>TeamIdentifier</key><array><string>${team}</string></array><key>ExpirationDate</key><date>2099-01-01T00:00:00Z</date><key>Entitlements</key><dict><key>application-identifier</key><string>${team}.com.whelmo.app</string><key>com.apple.developer.team-identifier</key><string>${team}</string><key>get-task-allow</key>${allow_value}<key>keychain-access-groups</key><array><string>${team}.com.whelmo.app</string></array><key>com.apple.developer.healthkit</key><true/><key>beta-reports-active</key><true/></dict></dict></plist>
 EOF
 }
 
@@ -693,7 +708,7 @@ platform = "macos"
 platform = "ios"
 
 [targets.ios.native]
-package_id = "dev.leptoskit.quant"
+package_id = "com.whelmo.app"
 EOF
 	printf '[workspace]\nmembers = []\n\n[workspace.package]\nversion = "%s"\n' "$version" >"$repo/Cargo.toml"
 	printf '{"build": %s}\n' "$build" >"$repo/build.json"
@@ -1393,7 +1408,7 @@ pass "verify.sh inspects generated project, archive, profile, signature and IPA 
 	export GITHUB_WORKFLOW_REF=leptoskit/whelmo/.github/workflows/release.yml@refs/heads/main
 	export RELEASE_TAG=v0.1.0 BUILD_NUMBER=42 LEPTOSKIT_VERSION=9.8.7
 	export RUNNER_ENVIRONMENT=self-hosted IOS_REVIEW_TEAM_ID=ABCDE12345
-	export IOS_REVIEW_DECLARATIONS="confirmed:ios:6848247378:dev.leptoskit.quant:ABCDE12345:v0.1.0:42:$signed_sha:77"
+	export IOS_REVIEW_DECLARATIONS="confirmed:ios:6848247378:com.whelmo.app:ABCDE12345:v0.1.0:42:$signed_sha:77"
 	mkdir -m 700 "$WORK/volume"
 	IOS_REVIEW_VOLUME=$(cd "$WORK/volume" && pwd -P)
 	export IOS_REVIEW_VOLUME
@@ -1442,7 +1457,7 @@ grep -Fxq 'default_target = "desktop"' leptoskit.toml
 shift 2
 slot="$IOS_REVIEW_VOLUME/build-42"
 sha=$(shasum -a 256 <"$slot/verified.ipa" | awk '{print $1}')
-[[ ${*:1:18} == "publish apple --platform ios --artifact $slot/verified.ipa --sha256 $sha --team-id ABCDE12345 --app-id 6848247378 --bundle-id dev.leptoskit.quant --marketing-version 0.1.0 --build-number 42" ]]
+[[ ${*:1:18} == "publish apple --platform ios --artifact $slot/verified.ipa --sha256 $sha --team-id ABCDE12345 --app-id 6848247378 --bundle-id com.whelmo.app --marketing-version 0.1.0 --build-number 42" ]]
 shift 18
 if [[ $* == --preflight ]]; then
 	[[ -z ${LEPTOSKIT_PUBLISH_APPLE_KEY:-} && -z ${LEPTOSKIT_PUBLISH_APPLE_ISSUER_ID:-} && -z ${LEPTOSKIT_PUBLISH_APPLE_KEY_ID:-} ]]
@@ -1463,7 +1478,7 @@ MOCK
 	chmod +x "$MOCK_BIN"/{stat,gh,monosecret,lk}
 	git update-ref refs/tags/v0.1.0 HEAD
 	jq -n --arg tree "$(git rev-parse 'HEAD^{tree}')" '
-		{app_id:"dev.leptoskit.quant",target:"ios",platform:"ios",distribution:"app-store",intent:"bootstrap",
+		{app_id:"com.whelmo.app",target:"ios",platform:"ios",distribution:"app-store",intent:"bootstrap",
 			candidate:{commit:("tree:"+$tree),version:"0.1.0",build:42},shipped:null}' >"$WORK/request"
 	STORE_REQUEST_SHA256=$(shasum -a 256 <"$WORK/request" | awk '{print $1}')
 	IOS_REVIEW_LK_SHA256=$(shasum -a 256 <"$MOCK_BIN/lk" | awk '{print $1}')
@@ -1495,7 +1510,7 @@ MOCK
 		(
 			export IOS_REVIEW_MODE=auto WHELMO_RELEASE_PLAN=true
 			approved_tree=$(git write-tree)
-			approved="confirmed:ios:6848247378:dev.leptoskit.quant:ABCDE12345:v0.1.0:42:tree:$approved_tree:$pins"
+			approved="confirmed:ios:6848247378:com.whelmo.app:ABCDE12345:v0.1.0:42:tree:$approved_tree:$pins"
 			export IOS_REVIEW_DECLARATIONS="$approved"
 			mkdir -m 700 "$WORK/$scenario"
 			IOS_REVIEW_VOLUME=$(cd "$WORK/$scenario" && pwd -P)
@@ -1508,7 +1523,7 @@ MOCK
 			IOS_REVIEW_DECLARATIONS="${approved/$approved_tree/0000000000000000000000000000000000000000}" reject_review route 'different tree'
 			IOS_REVIEW_DECLARATIONS="${approved/ios:/macos:}" reject_review route 'wrong platform'
 			IOS_REVIEW_DECLARATIONS="${approved/6848247378/123}" reject_review route 'wrong Apple record'
-			IOS_REVIEW_DECLARATIONS="${approved/quant/other}" reject_review route 'wrong bundle'
+			IOS_REVIEW_DECLARATIONS="${approved/com.whelmo.app/com.whelmo.other}" reject_review route 'wrong bundle'
 			IOS_REVIEW_DECLARATIONS="${approved/ABCDE12345/AAAAA11111}" reject_review route 'wrong team'
 			IOS_REVIEW_DECLARATIONS="${approved/v0.1.0/v0.1.1}" reject_review route 'wrong version'
 			IOS_REVIEW_DECLARATIONS="${approved/:42:/:41:}" reject_review route 'wrong shared build'

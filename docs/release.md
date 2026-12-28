@@ -126,9 +126,10 @@ For each destination, before merging the reviewed release PR:
    plus the previous shipped guest if any. Verify their ancestry and the
    original receipt digests against the private archive. Resolve uncertainty
    with the owner. Never infer a baseline or reset to bootstrap on failure.
-2. Prepare one ordinary planner request using the application ID
-   `dev.leptoskit.quant` and the exact target, platform and distribution from
-   the table above. Read `candidate.version` and numeric `candidate.build`
+2. Prepare one ordinary planner request using the destination's application
+   ID (`com.whelmo.app` for `ios` and `android`, and `dev.leptoskit.quant`
+   for `desktop`) and the exact target, platform and distribution from the
+   table above. Read `candidate.version` and numeric `candidate.build`
    from the reviewed tree. Set `candidate.commit` to `tree:` followed by
    the full lowercase result of `git rev-parse 'HEAD^{tree}'` on that PR.
    Only an explicitly approved first release can use `"intent":"bootstrap"`
@@ -222,13 +223,15 @@ a workflow input or repository variable. The Wear OS watch AAB is built
 separately using a separate `WATCH_VERSION_CODE` reserved in the release
 record; keep separate Wear OS codes and the phone code in the release record
 and Play code history, and never upload both targets with the same code. Play
-codes are consumed permanently across the shared `dev.leptoskit.quant` listing,
-including the phone and Wear OS tracks, test tracks and uploaded-but-unreleased
+codes are consumed permanently per package listing. The phone app uses
+`com.whelmo.app`; the Wear OS watch keeps the legacy `dev.leptoskit.quant`
+package for now, so keep each package's Play Console history separate,
+including its phone or watch tracks, test tracks and uploaded-but-unreleased
 bundles. Before any Play or Wear OS upload (and before manually incrementing
-`build.json` for a phone replacement), check the Play Console history and
-record the consumed codes in the private release record. The next code must be
-positive, at most 2,100,000,000, higher than every previous code for that form
-factor, and unused across the entire listing. No Play code is recorded as
-uploaded at the 1.0 baseline; if any test or manual upload has already consumed
-a code, raise `build.json` above it manually before building and never retag an
-existing release to replace a consumed build.
+`build.json` for a phone replacement), check the Play Console history for that
+package and record the consumed codes in the private release record. The next
+code must be positive, at most 2,100,000,000, higher than every previous code
+for that form factor, and unused across that package listing. No Play code is
+recorded as uploaded at the 1.0 baseline; if any test or manual upload has
+already consumed a code, raise `build.json` above it manually before building
+and never retag an existing release to replace a consumed build.

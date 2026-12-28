@@ -132,7 +132,7 @@ verify "$tools/taplo" "$(field taplo_sha256)"
 "$tools/taplo" get -f leptoskit.toml -o json | jq -e --arg target "$target" --arg platform "$platform" \
 	--arg app "$app" --arg channel "$logical_channel" --arg server "$server" --arg version "$version" '
 	.app.name==$app and .app.version==$version and .codepush.enabled==false and
-	(.targets[$target] | .platform==$platform and .native.package_id=="dev.leptoskit.quant" and
+	(.targets[$target] | .platform==$platform and .native.package_id=="com.whelmo.app" and
 		(.codepush | .enabled==true and .channel==$channel and .native_track.distribution=="internal" and
 			.mandatory!=true and .allow_http!=true and .server==$server))
 ' >/dev/null || fail 'dedicated internal target is not provisioned'
@@ -145,7 +145,7 @@ jq -es --arg target "$target" --arg platform "$platform" --arg commit "tree:$tre
 			(.sha256 | test("\\A[a-f0-9]{64}\\z")));
 	length==1 and (.[0] |
 		(keys-["app_id","target","platform","distribution","intent","candidate","shipped","previous"]==[]) and
-		.app_id=="dev.leptoskit.quant" and .target==$target and .platform==$platform and
+		.app_id=="com.whelmo.app" and .target==$target and .platform==$platform and
 		.distribution=="internal" and (.intent | IN("minor","patch")) and
 		.candidate=={$commit,$version,$build} and
 		(.shipped | baseline("shipped") and (.version | test("\\A[0-9]+\\.[0-9]+\\.[0-9]+\\z")) and

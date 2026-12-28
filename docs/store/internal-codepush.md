@@ -11,7 +11,7 @@ host or deploys a server. Existing signing and store review jobs run independent
    Exercise the exact response formats below before approving credentials.
    Provision tools offline. Never download or build a CLI in these jobs.
 2. In a separate reviewed change add only `ios-internal` or `android-internal`
-   with its matching platform and native package `dev.leptoskit.quant`.
+   with its matching platform and native package `com.whelmo.app`.
    Keep the root `app.name` as `quant`. Give the target its own enabled
    `[targets.<name>.codepush]`, a private HTTPS server, an owner-approved
    logical channel and an internal verification key. Set
@@ -64,7 +64,7 @@ Before merging the release PR, make one archive per target. Hash original
 file bytes using `shasum -a 256`. Keep the following files together.
 
 - `request.json` follows the [release request format](../release.md#approved-store-requests)
-  with app ID `dev.leptoskit.quant`, exact internal target, platform `ios`
+  with app ID `com.whelmo.app`, exact internal target, platform `ios`
   or `android`, distribution `internal`, and actual intent `minor` or `patch`.
   Candidate fields are the reviewed `tree:<full lowercase tree SHA>`, version
   and numeric build. Omit candidate evidence. Require the actual native
@@ -96,7 +96,7 @@ Both jobs check out the exact SHA with full history and recheck the GitHub
 release, main ancestry, original run and stable tag after approval. Check
 `shipped/codepush.json` against the approved native receipt. It must be
 enabled for SDK app `quant` and the approved HTTPS server. Its `track` must
-match package ID `dev.leptoskit.quant`, the shipped native version and build,
+match package ID `com.whelmo.app`, the shipped native version and build,
 internal distribution and the approved `logical_channel`. Its `channel` is
 the SDK-derived `native-v1-` followed by 64 lowercase hex digits. Keep that
 value for planning and delivery. The SDK verifies the underlying evidence.

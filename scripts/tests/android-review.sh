@@ -142,9 +142,9 @@ if [[ $1 == release ]]; then
 		$5 == --request-sha256 && $6 == "$STORE_REQUEST_SHA256" && $7 == --merged-commit && $8 == "$GITHUB_SHA" ]]
 	if [[ $STORE == play ]]; then expected=google-play; else expected=solana-dapp-store; fi
 	jq -e --arg expected "$expected" '.distribution == $expected and .target == "android" and
-		.platform == "android" and .app_id == "dev.leptoskit.quant"' "$4" >/dev/null
+		.platform == "android" and .app_id == "com.whelmo.app"' "$4" >/dev/null
 	jq --arg route "${PLAN:-store}" --arg dist "${PLAN_DISTRIBUTION:-$expected}" \
-		--arg app "${PLAN_APP:-dev.leptoskit.quant}" \
+		--arg app "${PLAN_APP:-com.whelmo.app}" \
 		'.candidate.commit=env.GITHUB_SHA | . + {release_id:"mock",reasons:[],route:$route,distribution:$dist,app_id:$app}' "$4"
 	exit 0
 fi
@@ -179,7 +179,7 @@ digest=$6
 while [[ $1 != --state-dir ]]; do shift; done
 [[ -d $2 && $2 == /* ]]
 if [[ $STORE == play ]]; then
-	journal="$2/dev.leptoskit.quant-production-123.json"
+	journal="$2/com.whelmo.app-production-123.json"
 	if [[ $resuming == true ]]; then
 		[[ -s $journal ]]
 	else
@@ -188,7 +188,7 @@ if [[ $STORE == play ]]; then
 	fi
 	# Model a crash between confirmation and the first read-only observation.
 	jq -nc --arg sha "$digest" --arg observed "$OUTCOME" '
-		{package:"dev.leptoskit.quant", track:"production", version:"0.1.0", build:123,
+		{package:"com.whelmo.app", track:"production", version:"0.1.0", build:123,
 		sha256:$sha, edit:"fixture-edit", confirming:true, observed:$observed} |
 		if $observed == "PENDING" then .observed=null else . end' >"$journal"
 	case ${RECEIPT:-} in
@@ -271,14 +271,14 @@ for store in play solana; do
 		--arg digest "$digest" --arg revision "$revision" \
 		'{lk_sha256:$lk, lk_version:"9.8.7",play_config_sha256:$play,publisher_bin:$pub,
 		publisher_sha256:$digest,publisher_version:"1.2.3",publisher_revision:$revision}' >"$lock"
-	approval="confirmed:$store:dev.leptoskit.quant:v0.1.0:123:tree:$tree:lock:$(sha_of "$lock")"
+	approval="confirmed:$store:com.whelmo.app:v0.1.0:123:tree:$tree:lock:$(sha_of "$lock")"
 	slot="$volume/$store-123"
 	state="$slot/attempted/state"
 	if [[ $store == play ]]; then
 		approval+=":$cert_a:production-exists:declarations:managed-publishing-on:review-only"
 		file=quant-0.1.0-123.aab
 		src="$play_stage/$file"
-		base=(publish play-artifact --artifact "$slot/$file" --sha256 "$(sha_of "$src")" --bundle-id dev.leptoskit.quant --marketing-version 0.1.0 --build-number 123)
+		base=(publish play-artifact --artifact "$slot/$file" --sha256 "$(sha_of "$src")" --bundle-id com.whelmo.app --marketing-version 0.1.0 --build-number 123)
 		preflight=("${base[@]}" --preflight --track production)
 		submit=("${base[@]}" --submit --track production --declarations-confirmed --managed-publishing-confirmed --state-dir "$state")
 		resume=("${submit[@]}" --resume)
@@ -287,7 +287,7 @@ for store in play solana; do
 		approval+=":$cert_b:$cert_a:$app_cert:$mint:$publisher:$(sha_of "$dir/notes"):eligible:first-listing:kyb:wallet-funded:spend-approved:app-nft:release-approved:public-on-approval"
 		file=quant-0.1.0-123.apk
 		src="$solana_stage/$file"
-		base=(--artifact "$slot/$file" --package dev.leptoskit.quant --version-name 0.1.0 --version-code 123 --sha256 "$(sha_of "$src")" --certificate-sha256 "$cert_b" --play-upload-sha256 "$cert_a" --play-app-signing-sha256 "$app_cert" --app-mint "$mint" --publisher "$publisher" --whats-new "$notes")
+		base=(--artifact "$slot/$file" --package com.whelmo.app --version-name 0.1.0 --version-code 123 --sha256 "$(sha_of "$src")" --certificate-sha256 "$cert_b" --play-upload-sha256 "$cert_a" --play-app-signing-sha256 "$app_cert" --app-mint "$mint" --publisher "$publisher" --whats-new "$notes")
 		preflight=(publish solana-artifact --preflight "${base[@]}")
 		submit=(publish solana-artifact --submit "${base[@]}" --state-dir "$state" --publisher-bin "$bin/publisher" --publisher-sha256 "$digest" --publisher-version 1.2.3 --publisher-revision "$revision" --first-listing-confirmed --kyb-confirmed --wallet-funded --spend-approved --app-nft-confirmed --release-approved --public-on-approval-confirmed)
 		resume=(publish solana-artifact --submit --resume "${submit[@]:3}")
@@ -295,7 +295,7 @@ for store in play solana; do
 	fi
 	if [[ $store == play ]]; then distribution=google-play; else distribution=solana-dapp-store; fi
 	jq -n --arg distribution "$distribution" --arg tree "$tree" '
-		{app_id:"dev.leptoskit.quant",target:"android",platform:"android",$distribution,intent:"bootstrap",
+		{app_id:"com.whelmo.app",target:"android",platform:"android",$distribution,intent:"bootstrap",
 			candidate:{commit:("tree:"+$tree),version:"0.1.0",build:123},shipped:null}' >"$dir/request"
 	request_digest=$(sha_of "$dir/request")
 	archive="$volume/requests/$distribution/$request_digest"
@@ -304,7 +304,7 @@ for store in play solana; do
 	approval+=":request:$request_digest"
 	if [[ $store == play ]]; then
 		approval+=":issued:1800000000:expires:1800604800"
-		progress="$state/dev.leptoskit.quant-production-123.json"
+		progress="$state/com.whelmo.app-production-123.json"
 	else
 		progress="$state/progress"
 	fi
@@ -343,7 +343,7 @@ for store in play solana; do
 		reject_review route "$invalid"
 	done
 	reject_review route STORE_REVIEW= STORE_PRIVATE_RUNNER= PREVIOUS_REVIEW=true
-	reject_review route PLAN_APP=dev.leptoskit.quant.preview
+	reject_review route PLAN_APP=dev.leptoskit.quant
 	if [[ $store == solana ]]; then
 		wrong_distribution=google-play
 		reject_review route PLAY_APP_CERT_SHA256="$cert_b"

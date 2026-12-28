@@ -19,11 +19,14 @@ migration. In particular:
   and `Quant-notary.zip`. The user-facing app name and display name are whelmo;
   the bundle file itself stays `Quant.app`. The Linux and Windows windows are
   still built as `quant` and `quant.exe`, after `[app].name`.
-- **Identifiers and paths:** `dev.leptoskit.quant` (including `.preview`,
-  `.uitest` and `.daemon`), `leptoskit.toml`'s `[app].name = "quant"`,
-  `quant.db`, repository and crate directories such as `quant/` and
-  `crates/quant_*`, `/tmp/quant-<uid>`, `~/Library/Application Support/Quant`,
-  `%LOCALAPPDATA%\Quant`, and the existing `Quant Audio` Drive backup folder.
+- **Identifiers and paths:** Desktop and watch targets keep
+  `dev.leptoskit.quant` (including `.preview`, `.daemon`, `.watchkitapp` and
+  `group.dev.leptoskit.quant`), while the iOS and Android phone apps use
+  `com.whelmo.app` (including `.uitest` and `.link` suffixes). Also
+  `leptoskit.toml`'s `[app].name = "quant"`, `quant.db`, repository and crate
+  directories such as `quant/` and `crates/quant_*`, `/tmp/quant-<uid>`,
+  `~/Library/Application Support/Quant`, `%LOCALAPPDATA%\Quant`, and the
+  existing `Quant Audio` Drive backup folder.
 - **Protocols, configuration and operations:** `quant://` links, `QUANT_*`
   environment variables, `X-Quant-Web`, `QUANT-SIG-*` and `x-quant-*` headers,
   CLI profiles, `quant-*` service labels and MCP tool names, 1Password vault or
@@ -45,8 +48,10 @@ that held `quant`, run `whelmo service install` once
 Cloud project `quant` and its `quant-ifiok.leptoskit.dev` hostname
 keep their legacy names. Do not rename the legacy identifiers above as part of
 brand copy: existing installs, vaults, links, credentials and deployed
-resources depend on them. Historical release and verification evidence stays
-recorded under the Quant name.
+resources depend on them. The mobile phone apps' `com.whelmo.app` identity is
+an explicit exception; existing installs under the legacy phone package names
+cannot upgrade in place and need a fresh store listing or install. Historical
+release and verification evidence stays recorded under the Quant name.
 
 ## 1. Release scope and order
 
@@ -57,8 +62,8 @@ recorded under the Quant name.
 | `desktop` | Signed macOS app plus the `whelmo` CLI/daemon | Local install, owner pilot, then signed public distribution after packaging gates pass. |
 | `desktop-preview` | whelmo Preview macOS app (`dev.leptoskit.quant.preview`) with labelled synthetic data and no vault service or Touch ID plugin | Local design review and screenshots only. See the [preview guide](ui-preview.md). |
 | `web` | Product browser frontend and local owner gateway | Loopback development builds. Distribution follows the web gate in section 10. |
-| `android` | Debug APK in CI. A signed phone AAB is the Play upload candidate. | Development builds on the owner's own phone only ([guide](phone.md)). No release until the Android gates in section 10 pass. |
-| `ios` | Unsigned device build of the phone app (collector incl. HealthKit, BLE, WatchConnectivity; optional Vault/Ask companion) | Development builds in the simulator or on the owner's own iPhone only ([guide](phone.md)). No release until the iOS gates in section 10 pass. |
+| `android` | Debug APK in CI (`com.whelmo.app`). A signed phone AAB is the Play upload candidate. | Development builds on the owner's own phone only ([guide](phone.md)). No release until the Android gates in section 10 pass. |
+| `ios` | Unsigned device build of the phone app (`com.whelmo.app`; collector incl. HealthKit, BLE, WatchConnectivity; optional Vault/Ask companion) | Development builds in the simulator or on the owner's own iPhone only ([guide](phone.md)). No release until the iOS gates in section 10 pass. |
 | `wearos` | Debug watch APK in CI. A separate signed Wear OS AAB is the Play upload candidate. | Development builds only ([wearables guide](wearables.md)). No release until watch hardware, battery, thermal, and store gates in section 10 pass. |
 | `watchos` | Unsigned Apple Watch app with WidgetKit extension ([Xcode host](../platforms/watchos/README.md)) | Development packages. Distribution requires the signed-app and watch hardware gates in section 10. |
 | `harmonyos` / `harmonyos-watch` | Experimental HarmonyOS phone/tablet and Huawei Watch HAP (`platforms/harmonyos`) | Experimental development builds only ([wearables guide](wearables.md)). No release until HarmonyOS SDK/device gates in section 10 pass. |
@@ -777,7 +782,9 @@ iOS 17.0 or earlier. Verify the same minimum on signed release artifacts and
 exercise the app on the oldest supported iOS version before distribution.
 
 The existing Apple shared iOS/macOS record is `6848247378`. It accepted the
-app name `whelmo` exactly, and the iOS and macOS drafts are manual release.
+app name `whelmo` exactly; the iOS app uses bundle id `com.whelmo.app` and the
+macOS app keeps `dev.leptoskit.quant`. The iOS and macOS drafts are manual
+release.
 Only the explicit iOS handoff can submit for review. It cannot release the app.
 The uploaded Apple iOS/macOS 1.0 build 1 is the baseline exception recorded as version `1.0.0` with
 `build.json` `{"build": 1}`; replacements must manually increment the counter
@@ -799,21 +806,22 @@ current platform/store requirements when that release is implemented.
 
 ### Android and Wear OS bundle verification
 
-Both hosts use `dev.leptoskit.quant` and belong under one Play listing.
-Use the mobile track for the phone AAB and the dedicated Wear OS track
-for the watch AAB.
+The phone app uses `com.whelmo.app`; the Wear OS watch keeps the legacy
+`dev.leptoskit.quant` package and needs a separately named Play listing until
+it is migrated. Use the mobile track for the phone AAB and the dedicated Wear
+OS track for the watch AAB.
 Reserve each code in the release record before building. The phone Android
 workflow and scripts use the checked-in `build.json` counter as `versionCode`;
 that counter never resets and follows the manual replacement rules in
 [the release runbook](release.md). The Wear OS watch AAB is built separately
 and uses a separate reserved `WATCH_VERSION_CODE` in the release record, never
 the same code as the phone. A code must be positive, at most 2,100,000,000,
-higher than the previous releases for its form factor, and unused across the
-entire listing, including test tracks and the other form factor. Keep the Play
-code history across phone and Wear OS, document separate Wear OS codes in the
-release record, and increment `build.json` manually only when the phone or a
-replacement needs a fresh code. Never retag an existing release. The local
-verifier checks the bundle against the checked-in or recorded code.
+higher than the previous releases for its form factor, and unused across that
+package's listing, including test tracks. Keep the Play code history per
+package, document separate Wear OS codes in the release record, and increment
+`build.json` manually only when the phone or a replacement needs a fresh code.
+Never retag an existing release. The local verifier checks the bundle against
+the checked-in or recorded code.
 [Dedicated Play tracks](https://support.google.com/googleplay/android-developer/answer/13295490),
 [Wear OS packaging](https://developer.android.com/training/wearables/packaging),
 [Android version codes](https://developer.android.com/studio/publish/versioning).

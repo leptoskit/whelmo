@@ -12,7 +12,7 @@ remains a manual draft and the review, acceptance and availability gates in
 
 ## Store facts to keep on the console record
 
-- Bundle id: `dev.leptoskit.quant`
+- Bundle id: `com.whelmo.app`
 - Existing Apple shared iOS/macOS record: `6848247378`. The record accepted the
   app name `whelmo` exactly. Both drafts are manual release; this draft does
   not assert the record's current review or availability status, so verify

@@ -8,7 +8,7 @@
   are present.
 -->
 <plist version="1.0"><dict>
-<key>CFBundleIdentifier</key><string>dev.leptoskit.quant</string>
+<key>CFBundleIdentifier</key><string>com.whelmo.app</string>
 <key>CFBundleName</key><string>whelmo</string>
 <key>CFBundleDisplayName</key><string>whelmo</string>
 <key>CFBundleExecutable</key><string>App</string>
@@ -19,7 +19,7 @@
 -->
 <key>CFBundleURLTypes</key><array><dict>
 <key>CFBundleTypeRole</key><string>Viewer</string>
-<key>CFBundleURLName</key><string>dev.leptoskit.quant.link</string>
+<key>CFBundleURLName</key><string>com.whelmo.app.link</string>
 <key>CFBundleURLSchemes</key><array><string>quant</string></array>
 </dict></array>
 <key>CFBundleShortVersionString</key><string>0.1.0</string>

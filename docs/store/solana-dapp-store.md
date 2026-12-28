@@ -15,7 +15,7 @@ build at the base revision.
 
 - There is no Solana SDK/dependency, wallet connection, transaction signing,
   token, NFT, dApp browser bridge, or on-chain data in this repository at the
-  base. The Android package is the same `dev.leptoskit.quant` phone collector
+  base. The Android package is the same `com.whelmo.app` phone collector
   documented in `docs/phone.md` and `platforms/android`.
 - Do not describe whelmo as a Solana wallet or dApp, and do not add wallet or
   blockchain claims to satisfy a listing. If the Solana dApp Store requires
@@ -29,14 +29,14 @@ build at the base revision.
 
 ## Store facts to keep on the publisher record
 
-- Package/application id: `dev.leptoskit.quant`
+- Package/application id: `com.whelmo.app`
 - Android min SDK 26, target/compile SDK 36; packaged ABI scope is currently
   `arm64-v8a` only (`docs/deployment-plan.md:707-709`)
 - Current app version: `1.0.0` (set from `leptoskit.toml` during build; the
   checked-in `build.json` counter supplies the phone Android versionCode, the
-  separate Wear OS AAB uses its own reserved code, and the Play code history
-  stays shared with the phone and Wear OS tracks; never retag an existing
-  release)
+  separate Wear OS AAB remains on the legacy `dev.leptoskit.quant` package and
+  uses its own reserved code, and Play code history is tracked per package
+  listing; never retag an existing release)
 - Support URL: proposed `https://whelmo.com/support`; privacy policy URL:
   proposed `https://whelmo.com/privacy`. The custom domain `whelmo.com` is
   purchased, but these links are proposed store fields, not claims that either
@@ -105,7 +105,7 @@ whelmo is open source under the Unlicense. Source, phone guide and support are a
 | --- | --- | --- |
 | Store eligibility for a non-Solana app | Open. Obtain a policy decision before packaging; do not invent Solana functionality to qualify. | Repository-wide search at base; no Solana integration in `Cargo.toml`, `Cargo.lock`, `platforms/android`, or `crates/quant_phone` |
 | Current Solana dApp Store policy, format, field limits and review rules | Open. Verify in the publisher portal/policy pages online; none are stored in the repo and no network was used here. | `docs/deployment-plan.md:643-647` requires verifying current store requirements |
-| Android signed package and technical release gates | Open. Same package `dev.leptoskit.quant`, target API 36/min SDK 26, ARM64-only; signed upload artifact, version code, foreground-service observation on Android 14+, 16 KB page check and device measurements all remain open. If the store requires a different artifact format or signing chain, verify that separately. | `platforms/android/app/build.gradle.kts:30-69`, `docs/deployment-plan.md:54,617-628,651-725` |
+| Android signed package and technical release gates | Open. Same package `com.whelmo.app`, target API 36/min SDK 26, ARM64-only; signed upload artifact, version code, foreground-service observation on Android 14+, 16 KB page check and device measurements all remain open. If the store requires a different artifact format or signing chain, verify that separately. | `platforms/android/app/build.gradle.kts:30-69`, `docs/deployment-plan.md:54,617-628,651-725` |
 | Android privacy and permission declarations | Open. Health Connect, background location, Usage Access, Bluetooth and notifications must match the store's current sensitive-permission and health/data forms; recheck current policy online. | `platforms/android/app/src/main/AndroidManifest.xml:9-36`, `docs/phone.md:40-58,363-389` |
 | Reviewer access to a useful state | Open. A reviewer needs a reachable whelmo vault and owner approval; prepare safe synthetic-vault instructions and do not commit pairing links or credentials. | `docs/phone.md:254-325`, `docs/deployment-plan.md:876-891` |
 | Public privacy and support URLs | Open. Proposed store links are `https://whelmo.com/support` and `https://whelmo.com/privacy` on the purchased `whelmo.com` domain. Deploy the landing site, verify both HTTPS URLs return the intended pages, and record the verified links before submission; this draft does not claim they are already live. | `docs/deployment-plan.md` section 12, `crates/landing_app/src/routes/privacy.rs`, `crates/landing_app/src/routes/support.rs` |
