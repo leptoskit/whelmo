@@ -41,6 +41,15 @@ verify_release() {
 		fail 'release tag moved or points elsewhere'
 }
 
+verify_current_release() {
+	local latest
+	latest=$(api "releases/latest") || fail 'could not verify current stable app release'
+	jq -e --arg tag "$tag" --arg sha "$GITHUB_SHA" '
+		.tag_name == $tag and .target_commitish == $sha and .draft == false and
+		.prerelease == false and .published_at != null
+	' >/dev/null <<<"$latest" || fail 'release has been superseded; it is not the current stable app release'
+}
+
 verify_pr() {
 	local head tree
 	# A branch name, PR title or commit trailer alone is forgeable. Require
@@ -145,6 +154,11 @@ resume)
 		*) fail 'signing already completed' ;;
 		esac
 	fi
+	# Automatic production deployments must still be the current stable app
+	# release immediately after environment approval, before packaging/deploy.
+	case "$2" in
+	website | relay) verify_current_release ;;
+	esac
 	;;
 *) fail 'expected route, check or resume' ;;
 esac

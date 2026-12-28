@@ -1260,7 +1260,10 @@ input and non-release callers. On the release path it requires
 `leptoskit/whelmo`, `release.yml` on main, a stable tag and
 `scripts/release-trigger.sh check <target>` to verify the published release
 author, state, run marker and exact tag SHA; the protected job repeats the
-check with `resume` after approval. Both deployment jobs also require
+check with `resume` after approval and also requires GitHub's latest stable
+release metadata to name this release and exact commit, so a superseded older
+deployment rerun fails before packaging or deploy while unrelated main commits
+without a newer release remain allowed. Both deployment jobs also require
 `github.ref == 'refs/heads/main'`; release calls run only when the target's
 preflight decision is deploy. Ordinary pushes, pull requests and failed or
 unauthenticated publications cannot deploy. Restrict each GitHub environment
@@ -1295,8 +1298,9 @@ GitHub concurrency group `production-${{ inputs.target }}` with
 same target; it cannot see external Cloud deployments, so the preflight is
 required. On a rerun of the originating release run, each target checks prior
 job conclusions: a target whose `deploy website` or `deploy relay` job already
-succeeded is skipped, while a missing or failed target deploys; replaying an
-already successful target job directly fails at the post-approval recheck.
+succeeded is skipped, while a missing or failed target deploys only if it is
+still the current stable app release; replaying an already successful target
+job directly fails at the post-approval recheck.
 Failures remain visible as failed jobs and never fall back to another target
 or revision. The `LEPTOSKIT_CLOUD_TOKEN` for each project is injected only
 into that final inline deploy step for the preflight and `lk cloud deploy`; it

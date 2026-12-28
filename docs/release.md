@@ -132,7 +132,12 @@ Its guard runs `scripts/release-trigger.sh check <target>` to re-verify the
 published release author, non-draft/non-prerelease state, run marker and tag
 SHA before the protected jobs start; the protected job repeats the check with
 `scripts/release-trigger.sh resume <target>` after environment approval and
-before reading any project token. Both jobs package the exact commit with the
+before packaging, deploy or reading any project token. That post-approval
+check also reads GitHub's latest stable release metadata and requires this
+release to still be the current stable app release at the exact commit, so a
+failed older deployment rerun cannot roll production back after a newer app
+release. Unrelated commits on main without a newer release do not block it.
+Both jobs package the exact commit with the
 existing isolated target packaging, inject each project-scoped
 `LEPTOSKIT_CLOUD_TOKEN` only into the final deploy step, and refuse to submit
 while Cloud reports an active deployment. Manual dispatch deploys the selected
