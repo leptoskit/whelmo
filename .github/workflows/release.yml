@@ -52,7 +52,7 @@ jobs:
           ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - uses: monochange/actions/setup-monochange@5d39b232eb95c873c4a011e1d4de4ede390d0615 # CLI 0.27.1
+      - uses: monochange/actions/setup-monochange@2f87f22e513c4f1012ebeccf9f3e7f7121ed1336 # v0.13.0
       - name: Prepare the private quant_app release
         id: prepare
         run: |
