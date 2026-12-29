@@ -434,11 +434,11 @@ while IFS= read -r line; do
 	fi
 done < <(grep -E '^[[:space:]]*(-[[:space:]]+)?uses:' "$WORKFLOW")
 [[ $uses_count -ge 8 ]] || fail "expected pinned action uses, found $uses_count"
-[[ $(grep -c 'uses: actions/checkout@' "$WORKFLOW") -eq 6 ]] || fail "expected 6 checkout steps"
-[[ $(grep -c 'persist-credentials: false' "$WORKFLOW") -eq 6 ]] || fail "checkout must disable persisted credentials"
-[[ $(grep -c 'environment: ' "$WORKFLOW") -eq 4 ]] || fail "expected four protected jobs"
-[[ $(grep -oE 'secrets\.[A-Za-z0-9_]+' "$WORKFLOW" | grep -c '^secrets\.OP_SERVICE_ACCOUNT_TOKEN$') -eq 4 ]] ||
-	fail "expected exactly four OP_SERVICE_ACCOUNT_TOKEN references"
+[[ $(grep -c 'uses: actions/checkout@' "$WORKFLOW") -eq 7 ]] || fail "expected 7 checkout steps"
+[[ $(grep -c 'persist-credentials: false' "$WORKFLOW") -eq 7 ]] || fail "checkout must disable persisted credentials"
+[[ $(grep -c 'environment: ' "$WORKFLOW") -eq 5 ]] || fail "expected five protected jobs"
+[[ $(grep -oE 'secrets\.[A-Za-z0-9_]+' "$WORKFLOW" | grep -c '^secrets\.OP_SERVICE_ACCOUNT_TOKEN$') -eq 5 ]] ||
+	fail "expected exactly five OP_SERVICE_ACCOUNT_TOKEN references"
 other_secrets=$(grep -oE 'secrets\.[A-Za-z0-9_]+' "$WORKFLOW" | grep -v '^secrets\.OP_SERVICE_ACCOUNT_TOKEN$' || true)
 [[ -z $other_secrets ]] || fail "workflow references unexpected GitHub secrets: $other_secrets"
 upload_count=$(grep -c 'uses: actions/upload-artifact@' "$WORKFLOW")
@@ -532,6 +532,46 @@ validate_block=$(awk '
 for forbidden in 'environment:' 'secrets.' 'monosecret' 'OP_SERVICE_ACCOUNT_TOKEN'; do
 	assert_not_contains "$validate_block" "$forbidden" "validate job must not receive credentials"
 done
+for setting in ANDROID_SOLANA_UPDATE ANDROID_SOLANA_SHIPPED ANDROID_SOLANA_UPDATE_APPROVAL; do
+	assert_contains "$validate_block" "vars.$setting != ''" "update settings must be protected environment variables"
+done
+# Read the whole block: an early exit would race the writer into SIGPIPE.
+route_step=$(extract_job_block build-solana | awk '
+	/^      - name: Route a Solana dApp Store update without credentials$/ { flag = 1; print; next }
+	/^      - / { flag = 0 }
+	flag { print }')
+assert_contains "$route_step" "vars.ANDROID_SOLANA_UPDATE == 'true'" "Solana updates are opt-in"
+assert_contains "$route_step" "steps.route.outputs.review == 'false'" "updates never run with first-listing review"
+assert_contains "$route_step" 'bash scripts/store/android/update.sh route' "credential-free update routing"
+for forbidden in 'secrets.' 'OP_SERVICE_ACCOUNT_TOKEN' 'monosecret'; do
+	assert_not_contains "$route_step" "$forbidden" "Solana update routing must be credential-free"
+done
+update_block=$(extract_job_block update-solana)
+# shellcheck disable=SC2016
+for required in \
+	'environment: android-solana-submit' \
+	'group: whelmo-android-solana-submit' \
+	'group: whelmo-android-solana-update' \
+	'cancel-in-progress: false' \
+	"needs.build-solana.outputs.update == 'true'" \
+	'SOLANA_UPDATE_APPROVAL: ${{ vars.ANDROID_SOLANA_UPDATE_APPROVAL }}' \
+	'BUILD_SHA256: ${{ needs.build-solana.outputs.apk_sha256 }}' \
+	'BUILD_ROUTE: ${{ needs.build-solana.outputs.update_route }}' \
+	'actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093' \
+	'bash scripts/release-trigger.sh check solana' \
+	'bash scripts/store/android/validate-release.sh' \
+	'bash scripts/store/android/update.sh preflight' \
+	"if: steps.preflight.outputs.submit == 'true'" \
+	'bash scripts/store/android/update.sh submit'; do
+	assert_contains "$update_block" "$required" "Solana update job"
+done
+[[ $(grep -c 'OP_SERVICE_ACCOUNT_TOKEN' <<<"$update_block") -eq 1 ]] || fail "only the update submission step may receive the provider token"
+# The signing job's route reaches the wallet runner only as its own job output,
+# never through an artifact, a variable or input.
+# shellcheck disable=SC2016
+assert_contains "$(extract_job_block build-solana)" 'update_route: ${{ steps.update.outputs.route }}' "the signing job exports its route"
+[[ $(grep -c 'update_route' "$WORKFLOW") -eq 2 && $(grep -c 'BUILD_ROUTE' "$WORKFLOW") -eq 1 ]] ||
+	fail "the update job's route must come only from the signing job's outputs"
 pass "workflow structure, pins, protected environments, inline guard and credential-free dry run"
 
 # ---------------------------------------------------------------------------

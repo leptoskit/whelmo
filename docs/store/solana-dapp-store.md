@@ -11,6 +11,9 @@ collector is eligible, but eligibility and the current Solana dApp Store
 requirements are open blockers. The Android phone app is also a development
 build at the base revision.
 
+Releases after a published first listing can use the disabled
+[update workflow](android-ci.md#solana-dapp-store-updates).
+
 ## Eligibility warning (resolve before any submission)
 
 - There is no Solana SDK/dependency, wallet connection, transaction signing,
