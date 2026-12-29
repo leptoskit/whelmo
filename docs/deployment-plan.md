@@ -899,6 +899,13 @@ of Production or unrelated changes are confirmed. Never promote publicly.
 Track review and tester availability separately in Publishing overview and
 the closed track. Neither counts as a published production release.
 
+[Solana dApp Store updates](store/android-ci.md#solana-dapp-store-updates) are
+a separate disabled opt-in for `com.whelmo.android` after its first listing.
+They submit only native Android changes since the owner-confirmed shipped
+release, once, after an exact owner approval of the APK, notes, mint, wallet
+spend and public release. Keep `check (ubuntu-latest)` required, and confirm
+the new shipped release only after the store publishes it.
+
 Later protected Play review requires independently verified published
 production history and fresh owner approval valid for at most seven days.
 Keep managed publishing on through approval.

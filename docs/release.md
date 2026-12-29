@@ -37,6 +37,8 @@ Explain what changed and why.
 ```
 
 Use `patch`, `minor`, or `major` (or a configured type such as `fix`/`feat`).
+A change to native Android code needs `quant_app: major` or `quant_app: breaking`,
+and CI checks it. See [what counts as native](store/android-ci.md#what-gets-submitted).
 Keep one release intent per file and do not edit the version or build files by
 hand for a normal release.
 

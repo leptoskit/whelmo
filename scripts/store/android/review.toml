@@ -1,4 +1,4 @@
-# Only the two protected submission jobs use this manifest.
+# Only the protected submission and Solana update jobs use this manifest.
 [project]
 name = "quant-android-review"
 revision = "1.0"
