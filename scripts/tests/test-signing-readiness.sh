@@ -288,7 +288,7 @@ for path in release_pr release_dispatch; do
 	reset
 	echo '{"workflow_runs":[]}' >"$FIXTURE/runs"
 	rejects "$path without a run" "no completed signing-readiness run" check
-	[[ $(wc -l <"$FIXTURE/sleeps") == 60 && $(sort -u "$FIXTURE/sleeps") == 10 ]] ||
+	[[ $(wc -l <"$FIXTURE/sleeps") -eq 60 && $(sort -u "$FIXTURE/sleeps") == 10 ]] ||
 		fail "$path must wait at most sixty times ten seconds"
 
 	reset
@@ -303,7 +303,7 @@ for path in release_pr release_dispatch; do
 	run 1 in_progress null | runs
 	run 1 completed success | runs later-runs
 	passes "$path after an in-progress run finishes"
-	[[ $(wc -l <"$FIXTURE/sleeps") == 1 ]] || fail "$path should wait once"
+	[[ $(wc -l <"$FIXTURE/sleeps") -eq 1 ]] || fail "$path should wait once"
 
 	reset
 	echo '{"workflow_runs":[]}' >"$FIXTURE/runs"
@@ -313,7 +313,7 @@ for path in release_pr release_dispatch; do
 	reset
 	run 1 queued null | runs
 	rejects "$path with a run that never finishes" "no completed signing-readiness run"
-	[[ $(wc -l <"$FIXTURE/sleeps") == 2 ]] || fail "$path wait must stay bounded"
+	[[ $(wc -l <"$FIXTURE/sleeps") -eq 2 ]] || fail "$path wait must stay bounded"
 
 	reset
 	run 1 waiting null | runs
