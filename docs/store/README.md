@@ -7,7 +7,9 @@ This directory holds reviewable listing drafts for the whelmo phone collector:
 - [iOS / Apple App Store](apple-app-store.md)
 
 Release version/build synchronization, changesets, tags and replacement
-increments are described in [the release runbook](../release.md).
+increments are described in [the release runbook](../release.md). Release
+signing token presence is described in
+[store signing readiness](signing-readiness.md).
 
 These are drafts, not submissions. Nothing in this change signs, uploads,
 publishes, or creates credentials. The phone apps are development builds at
