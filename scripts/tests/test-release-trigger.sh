@@ -67,6 +67,9 @@ repos/leptoskit/whelmo/releases)
 		$* == *'<!-- quant_app release run 42 -->'* ]]
 	echo create >>writes
 	git tag v1.0.1 HEAD ;;
+repos/leptoskit/whelmo/releases/latest)
+	if [[ -e latest-fail ]]; then exit 1; fi
+	cat latest ;;
 repos/leptoskit/whelmo/releases/tags/v1.0.1) cat release ;;
 repos/leptoskit/whelmo/git/ref/tags/v1.0.1) cat ref ;;
 repos/leptoskit/whelmo/actions/runs/42/jobs\?filter=all*) cat jobs ;;
@@ -180,6 +183,8 @@ trigger route
 [[ $(cat output) == tag=v1.0.1 ]] || fail 'missing tag output'
 trigger check ios macos play solana
 [[ $(grep -c '=sign$' output) == 4 ]] || fail 'missing first signing job'
+cp release latest
+trigger resume relay
 GITHUB_RUN_ID=43 reject route
 reject_edits release '.draft=true' '.prerelease=true' '.published_at=null' '.author.id=1' \
 	'.tag_name="v1.0.1-rc.1"' '.target_commitish="main"' '.body="foreign release"'
@@ -190,14 +195,44 @@ trigger route
 [[ $(cat writes) == create && $(cat output) == tag=v1.0.1 ]] || fail 'duplicate or lost release'
 cat >"jobs" <<'JSON'
 {"jobs":[{"name":"ios / protected signed IPA build verification","conclusion":"success"},
-         {"name":"android / build and verify signed Play AAB","conclusion":"failure"}]}
+         {"name":"android / build and verify signed Play AAB","conclusion":"failure"},
+         {"name":"production-website / deploy website","conclusion":"success"},
+         {"name":"production-relay / deploy relay","conclusion":"failure"}]}
 {"jobs":[{"name":"android / build and verify signed Solana APK","conclusion":"success"}]}
 JSON
 trigger check ios macos play solana
 [[ $(cat output) == $'ios=skip\nmacos=sign\nplay=sign\nsolana=skip' ]] || fail 'retry repeated or lost jobs'
+trigger check website relay
+[[ $(cat output) == $'website=skip\nrelay=sign' ]] || fail 'production retry repeated or lost jobs'
+reject check unknown
 reject resume ios
 trigger resume play
-echo 'ok - immutable release, mismatches, duplicate runs, paginated retries and independent Solana recovery'
+reject resume website
+grep -q 'production deployment already completed' log || fail 'completed production replay must fail visibly'
+old_origin_main=$(git rev-parse refs/remotes/origin/main)
+unrelated=$(git commit-tree 'HEAD^{tree}' -p HEAD -m 'unrelated main commit')
+git update-ref refs/remotes/origin/main "$unrelated"
+trigger resume relay
+jq '.tag_name="v1.0.2"' release > latest
+reject resume relay
+grep -q 'superseded' log || fail 'newer stable release did not block automatic production'
+trigger check website relay
+[[ $(cat output) == $'website=skip\nrelay=sign' ]] || fail 'superseded release disturbed independent successful-target skip'
+reject resume website
+grep -q 'production deployment already completed' log || fail 'completed production target lost skip under newer release'
+for edit in '.tag_name="v1.0.2"' '.draft=true' '.prerelease=true' '.published_at=null' '.target_commitish="other"'; do
+	jq "$edit" release > latest
+	reject resume relay
+	grep -q 'superseded' log || fail "invalid current stable metadata accepted: $edit"
+done
+touch latest-fail
+reject resume relay
+grep -q 'could not verify current stable app release' log || fail 'latest release API failure was not visible'
+rm latest-fail
+cp release latest
+trigger resume relay
+git update-ref refs/remotes/origin/main "$old_origin_main"
+echo 'ok - immutable release, mismatches, duplicate runs, paginated retries and independent Solana and production recovery'
 
 cat >bin/lk <<'MOCK'
 #!/usr/bin/env bash

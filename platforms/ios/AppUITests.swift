@@ -75,8 +75,15 @@ final class AppUITests: XCTestCase {
             wait(for: [expectation(for: NSPredicate(format: "value == %@", typed), evaluatedWith: link)],
                 timeout: Self.stepTimeout)
         }
-        for _ in 1...5 { link.typeText(XCUIKeyboardKey.delete.rawValue) }
-        XCTAssertNotEqual(link.value as? String, "quant", "The field could not be emptied")
+        for remaining in ["quan", "qua", "qu", "q", ""] {
+            link.typeText(XCUIKeyboardKey.delete.rawValue)
+            wait(for: [expectation(
+                for: NSPredicate(format: "value == %@", remaining), evaluatedWith: link
+            )], timeout: Self.stepTimeout)
+        }
+        // The hint is a separate aria-hidden label, not a native placeholder, so an
+        // empty field reports an empty value rather than placeholder text.
+        XCTAssertEqual(link.value as? String, "", "The field could not be emptied")
         app.buttons["Back"].tap()
         XCTAssertTrue(
             app.staticTexts["YOUR PRIVATE MEMORY"].waitForExistence(timeout: Self.stepTimeout)
@@ -321,7 +328,8 @@ final class AppUITests: XCTestCase {
                 keepPicture("\(tab), \(choice)")
             }
 
-            app.terminate()
+            // `launch()` terminates any running instance before starting a new process,
+            // so this remains a cold restart without a separate terminate race.
             app.launch()
             XCTAssertTrue(
                 app.buttons["Phone tab"].waitForExistence(timeout: Self.launchTimeout),

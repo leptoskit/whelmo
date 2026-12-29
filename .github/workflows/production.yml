@@ -1,7 +1,9 @@
 name: production
 
-# Manual, main-only production deployments to LeptosKit Cloud. Dispatch one
-# destination at a time:
+# Main-only production deployments to LeptosKit Cloud. It is shared by:
+#   - manual workflow_dispatch on refs/heads/main, one destination at a time;
+#   - release.yml workflow_call after an authenticated MonoChange publication,
+#     deploying that exact released commit to both destinations.
 #   - website: project quant, landing target. The isolated export copies
 #     deploy/landing/Dockerfile to its root Dockerfile and removes the root
 #     [db] table, so it has no services, database or runtime secret access.
@@ -24,6 +26,16 @@ on:
         options:
           - website
           - relay
+  workflow_call:
+    inputs:
+      target:
+        description: Production destination to deploy
+        required: true
+        type: string
+      tag:
+        description: Authenticated stable release tag to deploy
+        required: true
+        type: string
 
 run-name: "production ${{ inputs.target }}"
 
@@ -36,11 +48,15 @@ concurrency:
 
 jobs:
   ref-guard:
-    name: require main
+    name: require main and authenticated release
     runs-on: ubuntu-24.04
-    timeout-minutes: 2
+    timeout-minutes: 5
     permissions:
       contents: read
+      actions: read
+    outputs:
+      website: ${{ steps.release.outputs.website }}
+      relay: ${{ steps.release.outputs.relay }}
     steps:
       - name: refuse anything but main
         if: github.ref != 'refs/heads/main'
@@ -51,21 +67,83 @@ jobs:
           echo "::error::production deployments run only from refs/heads/main; this run is ${REF}"
           exit 1
 
+      - name: Require a valid target, event and release input
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          WORKFLOW_REF: ${{ github.workflow_ref }}
+          REPOSITORY: ${{ github.repository }}
+          TARGET: ${{ inputs.target }}
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          fail() { printf '::error::production request rejected: %s\n' "$*" >&2; exit 1; }
+          case "${TARGET:-}" in
+            website | relay) ;;
+            *) fail "unknown production target '${TARGET:-}'" ;;
+          esac
+          case "${RELEASE_TAG:-}" in
+            *$'\n'* | *$'\r'*) fail 'release tag must be a single line' ;;
+          esac
+          case "${EVENT_NAME:-}" in
+            workflow_dispatch)
+              [[ -z ${RELEASE_TAG:-} ]] || fail 'manual production dispatch does not accept a release tag'
+              [[ ${WORKFLOW_REF:-} == "$REPOSITORY/.github/workflows/production.yml@refs/heads/main" ]] ||
+                fail 'manual production dispatch must run production.yml on main'
+              ;;
+            push)
+              [[ $REPOSITORY == leptoskit/whelmo ]] ||
+                fail 'release production calls are limited to leptoskit/whelmo'
+              [[ ${WORKFLOW_REF:-} == "$REPOSITORY/.github/workflows/release.yml@refs/heads/main" ]] ||
+                fail 'release production calls must come from release.yml on main'
+              [[ ${RELEASE_TAG:-} =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] ||
+                fail 'release production calls require a stable vMAJOR.MINOR.PATCH tag'
+              ;;
+            *)
+              fail "unsupported production event '${EVENT_NAME:-}'"
+              ;;
+          esac
+
+      - name: Checkout released commit for verification
+        if: github.event_name == 'push'
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+
+      - name: Verify authenticated release and prior production jobs
+        id: release
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.tag }}
+          TARGET: ${{ inputs.target }}
+        run: bash scripts/release-trigger.sh check "$TARGET"
+
   website:
     name: deploy website
     needs: ref-guard
-    if: github.ref == 'refs/heads/main' && inputs.target == 'website'
+    if: github.ref == 'refs/heads/main' && inputs.target == 'website' && (github.event_name == 'workflow_dispatch' || needs.ref-guard.outputs.website == 'sign')
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     environment: production-website
     permissions:
       contents: read
+      actions: read
     steps:
       - name: Checkout main
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
+
+      - name: Recheck published release after approval
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: bash scripts/release-trigger.sh resume website
 
       - name: Install the pinned LeptosKit CLI
         run: |
@@ -117,18 +195,26 @@ jobs:
   relay:
     name: deploy relay
     needs: ref-guard
-    if: github.ref == 'refs/heads/main' && inputs.target == 'relay'
+    if: github.ref == 'refs/heads/main' && inputs.target == 'relay' && (github.event_name == 'workflow_dispatch' || needs.ref-guard.outputs.relay == 'sign')
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     environment: production-relay
     permissions:
       contents: read
+      actions: read
     steps:
       - name: Checkout main
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
+
+      - name: Recheck published release after approval
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: bash scripts/release-trigger.sh resume relay
 
       - name: Install the pinned LeptosKit CLI
         run: |

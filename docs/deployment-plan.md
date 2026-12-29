@@ -158,7 +158,8 @@ uploaded Apple iOS/macOS 1.0 build 1 is recorded as version `1.0.0` with
 [release.yml](../.github/workflows/release.yml) prepares the MonoChange PR
 and dispatches CI on the PR branch with its exact head SHA. Confirm the
 dispatched checks passed on that head before merging. Only the verified
-merge on main publishes and calls the protected signing workflows.
+merge on main publishes and calls the protected signing workflows and the
+shared production deployment workflow.
 Each platform queues signing by SHA separately from manual runs.
 Record the PR, CI run, release and per-job results,
 and follow [release recovery](release.md#verification-and-recovery) for retries.
@@ -1200,11 +1201,12 @@ The check starts no update. An eligible guest can load only on a later cold star
 - [ ] Public claims/downloads match released platform capabilities.
 - [ ] Observation outcome and operational handover recorded.
 
-Before automating production promotion, extend the release workflow with
-explicit target/environment selection, candidate validation, artifact
-build and retention, staging verification, promotion by digest/package hash,
-and an evidence record. Reuse the current target checks; do not conflate a
-successful CI run with an already deployed release.
+The Cloud website and relay deploy from the authenticated MonoChange release
+output through the shared production workflow, which verifies the exact
+released SHA before and after environment approval. Store promotion remains
+separate behind the store workflows, owner approvals, private evidence and
+rollout gates above. Do not conflate a successful CI run with an already
+deployed release.
 
 ## 12. LeptosKit Cloud
 
@@ -1254,13 +1256,27 @@ one `production` environment with `dialect = "sqlite"` and scale 1 to 1.
 
 ### Production deployment workflows
 
-`.github/workflows/production.yml` is a manual, main-only `workflow_dispatch`
-workflow with independent `website` and `relay` targets. Its `ref-guard` job
-rejects any ref other than `refs/heads/main`; both deployment jobs also require
-`github.ref == 'refs/heads/main'`. Restrict each GitHub environment to `main`
-and add required reviewers there as defense in depth. The two projects and
-their environments stay separate: do not share a deploy token between
-`production-website` and `production-relay`.
+`.github/workflows/production.yml` is the shared, main-only deployment path
+for independent `website` and `relay` targets. Manual `workflow_dispatch`
+deployments remain available one target at a time on `refs/heads/main`;
+`release.yml` calls the same workflow with `workflow_call` for both targets
+only after the release job outputs an authenticated published stable tag and
+successful release result. Its `ref-guard` job rejects any ref other than
+`refs/heads/main`, unknown targets, unsupported events, manual release-tag
+input and non-release callers. On the release path it requires
+`leptoskit/whelmo`, `release.yml` on main, a stable tag and
+`scripts/release-trigger.sh check <target>` to verify the published release
+author, state, run marker and exact tag SHA; the protected job repeats the
+check with `resume` after approval and also requires GitHub's latest stable
+release metadata to name this release and exact commit, so a superseded older
+deployment rerun fails before packaging or deploy while unrelated main commits
+without a newer release remain allowed. Both deployment jobs also require
+`github.ref == 'refs/heads/main'`; release calls run only when the target's
+preflight decision is deploy. Ordinary pushes, pull requests and failed or
+unauthenticated publications cannot deploy. Restrict each GitHub environment
+to `main` and add required reviewers there as defense in depth. The two
+projects and their environments stay separate: do not share a deploy token
+between `production-website` and `production-relay`.
 
 | Target | Project and Cloud command | Isolated export | Data and runtime | GitHub environment |
 | --- | --- | --- | --- | --- |
@@ -1269,7 +1285,10 @@ their environments stay separate: do not share a deploy token between
 
 Both targets export only files from `git archive` at the checked-out commit, so
 local edits, untracked files and credentials cannot enter the build context.
-Both jobs install the same pinned CLI release through
+Release calls check out the exact released `github.sha` and verify the input
+tag resolves to it, so main moving while an approval waits cannot change the
+deployed revision. Manual dispatch deploys the exact selected main commit
+without a release tag. Both jobs install the same pinned CLI release through
 `scripts/install-leptoskit-cli.sh`: it reads the SDK pin with
 `python3 scripts/leptoskit_sdk.py version`, requires that pin to match the
 pinned CLI release URL and SHA-256 (`0.5.2`, verified before extracting the
@@ -1281,19 +1300,27 @@ Before submitting each deployment, the final deploy step queries
 `lk cloud deployments --project <slug> --environment production --json` and
 refuses if any deployment is `queued`, `building`, `migrating` or
 `rolling_out`, including deployments submitted outside this workflow. The
-GitHub concurrency group only serializes workflow runs of the same target; it
-cannot see external Cloud deployments, so the preflight is required. The
-`LEPTOSKIT_CLOUD_TOKEN` for each project is injected only into that final
-inline deploy step for the preflight and `lk cloud deploy`; it never appears in
-source, command-line arguments, logs or the upload archive, and no repository
-script runs with the token. Do not add invite credentials to secrets,
-variables or environment.
+GitHub concurrency group `production-${{ inputs.target }}` with
+`cancel-in-progress: false` serializes manual and release workflow runs of the
+same target; it cannot see external Cloud deployments, so the preflight is
+required. On a rerun of the originating release run, each target checks prior
+job conclusions: a target whose `deploy website` or `deploy relay` job already
+succeeded is skipped, while a missing or failed target deploys only if it is
+still the current stable app release; replaying an already successful target
+job directly fails at the post-approval recheck.
+Failures remain visible as failed jobs and never fall back to another target
+or revision. The `LEPTOSKIT_CLOUD_TOKEN` for each project is injected only
+into that final inline deploy step for the preflight and `lk cloud deploy`; it
+never appears in source, command-line arguments, logs or the upload archive,
+and no repository script runs with the token. Do not add invite credentials to
+secrets, variables or environment.
 
 The workflow selects existing projects by slug, so `quant` and `quant-relay`
 do not require a committed `[cloud].project` value. Provision or link those
-projects once before dispatching a production deployment. No credential-sync
-environment, 1Password read, runtime secret sync or automatic rotation is
-configured by this repository today.
+projects once before dispatching a manual production deployment or publishing
+a release that calls the production workflow. No credential-sync environment,
+1Password read, runtime secret sync or automatic rotation is configured by
+this repository today.
 
 ### Website custom domain
 
