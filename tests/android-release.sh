@@ -37,8 +37,9 @@ printf '{}\n' > base/assets/codepush.json
 
 make_bundle() {
     local target=$1 code=$2 min=$3 output=$4 debuggable=$5
-    local watch_feature='' components xml
+    local watch_feature='' components xml package
     if [[ $target == wearos ]]; then
+        package=dev.leptoskit.quant
         watch_feature='<uses-feature android:name="android.hardware.type.watch" android:required="true"/>'
         components='
             <activity android:name="dev.leptoskit.quant.wearos.MainActivity" android:exported="true"/>
@@ -58,8 +59,9 @@ make_bundle() {
                 <meta-data android:name="android.support.wearable.complications.UPDATE_PERIOD_SECONDS" android:value="300"/>
             </service>'
     else
+        package=com.whelmo.android
         components='
-            <activity android:name="dev.leptoskit.quant.MainActivity" android:exported="true">
+            <activity android:name="com.whelmo.android.MainActivity" android:exported="true">
                 <intent-filter>
                     <action android:name="android.intent.action.MAIN"/>
                     <category android:name="android.intent.category.LAUNCHER"/>
@@ -73,7 +75,7 @@ make_bundle() {
             </activity>'
     fi
     cat > AndroidManifest.xml << EOF
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="dev.leptoskit.quant">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="$package">
     $watch_feature
     <application android:debuggable="$debuggable">
         $components

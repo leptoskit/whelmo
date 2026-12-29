@@ -247,11 +247,11 @@ WHELMO_RELEASE_PLAN=false plan ios
 [[ ! -e request ]] || fail 'disabled planner was called'
 export WHELMO_RELEASE_PLAN=true
 echo '. + {"release_id":"r1","route":"store","extra":"allowed"}' >filter
-for row in 'ios ios app-store' 'android android google-play' 'desktop macos direct'; do
-	read -r target platform distribution <<<"$row"
+for row in 'ios ios app-store com.whelmo.app' 'android android google-play com.whelmo.android' 'desktop macos direct dev.leptoskit.quant'; do
+	read -r target platform distribution app_id <<<"$row"
 	plan "$target"
-	jq -e --arg target "$target" --arg platform "$platform" --arg distribution "$distribution" --arg commit "$GITHUB_SHA" '
-		. == {app_id:"dev.leptoskit.quant",$target,$platform,$distribution,intent:"bootstrap",
+	jq -e --arg app_id "$app_id" --arg target "$target" --arg platform "$platform" --arg distribution "$distribution" --arg commit "$GITHUB_SHA" '
+		. == {app_id:$app_id,$target,$platform,$distribution,intent:"bootstrap",
 			candidate:{$commit,version:"1.0.1",build:2},shipped:null}' request >/dev/null
 done
 for edit in '.candidate.commit="other"' '.candidate.version="1.0.2"' '.candidate.build=3' \
@@ -306,7 +306,7 @@ done
 hash() { shasum -a 256 <"$1" | awk '{print $1}'; }
 jq -n --arg tree "$(git rev-parse 'HEAD^{tree}')" --arg native "$(git rev-parse HEAD~3)" \
 	--arg guest "$(git rev-parse HEAD~2)" --arg native_sha "$(hash shipped/receipt.json)" --arg guest_sha "$(hash previous/receipt.json)" '
-	{app_id:"dev.leptoskit.quant",target:"ios",platform:"ios",distribution:"app-store",intent:"minor",
+	{app_id:"com.whelmo.app",target:"ios",platform:"ios",distribution:"app-store",intent:"minor",
 	candidate:{commit:("tree:"+$tree),version:"1.0.1",build:2},
 	shipped:{commit:$native,version:"1.0.0",build:1,evidence:{path:"shipped/receipt.json",sha256:$native_sha}},
 	previous:{commit:$guest,version:"1.0.0",build:1,evidence:{path:"previous/receipt.json",sha256:$guest_sha}}}' >approved

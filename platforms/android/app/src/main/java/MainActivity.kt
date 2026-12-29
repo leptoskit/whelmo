@@ -1,4 +1,4 @@
-package dev.leptoskit.quant
+package com.whelmo.android
 
 import android.app.Activity
 import android.content.Intent

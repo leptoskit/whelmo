@@ -18,7 +18,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-BUNDLE="dev.leptoskit.quant"
+BUNDLE="com.whelmo.app"
 PRODUCTS="$ROOT/.leptoskit/ios/build/Build/Products"
 PORT="${QUANT_PORT:-7717}"
 # Chosen by choose_device: ios-simulator or ios-device, and the UDID.

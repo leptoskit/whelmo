@@ -7,7 +7,7 @@ source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../release-common.sh"
 
 # These names are consumed by the other scripts that source this file.
 # shellcheck disable=SC2034
-ANDROID_STORE_PACKAGE="dev.leptoskit.quant"
+ANDROID_STORE_PACKAGE="com.whelmo.android"
 # shellcheck disable=SC2034
 ANDROID_STORE_MIN_SDK=26
 # shellcheck disable=SC2034

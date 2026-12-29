@@ -16,7 +16,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PACKAGE="dev.leptoskit.quant"
+PACKAGE="com.whelmo.android"
 APK="$ROOT/platforms/android/app/build/outputs/apk/debug/app-debug.apk"
 RUST_TARGET="aarch64-linux-android"
 PORT="${QUANT_PORT:-7717}"

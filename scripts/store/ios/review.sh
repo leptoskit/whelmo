@@ -49,7 +49,7 @@ build=$(read_build_number build.json)
 	$BUILD_NUMBER == "$build" && $build != 1 && $IOS_REVIEW_TEAM_ID =~ ^[A-Z0-9]{10}$ ]] ||
 	fail 'invalid release identity or consumed Apple build'
 app=6848247378
-bundle=dev.leptoskit.quant
+bundle=com.whelmo.app
 tree=$(git rev-parse 'HEAD^{tree}')
 [[ $tree =~ ^[0-9a-f]{40}$ ]] || fail 'invalid release tree'
 [[ ${STORE_REQUEST_SHA256:-} =~ ^[0-9a-f]{64}$ && ${IOS_REVIEW_LK_SHA256:-} =~ ^[0-9a-f]{64}$ ]] ||
