@@ -195,6 +195,9 @@ jobs:
       - name: Build the owner browser guest
         if: matrix.target == 'landing'
         run: leptoskit --app-target web build --release
+      - name: Test the iOS UI startup retry
+        if: matrix.target == 'ios'
+        run: bash scripts/tests/test-ios-ui-startup.sh
       - name: Build and verify the iOS device app
         if: matrix.target == 'ios'
         run: scripts/build-ios.sh device
@@ -239,17 +242,17 @@ jobs:
           # The simulator app was built for the runner's architecture. Testing
           # every standard architecture would also compile x86_64 on Apple
           # Silicon, where the Swift package products are arm64 only.
-          xcodebuild -quiet -project .leptoskit/ios/Host.xcodeproj -scheme App \
+          scripts/run-ios-ui-tests.sh "$RUNNER_TEMP/quant-ios-ui" \
+            -quiet -project .leptoskit/ios/Host.xcodeproj -scheme App \
             -destination "id=$simulator" -configuration Debug \
             -derivedDataPath .leptoskit/ios/build \
-            -resultBundlePath "$RUNNER_TEMP/quant-ios-ui.xcresult" \
             ONLY_ACTIVE_ARCH=YES \
             CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- test
       - uses: actions/upload-artifact@v4
         if: always() && matrix.target == 'ios'
         with:
           name: quant-ios-ui-tests
-          path: ${{ runner.temp }}/quant-ios-ui.xcresult
+          path: ${{ runner.temp }}/quant-ios-ui
           if-no-files-found: ignore
       - name: Build the whelmo CLI and daemon
         if: matrix.target == 'desktop'
