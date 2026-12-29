@@ -51,7 +51,7 @@ const WAIT: Duration = Duration::from_secs(10);
 
 static SQLCIPHER_INIT: Once = Once::new();
 
-/// SQLCipher publishes SQLite's initialized flag before its own process-wide
+/// `SQLCipher` publishes SQLite's initialized flag before its own process-wide
 /// setup finishes, so open one connection first instead of letting parallel
 /// test fixtures race that one-time initialization.
 fn initialize_sqlcipher() {
