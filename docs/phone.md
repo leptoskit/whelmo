@@ -125,7 +125,7 @@ rustup target add aarch64-linux-android
 leptoskit --app-target android build
 leptoskit device install --kind android --device SERIAL \
   --path platforms/android/app/build/outputs/apk/debug/app-debug.apk
-leptoskit device open --kind android --device SERIAL --app dev.leptoskit.quant
+leptoskit device open --kind android --device SERIAL --app com.whelmo.android
 ```
 
 The script drives the phone through
@@ -145,7 +145,7 @@ Other commands:
 | `screenshot [FILE]` | Saves what the phone shows. |
 | `recent [LINES]` | Prints the app's most recent log lines. `logs` follows the log instead. |
 | `sanity` | Installs and opens the app, injects a tap, a long press, a pan and a pinch, and takes a screenshot. The gestures land on whatever is on screen, so run it before you pair. |
-| `device ARGS...` | Runs any `leptoskit device` command against the phone, such as `device tap --app dev.leptoskit.quant --locator-text Connect`. Steps that find a control need an [Appium](https://appium.io) server with the UI Automator 2 driver. |
+| `device ARGS...` | Runs any `leptoskit device` command against the phone, such as `device tap --app com.whelmo.android --locator-text Connect`. Steps that find a control need an [Appium](https://appium.io) server with the UI Automator 2 driver. |
 | `devices` | Lists what `leptoskit device` can see. |
 | `status` | Shows what is installed, running and granted. |
 | `grant` | Allows every permission from the computer, for testing. |
@@ -189,7 +189,7 @@ rustup target add aarch64-apple-ios-sim    # aarch64-apple-ios for an iPhone
 scripts/build-ios.sh simulator
 leptoskit device install --kind ios-simulator --device UDID \
   --path .leptoskit/ios/build/Build/Products/Debug-iphonesimulator/App.app
-leptoskit device open --kind ios-simulator --device UDID --app dev.leptoskit.quant
+leptoskit device open --kind ios-simulator --device UDID --app com.whelmo.app
 ```
 
 For an iPhone, `scripts/build-ios.sh device` writes the Xcode project at
@@ -242,8 +242,8 @@ rustup target add aarch64-apple-ios-sim
 scripts/build-ios.sh simulator
 xcrun simctl list devices available
 UDID=...
-sed -i '' 's/dev\.leptoskit\.quant/dev.leptoskit.quant.uitest/g' .leptoskit/ios/Host.xcodeproj/project.pbxproj
-/usr/libexec/PlistBuddy -c 'Set :CFBundleIdentifier dev.leptoskit.quant.uitest' .leptoskit/ios/Info.plist
+sed -i '' 's/com\.whelmo\.app/com.whelmo.app.uitest/g' .leptoskit/ios/Host.xcodeproj/project.pbxproj
+/usr/libexec/PlistBuddy -c 'Set :CFBundleIdentifier com.whelmo.app.uitest' .leptoskit/ios/Info.plist
 xcodebuild -project .leptoskit/ios/Host.xcodeproj -scheme App \
   -destination "id=$UDID" ONLY_ACTIVE_ARCH=YES \
   CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- test

@@ -280,7 +280,7 @@ platform = "android"
 frontend = "app"
 
 [targets.android.native]
-package_id = "dev.leptoskit.quant"
+package_id = "com.whelmo.android"
 missing-plugins = "error"
 plugins = [
 	"quant-phone",
@@ -309,7 +309,7 @@ platform = "ios"
 frontend = "app"
 
 [targets.ios.native]
-package_id = "dev.leptoskit.quant"
+package_id = "com.whelmo.app"
 missing-plugins = "error"
 plugins = [
 	"quant-phone",
@@ -397,7 +397,7 @@ plugins = [
 
 [targets.watchos.native.watchos]
 standalone = true
-companion-bundle-id = "dev.leptoskit.quant"
+companion-bundle-id = "com.whelmo.app"
 deployment-target = "10.0"
 workout-background = true
 complications = true

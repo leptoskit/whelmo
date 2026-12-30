@@ -37,6 +37,8 @@ Explain what changed and why.
 ```
 
 Use `patch`, `minor`, or `major` (or a configured type such as `fix`/`feat`).
+A change to native Android code needs `quant_app: major` or `quant_app: breaking`,
+and CI checks it. See [what counts as native](store/android-ci.md#what-gets-submitted).
 Keep one release intent per file and do not edit the version or build files by
 hand for a normal release.
 
@@ -84,9 +86,11 @@ Ordinary pushes cannot publish. The consumed Apple baseline is rejected.
 The workflow creates the GitHub release at the **merge SHA** with a stable
 `vMAJOR.MINOR.PATCH` tag. It reads back the tag and published, non-prerelease
 release and checks the bot author, SHA and run marker. It then calls each
-signing workflow once with `workflow_call`. This works with `GITHUB_TOKEN`
-without relying on another release event. Tag pushes and independent GitHub
-releases do not sign. Manual store dispatch stays unsigned on main.
+signing workflow once with `workflow_call`, and calls the shared production
+workflow for both website and relay once `needs.release.outputs.tag` is
+authenticated and non-empty. This works with `GITHUB_TOKEN` without relying
+on another release event. Tag pushes and independent GitHub releases do not
+sign or deploy. Manual store dispatch stays unsigned on main.
 
 | Target | Protected environment | Platform and distribution |
 | --- | --- | --- |
@@ -109,6 +113,45 @@ release PR tree and declarations before merge. Delivery requires the planner
 below and private custody. Recovery verifies the original signing digest
 against the immutable receipt for the final SHA and originating run.
 
+### Production website and relay
+
+After the release job authenticates the merged MonoChange PR, release record,
+published release, tag SHA and run marker, `release.yml` calls the shared
+[production.yml](../.github/workflows/production.yml) reusable workflow for
+both production targets. It passes only the verified release tag and runs
+only when `needs.release.outputs.tag` is non-empty, so an ordinary push, pull
+request or failed publication cannot deploy. `production.yml` still supports
+manual main-only `workflow_dispatch` deployments.
+
+| Target | Protected environment | Production path |
+| --- | --- | --- |
+| `website` | `production-website` | Project `quant`, `--app-target landing`, isolated database-free export. |
+| `relay` | `production-relay` | Project `quant-relay`, root SQLite manifest, one always-on replica. |
+
+On the release path, `production.yml` requires `refs/heads/main`, a call from
+`release.yml` on main, a stable release tag, and the exact released `github.sha`.
+Its guard runs `scripts/release-trigger.sh check <target>` to re-verify the
+published release author, non-draft/non-prerelease state, run marker and tag
+SHA before the protected jobs start; the protected job repeats the check with
+`scripts/release-trigger.sh resume <target>` after environment approval and
+before packaging, deploy or reading any project token. That post-approval
+check also reads GitHub's latest stable release metadata and requires this
+release to still be the current stable app release at the exact commit, so a
+failed older deployment rerun cannot roll production back after a newer app
+release. Unrelated commits on main without a newer release do not block it.
+Both jobs package the exact commit with the
+existing isolated target packaging, inject each project-scoped
+`LEPTOSKIT_CLOUD_TOKEN` only into the final deploy step, and refuse to submit
+while Cloud reports an active deployment. Manual dispatch deploys the selected
+main commit without a release tag. Concurrency group
+`production-${{ inputs.target }}` with `cancel-in-progress: false` serializes
+manual and release deployments per target. A full rerun skips a target whose
+`deploy website` or `deploy relay` job already succeeded in the originating
+run and retries only failed or missing targets; replaying a completed target
+job directly fails at the post-approval recheck. Keep the production
+environments restricted to `main`, add required reviewers, and give
+`production-website` and `production-relay` separate secrets.
+
 ### Approved store requests
 
 Keep store review disabled until a released, compatible CLI and matching SDK
@@ -126,9 +169,10 @@ For each destination, before merging the reviewed release PR:
    plus the previous shipped guest if any. Verify their ancestry and the
    original receipt digests against the private archive. Resolve uncertainty
    with the owner. Never infer a baseline or reset to bootstrap on failure.
-2. Prepare one ordinary planner request using the application ID
-   `dev.leptoskit.quant` and the exact target, platform and distribution from
-   the table above. Read `candidate.version` and numeric `candidate.build`
+2. Prepare one ordinary planner request using the destination's application
+   ID (`com.whelmo.app` for `ios`, `com.whelmo.android` for `android`, and
+   `dev.leptoskit.quant` for `desktop`) and the exact target, platform and distribution from the
+   table above. Read `candidate.version` and numeric `candidate.build`
    from the reviewed tree. Set `candidate.commit` to `tree:` followed by
    the full lowercase result of `git rev-parse 'HEAD^{tree}'` on that PR.
    Only an explicitly approved first release can use `"intent":"bootstrap"`
@@ -187,7 +231,9 @@ publication controls and CodePush remain separate from planning.
 Keep the merge SHA, PR head, record, run ID, release URL, tag SHA, version,
 build and per-job verification results with the private release evidence.
 For transient failures, rerun failed jobs on the original run. Full reruns
-check prior successful signing jobs independently, including Play and Solana.
+check prior successful signing and production jobs independently, including
+Play, Solana, website and relay. Production reruns skip an already successful
+target and retry only the failed or missing one.
 A matching release can resume only for its originating run. A missing release
 on an existing tag, foreign run marker, draft, prerelease or SHA mismatch
 requires investigation. Never retag an existing release. For corrections,
@@ -222,13 +268,15 @@ a workflow input or repository variable. The Wear OS watch AAB is built
 separately using a separate `WATCH_VERSION_CODE` reserved in the release
 record; keep separate Wear OS codes and the phone code in the release record
 and Play code history, and never upload both targets with the same code. Play
-codes are consumed permanently across the shared `dev.leptoskit.quant` listing,
-including the phone and Wear OS tracks, test tracks and uploaded-but-unreleased
+codes are consumed permanently per package listing. The phone app uses
+`com.whelmo.android`; the Wear OS watch keeps the legacy `dev.leptoskit.quant`
+package for now, so keep each package's Play Console history separate,
+including its phone or watch tracks, test tracks and uploaded-but-unreleased
 bundles. Before any Play or Wear OS upload (and before manually incrementing
-`build.json` for a phone replacement), check the Play Console history and
-record the consumed codes in the private release record. The next code must be
-positive, at most 2,100,000,000, higher than every previous code for that form
-factor, and unused across the entire listing. No Play code is recorded as
-uploaded at the 1.0 baseline; if any test or manual upload has already consumed
-a code, raise `build.json` above it manually before building and never retag an
-existing release to replace a consumed build.
+`build.json` for a phone replacement), check the Play Console history for that
+package and record the consumed codes in the private release record. The next
+code must be positive, at most 2,100,000,000, higher than every previous code
+for that form factor, and unused across that package listing. No Play code is
+recorded as uploaded at the 1.0 baseline; if any test or manual upload has
+already consumed a code, raise `build.json` above it manually before building
+and never retag an existing release to replace a consumed build.

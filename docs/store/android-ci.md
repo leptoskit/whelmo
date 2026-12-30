@@ -4,7 +4,8 @@ By default the workflow signs and verifies whelmo phone artifacts. It leaves
 the app's Gradle build and `leptoskit.toml` unchanged. In this mode it
 never calls a Google Play or Solana store API.
 [Protected phone review](#protected-phone-review) is a separate,
-disabled opt-in per store.
+disabled opt-in per store. [Solana dApp Store updates](#solana-dapp-store-updates)
+are another, for `com.whelmo.android` after its first listing.
 
 - **Google Play:** build the signed phone AAB and verify package, version, SDK
   levels, ABI, archive contents and upload certificate with the pinned
@@ -94,7 +95,7 @@ signed APK to
 
 The scripts refuse to continue if `platforms/android/app/build.gradle.kts` no
 longer carries that signing contract, the package id
-`dev.leptoskit.quant`, `minSdk = 26`, `targetSdk = 36` or `compileSdk = 36`.
+`com.whelmo.android`, `minSdk = 26`, `targetSdk = 36` or `compileSdk = 36`.
 The Solana job gives the same supported build only its isolated
 `LEPTOSKIT_SOLANA_*` values, remapped to Gradle's `LEPTOSKIT_ANDROID_*`
 inputs for that one child process; it does not reuse the Play upload key and
@@ -178,18 +179,20 @@ read the checked-in `build.json` `build` counter from the validated commit and
 require it to be a positive integer `1..2,100,000,000`; preparation and manual
 replacement increments update that file as described in the
 [release runbook](../release.md). Keep the Play code history: codes are
-consumed permanently across the shared `dev.leptoskit.quant` listing (phone and
-Wear OS, test tracks and uploaded bundles), and a replacement build must use a
-higher unused counter value. The Wear OS watch AAB is built separately with its
-own `WATCH_VERSION_CODE` reserved in the release record; keep separate Wear OS
-codes from the phone code and never retag an existing release.
+consumed permanently per package listing. The phone app's listing is
+`com.whelmo.android`; the separate Wear OS host keeps the legacy
+`dev.leptoskit.quant` package for now, so record each package's consumed codes
+and never retag an existing release. A replacement build must use a higher
+unused counter value for its listing. The Wear OS watch AAB is built separately
+with its own `WATCH_VERSION_CODE` reserved in the release record; keep separate
+Wear OS codes from the phone code.
 
 Populate these fields in the `quant` vault's `android-store` item (field labels
 must match the environment variable names Monosecret injects):
 
 | Field label | What to store | Check before first run |
 | --- | --- | --- |
-| `LEPTOSKIT_ANDROID_KEYSTORE_BASE64` | Base64 of the Play upload keystore (single base64 string; `base64 -w0 upload.jks`). | Same package `dev.leptoskit.quant` and upload identity as Play App Signing; keystore lives outside the repository. |
+| `LEPTOSKIT_ANDROID_KEYSTORE_BASE64` | Base64 of the Play upload keystore (single base64 string; `base64 -w0 upload.jks`). | Same package `com.whelmo.android` and upload identity as Play App Signing; keystore lives outside the repository. |
 | `LEPTOSKIT_ANDROID_KEYSTORE_PASSWORD` | Play upload keystore password. | Password matches the keystore; not a debug-key password. |
 | `LEPTOSKIT_ANDROID_KEY_ALIAS` | Play upload key alias. | Not `androiddebugkey`; matches the keystore entry. |
 | `LEPTOSKIT_ANDROID_KEY_PASSWORD` | Play upload key password. | Matches the alias's key entry. |
@@ -229,7 +232,7 @@ Also check:
   traversal, no signing-material filenames.
 - AAB: runs `scripts/VerifyAndroidBundle.java` with bundletool 1.18.3, which
   validates the bundle manifest and signatures, requires one verified signer
-  with the expected SHA-256 fingerprint, package `dev.leptoskit.quant`,
+  with the expected SHA-256 fingerprint, package `com.whelmo.android`,
   matching version name/versionCode, min SDK 26, target SDK 36, non-debuggable,
   `arm64-v8a` only, the expected guest container and no duplicate archive/
   guest entries; the script also binds the reported hash to the file bytes.
@@ -279,9 +282,10 @@ build publicly.** If Closed testing is unavailable or the owner cannot confirm
 the track and its limited tester list, stop. There is no fallback track.
 
 1. Complete the [listing and release gates](google-play.md) with the owner.
-   Check the existing `dev.leptoskit.quant` package, Play App Signing upload
+   Check the existing `com.whelmo.android` package, Play App Signing upload
    certificate and a higher unused `build.json` versionCode across uploaded
-   bundles and all tracks, including testing and Wear OS.
+   phone bundles and all tracks, including testing. The Wear OS host keeps
+   `dev.leptoskit.quant` and is a separate listing history; do not mix them.
 2. Leave `ANDROID_PLAY_REVIEW`, `ANDROID_PLAY_APPROVAL` and
    `ANDROID_PLAY_REQUEST_SHA256` unset in both `android-play-review` and
    `android-play-submit`. Leave the repository selector
@@ -390,7 +394,7 @@ review opt-ins and approvals are rejected.
 
 - Set `WHELMO_RELEASE_PLAN=true` and either `ANDROID_PLAY_REVIEW=true` or
   `ANDROID_SOLANA_REVIEW=true`. Before signing and again at delivery each
-  store requires a matching approved plan for `dev.leptoskit.quant`, target
+  store requires a matching approved plan for `com.whelmo.android`, target
   and platform `android`, and its own distribution. Play requires
   `google-play` and Solana requires `solana-dapp-store`. The CLI pin must
   support the selected distribution. Cross-store plans fail closed.
@@ -419,8 +423,8 @@ review opt-ins and approvals are rejected.
   again in the child before using the service account.
 
 ```text
-confirmed:play:dev.leptoskit.quant:v<VERSION>:<BUILD>:tree:<TREE>:lock:<LOCK>:<UPLOAD>:production-exists:declarations:managed-publishing-on:review-only:request:<REQUEST_SHA256>:issued:<ISSUED>:expires:<EXPIRES>
-confirmed:solana:dev.leptoskit.quant:v<VERSION>:<BUILD>:tree:<TREE>:lock:<LOCK>:<APK>:<UPLOAD>:<PLAY_APP>:<MINT>:<PUBLISHER>:<NOTES_SHA256>:eligible:first-listing:kyb:wallet-funded:spend-approved:app-nft:release-approved:public-on-approval:request:<REQUEST_SHA256>
+confirmed:play:com.whelmo.android:v<VERSION>:<BUILD>:tree:<TREE>:lock:<LOCK>:<UPLOAD>:production-exists:declarations:managed-publishing-on:review-only:request:<REQUEST_SHA256>:issued:<ISSUED>:expires:<EXPIRES>
+confirmed:solana:com.whelmo.android:v<VERSION>:<BUILD>:tree:<TREE>:lock:<LOCK>:<APK>:<UPLOAD>:<PLAY_APP>:<MINT>:<PUBLISHER>:<NOTES_SHA256>:eligible:first-listing:kyb:wallet-funded:spend-approved:app-nft:release-approved:public-on-approval:request:<REQUEST_SHA256>
 ```
 
 ### Retry and recovery
@@ -439,7 +443,7 @@ the store and owner. Never delete a claim, re-sign, re-upload, or spend again
 to clear an uncertain outcome.
 
 Play completion requires CLI success and a private SDK receipt at
-`attempted/state/dev.leptoskit.quant-production-<BUILD>.json`. Keep both
+`attempted/state/com.whelmo.android-production-<BUILD>.json`. Keep both
 directories at 0700 and the single regular receipt at 0600, owned by the
 runner. Links are forbidden. The receipt must match the package, production
 track, version, integer build and lowercase AAB SHA-256, contain a nonempty
@@ -463,6 +467,156 @@ The workflow never requests public Play rollout.
 Solana review has no equivalent manual release gate. Offline
 tests exercise these contracts with mocks, including interrupted attempts.
 They provide no evidence of live eligibility, account state or deployment.
+
+## Solana dApp Store updates
+
+**Disabled.** Only for `com.whelmo.android`, after the owner has published
+its first listing by hand or through
+[protected phone review](#protected-phone-review). An approved update spends
+from the publisher wallet and is public once the store approves it. Play is
+unaffected.
+
+Updates use `solana-kit-publisher` 0.1.5 from `pina-rs/solana_kit` commit
+`d96d82f28a328bc8f2689a87f8bd0a57297608d6`, the merge of #241 on main.
+[update.sh](../../scripts/store/android/update.sh) refuses any other version
+or revision, even with the same binary, before anything changes. Repin both
+there and in the runner lock together; the owner then approves the new lock.
+
+The pinned publisher reads a local APK of up to 256 MiB (268,435,456 bytes).
+That is its local ceiling only. It says nothing about the size the store
+accepts.
+
+### What gets submitted
+
+[classify-changes.sh](../../scripts/store/android/classify-changes.sh)
+compares the release with the confirmed shipped one.
+
+| Route | Examples | Store action |
+| --- | --- | --- |
+| `native` | `platforms/android`, crates the phone host builds, the locked crates Cargo compiles for it, the icons and splash Android draws, the Android target and `[codepush]` in `leptoskit.toml`, the Rust toolchain, `.cargo`, the CLI pin, the build script, and the build jobs' runner, Rust, Android SDK, NDK, build-tools, JDK, CLI and build steps | Update, after approval |
+| `guest` | `quant_app` and its own dependencies, `assets/app`, assets the guest loads | None |
+| `unrelated` | Docs, other CI, other platforms and services, release version bumps, desktop-only assets and locked crates, other platforms' icon tables, CI-only build steps | None |
+
+What counts follows what the Android build actually reaches:
+
+- **Locked crates.** A lock entry that no platform's edges reach from the
+  phone host is settled at once. One they do reach is native only if
+  `cargo metadata --filter-platform aarch64-linux-android --all-features`
+  from `platforms/android` compiles it, or a build script or proc macro on
+  the way pulls it in on the build machine. A macOS-only crate such as
+  `leptoskit_appkit` is not native. Only the signing job's route step asks
+  Cargo, which may download crate manifests to answer. If it cannot answer,
+  the run stops, unless another change is native anyway. The submission
+  runner never runs Cargo: for these lock entries only, it relies on the
+  signing job's native route (see [Approve each update](#approve-each-update)).
+- **Assets.** A file under `assets` reaches what names it or one of its
+  directories: a `leptoskit.toml` key, or a file whose own route applies,
+  such as the phone host or a crate it builds. Android draws
+  `[app.icons.android]`, else `[app.icons].image`, else `app.icon`, so
+  `[app.icons.macos]` and other platforms' icon tables never reach it. The
+  desktop tray icon and `assets/brand/readme.md` are not native.
+  Documentation loads nothing, and a file that nothing names reaches nothing.
+- **Build jobs.** The `build-play` and `build-solana` jobs count through the
+  signed build step. Step and job names are ignored. A checkout that only
+  sets `ref`, `fetch-depth`, `fetch-tags` or `persist-credentials` is CI
+  only. So is a step that only runs repository scripts that reach nothing
+  (the approval gates and the Monosecret and 1Password setup), a read-only
+  check, or a verifier whose `$GITHUB_ENV` exports only code that reaches
+  nothing reads, such as bundletool. Steps that set up Rust, the SDK, NDK,
+  JDK or CLI, write `$GITHUB_PATH`, or build are native, as are the job's
+  runner and environment.
+
+A path, manifest key, lock entry, build step or shipped link without a rule,
+or an asset named by a file without one, stops the run. So does a step
+nothing recognizes or an export nothing in the repository reads. Add the rule
+in the change that needs it; an unclassified change never spends.
+
+**CodePush does not reach store installs.** `[codepush]` is off and the only
+delivery path is the disabled [internal cohort](internal-codepush.md). A
+guest-only change reaches Solana dApp Store users with the next native release.
+
+On a pull request, the `check (ubuntu-latest)` job in
+[ci.yml](../../.github/workflows/ci.yml) fails a native change unless the
+pull request adds or edits a changeset whose front matter is
+`quant_app: major`, `quant_app: breaking`, or the object form with
+`bump: major`. Malformed front matter in such a pull request fails as well.
+At release a native change also needs a higher major version and, since the
+shipped release, a MonoChange release record that consumed such a changeset.
+The version alone is not proof. **Keep `check (ubuntu-latest)` required in
+the `main` ruleset**; the workflow alone cannot block a merge.
+
+### Enable it
+
+1. Keep `ANDROID_SOLANA_REVIEW` and `ANDROID_SOLANA_PRIVATE_RUNNER` unset.
+   Updates refuse to run alongside first-listing review, or for a version
+   code that review already holds.
+2. Provision the `whelmo-android-solana-submit` runner group,
+   `/mnt/whelmo-android-solana` volume and `/etc/whelmo/solana.json` lock as
+   under [provisioning](#provision-before-enabling). The lock pins
+   `publisher_bin`, `publisher_sha256`, `publisher_version` and
+   `publisher_revision`, exactly `0.1.5` and the commit above. The runner
+   also needs git, gh, jq, `mountpoint`, JDK 17 `jar`, and build-tools 36.0.0
+   `apksigner` and `aapt2`. Keep Cargo and crate registry access off it.
+   MonoSecret 0.5.4 resolves the two `quant/android-solana-review` fields
+   through [review.toml](../../scripts/store/android/review.toml).
+3. In both `android-solana` and `android-solana-submit` set
+   `ANDROID_SOLANA_UPDATE=true` and `ANDROID_SOLANA_SHIPPED` to the release
+   live on the store, `live:com.whelmo.android:v<VERSION>:<BUILD>:<COMMIT>`,
+   with the full SHA of its published tag. In `android-solana-submit`, with
+   required reviewers and deployments limited to `main`, also set
+   `ANDROID_SOLANA_APP_MINT`, `ANDROID_SOLANA_PUBLISHER` (the signing wallet),
+   `ANDROID_SOLANA_WHATS_NEW` and `ANDROID_PLAY_APP_CERT_SHA256`. Repository
+   or organization values are rejected.
+
+### Approve each update
+
+The signing job routes the release without credentials. For a native release
+its summary shows the APK SHA-256, and the protected job waits for review.
+Before approving the deployment, set `ANDROID_SOLANA_UPDATE_APPROVAL` in
+`android-solana-submit` to exactly this line. Hash the release notes as UTF-8
+with no added newline, take the lock digest of `/etc/whelmo/solana.json`,
+and use lowercase hex. Never generate the line automatically.
+
+```text
+confirmed:solana-update:com.whelmo.android:v<VERSION>:<BUILD>:<COMMIT>:shipped:v<SHIPPED_VERSION>:<SHIPPED_BUILD>:<SHIPPED_COMMIT>:apk:<APK_SHA256>:cert:<SOLANA_CERT>:mint:<MINT>:publisher:<PUBLISHER>:notes:<NOTES_SHA256>:lock:<LOCK_SHA256>:spend-approved:public-on-approval
+```
+
+The signing job also passes on a native route as its own job output,
+`native:<PACKAGE>:<SHIPPED_COMMIT>:<COMMIT>:<APK_SHA256>:<RUN_ID>`. Nothing
+else supplies it: no artifact, variable or input. Preflight and submission
+each require exactly that line for this package, shipped release, release,
+build digest and run.
+
+Before it touches the volume, the job rechecks the publication, release,
+shipped release, classification and MonoChange evidence, and the downloaded
+APK against the build digest, signer, package, version and ABI. It classifies
+every change again itself. Only lock entries that Cargo would decide take the
+signing job's route instead, and an unknown change still stops it. It also
+requires that exact approval. Only then does MonoSecret resolve the API key
+and keypair, once. The key is piped and the keypair passed on a file
+descriptor to the publisher, in an empty environment. Publisher and
+MonoSecret output is discarded: it is never logged or stored.
+
+### Retry and recovery
+
+Each version code has one slot, `solana-update-<BUILD>`, created exclusively
+just before the publisher starts and never removed. Completion needs the
+publisher's success and its strict checkpoint reporting `submitted: true` for
+the expected release. A rerun skips a completed slot. **Nothing resumes.** A
+failed, interrupted or unconfirmed attempt stops every rerun, as does a
+submission step that ran without leaving a slot. Reconcile with the Publisher
+Portal and the checkpoints under the slot's `state`. Never delete a slot,
+retry or spend again to clear an uncertain outcome.
+
+After the store publishes an update, set `ANDROID_SOLANA_SHIPPED` to that
+release in both environments. Until then the next update refuses to start.
+After reconciling a rejected or abandoned slot by hand, create `closed` in it
+to release the next version code.
+
+The mocked tests are `bash scripts/tests/test-android-solana-update.sh`; they
+need cargo, and resolve the fixture from a local registry without network. They
+show nothing about the live portal, its certificate format, the wallet or the
+runner.
 
 ## Offline tests
 

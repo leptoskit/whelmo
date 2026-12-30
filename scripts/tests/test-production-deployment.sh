@@ -402,6 +402,60 @@ for target in website relay; do
 done
 pass "both targets accept empty or terminal listings and fail closed on active, unknown, missing, malformed, multiple, or failed responses without echoing fields"
 
+# Shared production workflow: manual main-only or authenticated release call.
+guard_script=$(extract_step_run 'Require a valid target, event and release input')
+[ -n "$guard_script" ] || fail "production guard validation step is missing"
+run_guard_validation() {
+	local event=$1 target=$2 tag=$3 workflow_ref=$4 repo=${5:-leptoskit/whelmo}
+	set +e
+	OUTPUT=$(
+		EVENT_NAME="$event" WORKFLOW_REF="$workflow_ref" REPOSITORY="$repo" \
+			TARGET="$target" RELEASE_TAG="$tag" \
+			bash -euo pipefail -c "$guard_script" 2>&1
+	)
+	STATUS=$?
+	set -e
+}
+manual_ref='leptoskit/whelmo/.github/workflows/production.yml@refs/heads/main'
+release_ref='leptoskit/whelmo/.github/workflows/release.yml@refs/heads/main'
+for target in website relay; do
+	run_guard_validation workflow_dispatch "$target" '' "$manual_ref"
+	assert_status 0 "manual $target production guard"
+	run_guard_validation push "$target" 'v1.2.3' "$release_ref"
+	assert_status 0 "release $target production guard"
+done
+assert_guard_rejected() {
+	local label=$1 expected=$2
+	shift 2
+	run_guard_validation "$@"
+	[ "$STATUS" -ne 0 ] || fail "production guard accepted $label"
+	assert_contains "$OUTPUT" '::error::production request rejected' "production guard error for $label"
+	assert_contains "$OUTPUT" "$expected" "production guard message for $label"
+}
+assert_guard_rejected 'unknown target' 'unknown production target' \
+	workflow_dispatch deploy '' "$manual_ref"
+assert_guard_rejected 'manual release tag' 'does not accept a release tag' \
+	workflow_dispatch website v1.2.3 "$manual_ref"
+assert_guard_rejected 'manual release caller' 'must run production.yml on main' \
+	workflow_dispatch website '' "$release_ref"
+assert_guard_rejected 'manual off-main caller' 'must run production.yml on main' \
+	workflow_dispatch website '' 'leptoskit/whelmo/.github/workflows/production.yml@refs/heads/topic'
+assert_guard_rejected 'fork release caller' 'limited to leptoskit/whelmo' \
+	push website v1.2.3 'fork/whelmo/.github/workflows/release.yml@refs/heads/main' fork/whelmo
+assert_guard_rejected 'wrong release caller' 'must come from release.yml on main' \
+	push website v1.2.3 'leptoskit/whelmo/.github/workflows/other.yml@refs/heads/main'
+assert_guard_rejected 'release tag missing patch' 'stable vMAJOR.MINOR.PATCH tag' \
+	push website v1.2 "$release_ref"
+assert_guard_rejected 'release prerelease tag' 'stable vMAJOR.MINOR.PATCH tag' \
+	push relay v1.2.3-rc.1 "$release_ref"
+assert_guard_rejected 'multiline release tag' 'single line' \
+	push relay $'v1.2.3\n' "$release_ref"
+assert_guard_rejected 'pull request event' 'unsupported production event' \
+	pull_request website v1.2.3 "$release_ref"
+assert_guard_rejected 'workflow_call event' 'unsupported production event' \
+	workflow_call website v1.2.3 "$release_ref"
+pass "production guard accepts manual main targets and authenticated release calls and rejects unknown, off-main, non-release and malformed requests"
+
 # Workflow and documentation invariants.
 workflow=$(cat "$WORKFLOW")
 plan=$(cat "$PLAN")
@@ -409,13 +463,20 @@ install_text=$(cat "$INSTALL")
 
 for required in \
 	'workflow_dispatch:' \
+	'workflow_call:' \
 	'- website' \
 	'- relay' \
+	'Authenticated stable release tag to deploy' \
 	"github.ref != 'refs/heads/main'" \
 	"github.ref == 'refs/heads/main' && inputs.target == 'website'" \
 	"github.ref == 'refs/heads/main' && inputs.target == 'relay'" \
+	"needs.ref-guard.outputs.website == 'sign'" \
+	"needs.ref-guard.outputs.relay == 'sign'" \
 	'environment: production-website' \
 	'environment: production-relay' \
+	'scripts/release-trigger.sh check "$TARGET"' \
+	'scripts/release-trigger.sh resume website' \
+	'scripts/release-trigger.sh resume relay' \
 	"scripts/install-leptoskit-cli.sh \"\$bin_dir\"" \
 	'scripts/package-cloud-release.sh website' \
 	'scripts/package-cloud-release.sh relay' \
@@ -428,6 +489,7 @@ for required in \
 	"\${{ secrets.LEPTOSKIT_CLOUD_TOKEN }}" \
 	'permissions:' \
 	'contents: read' \
+	'actions: read' \
 	'cancel-in-progress: false'; do
 	assert_contains "$workflow" "$required" "production workflow"
 done
@@ -438,12 +500,39 @@ assert_not_contains "$workflow" 'production-secrets' "production workflow"
 assert_not_contains "$workflow" 'OP_SERVICE_ACCOUNT_TOKEN' "production workflow"
 assert_not_contains "$workflow" 'lk cloud secret' "production workflow"
 assert_not_contains "$workflow" 'contents: write' "production workflow"
+assert_not_contains "$workflow" 'actions: write' "production workflow"
+assert_not_contains "$workflow" 'continue-on-error' "production workflow"
+assert_not_contains "$workflow" 'secrets: inherit' "production workflow"
 assert_not_contains "$workflow" 'pull_request_target' "production workflow"
 assert_not_contains "$workflow" 'set -x' "production workflow"
 assert_contains "$workflow" 'actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0' "production workflow checkout pin"
-[ "$(grep -c 'persist-credentials: false' "$WORKFLOW")" -eq 2 ] || fail "checkout persist-credentials count"
+[ "$(grep -c 'persist-credentials: false' "$WORKFLOW")" -eq 3 ] || fail "checkout persist-credentials count"
 [ "$(grep -c "scripts/install-leptoskit-cli.sh \"\$bin_dir\"" "$WORKFLOW")" -eq 2 ] || fail "shared CLI install count"
 [ "$(grep -c 'secrets.LEPTOSKIT_CLOUD_TOKEN' "$WORKFLOW")" -eq 2 ] || fail "scoped token secret count"
+
+release_workflow=$(cat "$ROOT/.github/workflows/release.yml")
+[[ $(grep -Fc 'uses: ./.github/workflows/production.yml' "$ROOT/.github/workflows/release.yml") -eq 2 ]] ||
+	fail "release workflow must call shared production once per target"
+for spec in 'production-website website' 'production-relay relay'; do
+	read -r job target <<<"$spec"
+	block=$(awk -v marker="  $job:" '
+		$0 == marker { found = 1 }
+		found && /^  [^ ]/ && $0 != marker { exit }
+		found { print }
+	' "$ROOT/.github/workflows/release.yml")
+	[ -n "$block" ] || fail "release workflow is missing $job"
+	assert_contains "$block" 'needs: release' "release production job $job dependency"
+	assert_contains "$block" "if: needs.release.outputs.tag != ''" "release production job $job condition"
+	assert_contains "$block" 'uses: ./.github/workflows/production.yml' "release production job $job call"
+	assert_contains "$block" "target: $target" "release production job $job target"
+	assert_contains "$block" 'tag: ${{ needs.release.outputs.tag }}' "release production job $job tag"
+	assert_contains "$block" 'contents: read' "release production job $job contents permission"
+	assert_contains "$block" 'actions: read' "release production job $job actions permission"
+	assert_not_contains "$block" 'write' "release production job $job permission"
+	assert_not_contains "$block" 'secrets' "release production job $job secret"
+done
+assert_not_contains "$release_workflow" 'secrets: inherit' "release workflow"
+pass "release workflow trusts only authenticated release tag output and calls shared production for both targets"
 
 pin=$(cd "$ROOT" && python3 scripts/leptoskit_sdk.py version)
 [ "$pin" = '0.5.2' ] || fail "unexpected repository SDK pin: $pin"

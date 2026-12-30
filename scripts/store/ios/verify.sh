@@ -7,7 +7,7 @@ script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # shellcheck source=scripts/release-common.sh
 source "$script_dir/../../release-common.sh"
 
-BUNDLE_ID=dev.leptoskit.quant
+BUNDLE_ID=com.whelmo.app
 MINIMUM_IOS=17.0
 ALLOWED_SIGNED_ENTITLEMENTS="application-identifier com.apple.developer.team-identifier get-task-allow keychain-access-groups com.apple.developer.healthkit beta-reports-active"
 

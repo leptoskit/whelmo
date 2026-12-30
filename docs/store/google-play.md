@@ -19,14 +19,15 @@ development build at the base revision and the release gates in
 
 ## Store facts to keep on the console record
 
-- Package/application id: `dev.leptoskit.quant`
+- Package/application id: `com.whelmo.android`
 - Current version metadata: app version `1.0.0` and checked-in `build.json`
   counter (`1` at this baseline; see `leptoskit.toml`, `Cargo.toml`,
   `monochange.toml` and the generated build version properties)
 - Android min SDK 26, target/compile SDK 36
 - Packaged ABI scope: `arm64-v8a` only (`docs/deployment-plan.md:707-709`)
-- Host class: phone collector; the Wear OS watch is a separate AAB on a
-  dedicated Play track under the same listing (`docs/deployment-plan.md:651-663`)
+- Host class: phone collector; the Wear OS watch remains a separate AAB on the
+  legacy `dev.leptoskit.quant` package and separate Play listing
+  (`docs/deployment-plan.md:651-663`)
 - Category suggestion for owner confirmation: Lifestyle (not Medical; recheck
   current Play categories before submission)
 - Contact/support: public GitHub issue tracker and proposed
@@ -120,12 +121,12 @@ whelmo is open source under the Unlicense. Source, phone guide and support are a
 | Requirement | Status / action | Evidence |
 | --- | --- | --- |
 | Signed upload bundle and Play App Signing | Open. Use the protected signing-only Play AAB. Verify its checksum, package, versionCode and registered upload certificate before closed testing. | [Android store CI](android-ci.md#first-play-release-closed-testing-only) |
-| Version codes | Open. Use the checked-in `build.json` counter as the phone Android `versionCode`; keep the Play code history and ensure the value is positive, up to 2,100,000,000, higher than prior releases and unused across the shared listing (including Wear OS and test tracks). The separate Wear OS AAB uses its own reserved code; keep separate Wear OS codes in the release record and never retag an existing release. | [`release.md`](../release.md), `docs/store/android-ci.md`, `docs/deployment-plan.md` section 10 |
+| Version codes | Open. Use the checked-in `build.json` counter as the phone Android `versionCode`; keep the Play code history for `com.whelmo.android` and ensure the value is positive, up to 2,100,000,000, higher than prior releases and unused across that listing (including test tracks). The separate Wear OS AAB remains `dev.leptoskit.quant` and uses its own reserved code; keep its history separate in the release record and never retag an existing release. | [`release.md`](../release.md), `docs/store/android-ci.md`, `docs/deployment-plan.md` section 10 |
 | Bundle verification and API policy | Open. Run the pinned Leptoskit CLI, bundletool 1.18.3 verifier, and `tests/android-release.sh`; target API 36 and min SDK 26; packages are ARM64-only. | `docs/deployment-plan.md:664-716`, `platforms/android/app/build.gradle.kts:30-45` |
 | Foreground service on Android 14+ | Open. Confirm the app stays running with its collecting notification after the SDK foreground-service fix; see the release prerequisite. | `docs/deployment-plan.md:54` |
 | Device measurements and permission lifecycle | Open. Repeat emulator checks and physical-device permission/background/battery/thermal/network-loss/low-storage tests on the exact candidate; the recorded emulator pilot is on an earlier revision. | `docs/deployment-plan.md:617-628,859-891`, `docs/phone.md:494-514` |
 | 16 KB page compatibility | Open. Check generated APKs and ELF libraries before Play testing. | `docs/deployment-plan.md:718-725` |
 | Play Data Safety and health/background-location/Usage Access declarations | Open. Owner completes current console forms; map collected location, health/fitness, app activity, device/power and motion data, encryption in transit, local app-data deletion by uninstall, and separate owner deletion of delivered vault data. Revocation stops the vault accepting the phone but does not delete delivered readings. Recheck current Play policy online. | `docs/phone.md:40-58,452-481`, `platforms/android/app/src/main/AndroidManifest.xml:9-19`, `docs/deployment-plan.md:643-647` |
 | Privacy policy and support URLs | Open. Proposed store links are `https://whelmo.com/support` and `https://whelmo.com/privacy` on the purchased `whelmo.com` domain. Deploy the landing site, verify both HTTPS URLs return the intended pages, and record the verified links before submission; this draft does not claim they are already live. | `docs/deployment-plan.md` section 12, `docs/landing.md`, `crates/landing_app/src/routes/privacy.rs`, `crates/landing_app/src/routes/support.rs` |
-| Wear OS listing split | Open. The watch is a separate AAB/track and separate listing scope; do not advertise watch hardware support as part of this phone AAB until its own gates pass. | `docs/deployment-plan.md:651-663,619` |
+| Wear OS listing split | Open. The watch is a separate AAB/track and remains on the legacy `dev.leptoskit.quant` package in a separate listing scope; do not advertise watch hardware support as part of this phone AAB until its own gates pass. | `docs/deployment-plan.md:651-663,619` |
 | Solana dApp Store cross-listing | Open. The same Android package has no Solana features at this revision; see [the Solana draft](solana-dapp-store.md). Do not cross-list without store eligibility confirmation. | Repository-wide absence of Solana code |

@@ -247,7 +247,7 @@ elif command -v shasum >/dev/null 2>&1; then
 else
 	sha=$(openssl dgst -sha256 "$artifact" | awk '{print $NF}')
 fi
-pkg=${FAKE_JAVA_PACKAGE:-dev.leptoskit.quant}
+pkg=${FAKE_JAVA_PACKAGE:-com.whelmo.android}
 version=${FAKE_JAVA_VERSION:-0.1.0}
 abi=${FAKE_JAVA_ABI:-arm64-v8a}
 if [[ ${FAKE_JAVA_CERT_MISMATCH:-0} == 1 ]]; then
@@ -294,7 +294,7 @@ if [[ ${FAKE_AAPT2_FAIL:-0} == 1 ]]; then
 	echo "badging failed"
 	exit 1
 fi
-pkg=${FAKE_APK_PACKAGE:-dev.leptoskit.quant}
+pkg=${FAKE_APK_PACKAGE:-com.whelmo.android}
 code=${FAKE_APK_CODE:-123}
 version=${FAKE_APK_VERSION:-0.1.0}
 min=${FAKE_APK_MIN:-26}
@@ -434,11 +434,11 @@ while IFS= read -r line; do
 	fi
 done < <(grep -E '^[[:space:]]*(-[[:space:]]+)?uses:' "$WORKFLOW")
 [[ $uses_count -ge 8 ]] || fail "expected pinned action uses, found $uses_count"
-[[ $(grep -c 'uses: actions/checkout@' "$WORKFLOW") -eq 6 ]] || fail "expected 6 checkout steps"
-[[ $(grep -c 'persist-credentials: false' "$WORKFLOW") -eq 6 ]] || fail "checkout must disable persisted credentials"
-[[ $(grep -c 'environment: ' "$WORKFLOW") -eq 4 ]] || fail "expected four protected jobs"
-[[ $(grep -oE 'secrets\.[A-Za-z0-9_]+' "$WORKFLOW" | grep -c '^secrets\.OP_SERVICE_ACCOUNT_TOKEN$') -eq 4 ]] ||
-	fail "expected exactly four OP_SERVICE_ACCOUNT_TOKEN references"
+[[ $(grep -c 'uses: actions/checkout@' "$WORKFLOW") -eq 7 ]] || fail "expected 7 checkout steps"
+[[ $(grep -c 'persist-credentials: false' "$WORKFLOW") -eq 7 ]] || fail "checkout must disable persisted credentials"
+[[ $(grep -c 'environment: ' "$WORKFLOW") -eq 5 ]] || fail "expected five protected jobs"
+[[ $(grep -oE 'secrets\.[A-Za-z0-9_]+' "$WORKFLOW" | grep -c '^secrets\.OP_SERVICE_ACCOUNT_TOKEN$') -eq 5 ]] ||
+	fail "expected exactly five OP_SERVICE_ACCOUNT_TOKEN references"
 other_secrets=$(grep -oE 'secrets\.[A-Za-z0-9_]+' "$WORKFLOW" | grep -v '^secrets\.OP_SERVICE_ACCOUNT_TOKEN$' || true)
 [[ -z $other_secrets ]] || fail "workflow references unexpected GitHub secrets: $other_secrets"
 upload_count=$(grep -c 'uses: actions/upload-artifact@' "$WORKFLOW")
@@ -532,6 +532,46 @@ validate_block=$(awk '
 for forbidden in 'environment:' 'secrets.' 'monosecret' 'OP_SERVICE_ACCOUNT_TOKEN'; do
 	assert_not_contains "$validate_block" "$forbidden" "validate job must not receive credentials"
 done
+for setting in ANDROID_SOLANA_UPDATE ANDROID_SOLANA_SHIPPED ANDROID_SOLANA_UPDATE_APPROVAL; do
+	assert_contains "$validate_block" "vars.$setting != ''" "update settings must be protected environment variables"
+done
+# Read the whole block: an early exit would race the writer into SIGPIPE.
+route_step=$(extract_job_block build-solana | awk '
+	/^      - name: Route a Solana dApp Store update without credentials$/ { flag = 1; print; next }
+	/^      - / { flag = 0 }
+	flag { print }')
+assert_contains "$route_step" "vars.ANDROID_SOLANA_UPDATE == 'true'" "Solana updates are opt-in"
+assert_contains "$route_step" "steps.route.outputs.review == 'false'" "updates never run with first-listing review"
+assert_contains "$route_step" 'bash scripts/store/android/update.sh route' "credential-free update routing"
+for forbidden in 'secrets.' 'OP_SERVICE_ACCOUNT_TOKEN' 'monosecret'; do
+	assert_not_contains "$route_step" "$forbidden" "Solana update routing must be credential-free"
+done
+update_block=$(extract_job_block update-solana)
+# shellcheck disable=SC2016
+for required in \
+	'environment: android-solana-submit' \
+	'group: whelmo-android-solana-submit' \
+	'group: whelmo-android-solana-update' \
+	'cancel-in-progress: false' \
+	"needs.build-solana.outputs.update == 'true'" \
+	'SOLANA_UPDATE_APPROVAL: ${{ vars.ANDROID_SOLANA_UPDATE_APPROVAL }}' \
+	'BUILD_SHA256: ${{ needs.build-solana.outputs.apk_sha256 }}' \
+	'BUILD_ROUTE: ${{ needs.build-solana.outputs.update_route }}' \
+	'actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093' \
+	'bash scripts/release-trigger.sh check solana' \
+	'bash scripts/store/android/validate-release.sh' \
+	'bash scripts/store/android/update.sh preflight' \
+	"if: steps.preflight.outputs.submit == 'true'" \
+	'bash scripts/store/android/update.sh submit'; do
+	assert_contains "$update_block" "$required" "Solana update job"
+done
+[[ $(grep -c 'OP_SERVICE_ACCOUNT_TOKEN' <<<"$update_block") -eq 1 ]] || fail "only the update submission step may receive the provider token"
+# The signing job's route reaches the wallet runner only as its own job output,
+# never through an artifact, a variable or input.
+# shellcheck disable=SC2016
+assert_contains "$(extract_job_block build-solana)" 'update_route: ${{ steps.update.outputs.route }}' "the signing job exports its route"
+[[ $(grep -c 'update_route' "$WORKFLOW") -eq 2 && $(grep -c 'BUILD_ROUTE' "$WORKFLOW") -eq 1 ]] ||
+	fail "the update job's route must come only from the signing job's outputs"
 pass "workflow structure, pins, protected environments, inline guard and credential-free dry run"
 
 # ---------------------------------------------------------------------------
@@ -719,9 +759,18 @@ for job in build-play build-solana; do
 done
 pass "both build jobs verify bundletool release metadata and SHA-256 before java runs"
 
+# Root Android identity, manifest and Kotlin package agree.
+assert_file_contains "$ROOT/leptoskit.toml" 'package_id = "com.whelmo.android"' "root Android package id"
+assert_file_contains "$ROOT/platforms/android/app/build.gradle.kts" 'applicationId = "com.whelmo.android"' "Android application id"
+assert_file_contains "$ROOT/platforms/android/app/build.gradle.kts" 'namespace = "com.whelmo.android"' "Android namespace"
+assert_file_contains "$ROOT/platforms/android/app/src/main/AndroidManifest.xml" 'android:name="com.whelmo.android.MainActivity"' "Android activity identity"
+assert_file_contains "$ROOT/platforms/android/app/src/main/java/MainActivity.kt" 'package com.whelmo.android' "Android MainActivity package"
+assert_file_contains "$ROOT/platforms/android/app/src/main/java/QuantLinkPlugin.kt" 'package com.whelmo.android' "Android link plugin package"
+
 # Docs structural checks.
 doc=$(cat "$DOC")
 for required in \
+	'com.whelmo.android' \
 	'scripts/store/android/monosecret.toml' \
 	'android-play-review' \
 	'android-solana' \
@@ -1309,7 +1358,7 @@ run_verify() {
 		FAKE_APKSIGNER_LOG="$apksigner_log" \
 		FAKE_AAPT2_LOG="$aapt2_log" \
 		FAKE_JAVA_VERSION="$version" \
-		FAKE_JAVA_PACKAGE="${FAKE_JAVA_PACKAGE:-dev.leptoskit.quant}" \
+		FAKE_JAVA_PACKAGE="${FAKE_JAVA_PACKAGE:-com.whelmo.android}" \
 		FAKE_JAVA_ABI="${FAKE_JAVA_ABI:-arm64-v8a}" \
 		FAKE_JAVA_CERT_MISMATCH="${FAKE_JAVA_CERT_MISMATCH:-0}" \
 		FAKE_JAVA_BAD_SHA="${FAKE_JAVA_BAD_SHA:-0}" \
@@ -1320,7 +1369,7 @@ run_verify() {
 		FAKE_APKSIGNER_BAD_CERT="${FAKE_APKSIGNER_BAD_CERT:-0}" \
 		FAKE_APKSIGNER_MULTI="${FAKE_APKSIGNER_MULTI:-0}" \
 		FAKE_AAPT2_FAIL="${FAKE_AAPT2_FAIL:-0}" \
-		FAKE_APK_PACKAGE="${FAKE_APK_PACKAGE:-dev.leptoskit.quant}" \
+		FAKE_APK_PACKAGE="${FAKE_APK_PACKAGE:-com.whelmo.android}" \
 		FAKE_APK_CODE="${FAKE_APK_CODE:-$code}" \
 		FAKE_APK_VERSION="${FAKE_APK_VERSION:-$version}" \
 		FAKE_APK_MIN="${FAKE_APK_MIN:-26}" \
@@ -1360,7 +1409,7 @@ for scenario in package version abi cert sha tree fail; do
 			BUNDLETOOL_JAR="$BUNDLETOOL" \
 			FAKE_JAVA_LOG="$java_log" \
 			FAKE_JAVA_VERSION=0.1.0 \
-			FAKE_JAVA_PACKAGE=dev.leptoskit.quant \
+			FAKE_JAVA_PACKAGE=com.whelmo.android \
 			FAKE_JAVA_ABI=arm64-v8a \
 			FAKE_JAVA_CERT_MISMATCH=0 \
 			FAKE_JAVA_BAD_SHA=0 \
@@ -1418,7 +1467,7 @@ for scenario in cert multi no-v2 unsigned debuggable abi package code version mi
 			FAKE_APKSIGNER_CERT="$cert_b" \
 			FAKE_APKSIGNER_V2=true \
 			FAKE_APK_CODE=123 FAKE_APK_VERSION=0.1.0 FAKE_APK_MIN=26 FAKE_APK_TARGET=36 \
-			FAKE_APK_ABI=arm64-v8a FAKE_APK_PACKAGE=dev.leptoskit.quant FAKE_APK_DEBUGGABLE=0 \
+			FAKE_APK_ABI=arm64-v8a FAKE_APK_PACKAGE=com.whelmo.android FAKE_APK_DEBUGGABLE=0 \
 			bash "$VERIFY" apk "$dup" 123 0.1.0 "$cert_b"
 	else
 		run_env \
@@ -1432,7 +1481,7 @@ for scenario in cert multi no-v2 unsigned debuggable abi package code version mi
 			FAKE_APK_MIN=26 \
 			FAKE_APK_TARGET=36 \
 			FAKE_APK_ABI=arm64-v8a \
-			FAKE_APK_PACKAGE=dev.leptoskit.quant \
+			FAKE_APK_PACKAGE=com.whelmo.android \
 			FAKE_APK_DEBUGGABLE=0 \
 			"${extra[@]}" \
 			bash "$VERIFY" apk "$apk_file" 123 0.1.0 "$cert_b"
@@ -1481,7 +1530,7 @@ build_env_common=(
 	FAKE_APKSIGNER_LOG="$apksigner_log"
 	FAKE_AAPT2_LOG="$aapt2_log"
 	FAKE_JAVA_VERSION=0.1.0
-	FAKE_JAVA_PACKAGE=dev.leptoskit.quant
+	FAKE_JAVA_PACKAGE=com.whelmo.android
 	FAKE_JAVA_ABI=arm64-v8a
 	FAKE_JAVA_ACTUAL_CERT="$cert_a"
 	FAKE_JAVA_CERT_MISMATCH=0
@@ -1497,7 +1546,7 @@ build_env_common=(
 	FAKE_APK_MIN=26
 	FAKE_APK_TARGET=36
 	FAKE_APK_ABI=arm64-v8a
-	FAKE_APK_PACKAGE=dev.leptoskit.quant
+	FAKE_APK_PACKAGE=com.whelmo.android
 	FAKE_APK_DEBUGGABLE=0
 	FAKE_AAPT2_FAIL=0
 )
@@ -1736,7 +1785,7 @@ assert_file_contains "$play_stage/SHA256SUMS" "quant-0.1.0-123.aab" "Play checks
 	fail "Play stage has unexpected packaged files"
 jq -e --arg sha "$(sha_of "$play_stage/quant-0.1.0-123.aab")" '
 	.schema == 1 and
-	.package == "dev.leptoskit.quant" and
+	.package == "com.whelmo.android" and
 	.app_version == "0.1.0" and
 	.version_code == 123 and
 	.artifact == "quant-0.1.0-123.aab" and
@@ -1755,7 +1804,7 @@ run_env "${build_env_common[@]}" bash "$PACKAGE" solana "$solana_stage"
 assert_status 0 "package Solana artifact"
 jq -e --arg sha "$(sha_of "$solana_stage/quant-0.1.0-123.apk")" '
 	.schema == 1 and
-	.package == "dev.leptoskit.quant" and
+	.package == "com.whelmo.android" and
 	.app_version == "0.1.0" and
 	.version_code == 123 and
 	.artifact == "quant-0.1.0-123.apk" and

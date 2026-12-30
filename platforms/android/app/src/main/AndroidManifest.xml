@@ -17,7 +17,7 @@
       alone: a restored copy would be a second device claiming to be the first.
     -->
     <application android:label="whelmo" android:theme="@style/LeptosKitTheme" android:enableOnBackInvokedCallback="true" android:allowBackup="false" android:fullBackupContent="false" android:dataExtractionRules="@xml/data_extraction_rules">
-        <activity android:name="dev.leptoskit.quant.MainActivity" android:exported="true" android:launchMode="singleTop" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize" android:resizeableActivity="true">
+        <activity android:name="com.whelmo.android.MainActivity" android:exported="true" android:launchMode="singleTop" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize" android:resizeableActivity="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>

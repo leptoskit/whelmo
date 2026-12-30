@@ -210,8 +210,8 @@ jobs:
           set -euo pipefail
           scripts/build-ios.sh simulator
           # Use a separate app container and keychain identity for UI tests.
-          sed -i '' 's/dev\.leptoskit\.quant/dev.leptoskit.quant.uitest/g' .leptoskit/ios/Host.xcodeproj/project.pbxproj
-          /usr/libexec/PlistBuddy -c 'Set :CFBundleIdentifier dev.leptoskit.quant.uitest' .leptoskit/ios/Info.plist
+          sed -i '' 's/com\.whelmo\.app/com.whelmo.app.uitest/g' .leptoskit/ios/Host.xcodeproj/project.pbxproj
+          /usr/libexec/PlistBuddy -c 'Set :CFBundleIdentifier com.whelmo.app.uitest' .leptoskit/ios/Info.plist
           simulator=$(python3 - <<'PY'
           import json
           import re

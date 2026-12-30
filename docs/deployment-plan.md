@@ -19,11 +19,15 @@ migration. In particular:
   and `Quant-notary.zip`. The user-facing app name and display name are whelmo;
   the bundle file itself stays `Quant.app`. The Linux and Windows windows are
   still built as `quant` and `quant.exe`, after `[app].name`.
-- **Identifiers and paths:** `dev.leptoskit.quant` (including `.preview`,
-  `.uitest` and `.daemon`), `leptoskit.toml`'s `[app].name = "quant"`,
-  `quant.db`, repository and crate directories such as `quant/` and
-  `crates/quant_*`, `/tmp/quant-<uid>`, `~/Library/Application Support/Quant`,
-  `%LOCALAPPDATA%\Quant`, and the existing `Quant Audio` Drive backup folder.
+- **Identifiers and paths:** Desktop and watch targets keep
+  `dev.leptoskit.quant` (including `.preview`, `.daemon`, `.watchkitapp` and
+  `group.dev.leptoskit.quant`), while the iOS phone app uses `com.whelmo.app`
+  (including `.uitest` and `.link` suffixes) and the Android phone app uses
+  `com.whelmo.android`. Also `leptoskit.toml`'s `[app].name = "quant"`,
+  `quant.db`, repository and crate
+  directories such as `quant/` and `crates/quant_*`, `/tmp/quant-<uid>`,
+  `~/Library/Application Support/Quant`, `%LOCALAPPDATA%\Quant`, and the
+  existing `Quant Audio` Drive backup folder.
 - **Protocols, configuration and operations:** `quant://` links, `QUANT_*`
   environment variables, `X-Quant-Web`, `QUANT-SIG-*` and `x-quant-*` headers,
   CLI profiles, `quant-*` service labels and MCP tool names, 1Password vault or
@@ -45,8 +49,11 @@ that held `quant`, run `whelmo service install` once
 Cloud project `quant` and its `quant-ifiok.leptoskit.dev` hostname
 keep their legacy names. Do not rename the legacy identifiers above as part of
 brand copy: existing installs, vaults, links, credentials and deployed
-resources depend on them. Historical release and verification evidence stays
-recorded under the Quant name.
+resources depend on them. The iOS (`com.whelmo.app`) and Android
+(`com.whelmo.android`) identities are explicit exceptions; existing installs
+under the legacy phone package names cannot upgrade in place and need a fresh
+store listing or install. Historical
+release and verification evidence stays recorded under the Quant name.
 
 ## 1. Release scope and order
 
@@ -57,8 +64,8 @@ recorded under the Quant name.
 | `desktop` | Signed macOS app plus the `whelmo` CLI/daemon | Local install, owner pilot, then signed public distribution after packaging gates pass. |
 | `desktop-preview` | whelmo Preview macOS app (`dev.leptoskit.quant.preview`) with labelled synthetic data and no vault service or Touch ID plugin | Local design review and screenshots only. See the [preview guide](ui-preview.md). |
 | `web` | Product browser frontend and local owner gateway | Loopback development builds. Distribution follows the web gate in section 10. |
-| `android` | Debug APK in CI. A signed phone AAB is the Play upload candidate. | Development builds on the owner's own phone only ([guide](phone.md)). No release until the Android gates in section 10 pass. |
-| `ios` | Unsigned device build of the phone app (collector incl. HealthKit, BLE, WatchConnectivity; optional Vault/Ask companion) | Development builds in the simulator or on the owner's own iPhone only ([guide](phone.md)). No release until the iOS gates in section 10 pass. |
+| `android` | Debug APK in CI (`com.whelmo.android`). A signed phone AAB is the Play upload candidate. | Development builds on the owner's own phone only ([guide](phone.md)). No release until the Android gates in section 10 pass. |
+| `ios` | Unsigned device build of the phone app (`com.whelmo.app`; collector incl. HealthKit, BLE, WatchConnectivity; optional Vault/Ask companion) | Development builds in the simulator or on the owner's own iPhone only ([guide](phone.md)). No release until the iOS gates in section 10 pass. |
 | `wearos` | Debug watch APK in CI. A separate signed Wear OS AAB is the Play upload candidate. | Development builds only ([wearables guide](wearables.md)). No release until watch hardware, battery, thermal, and store gates in section 10 pass. |
 | `watchos` | Unsigned Apple Watch app with WidgetKit extension ([Xcode host](../platforms/watchos/README.md)) | Development packages. Distribution requires the signed-app and watch hardware gates in section 10. |
 | `harmonyos` / `harmonyos-watch` | Experimental HarmonyOS phone/tablet and Huawei Watch HAP (`platforms/harmonyos`) | Experimental development builds only ([wearables guide](wearables.md)). No release until HarmonyOS SDK/device gates in section 10 pass. |
@@ -158,7 +165,8 @@ uploaded Apple iOS/macOS 1.0 build 1 is recorded as version `1.0.0` with
 [release.yml](../.github/workflows/release.yml) prepares the MonoChange PR
 and dispatches CI on the PR branch with its exact head SHA. Confirm the
 dispatched checks passed on that head before merging. Only the verified
-merge on main publishes and calls the protected signing workflows.
+merge on main publishes and calls the protected signing workflows and the
+shared production deployment workflow.
 Each platform queues signing by SHA separately from manual runs.
 Record the PR, CI run, release and per-job results,
 and follow [release recovery](release.md#verification-and-recovery) for retries.
@@ -777,7 +785,9 @@ iOS 17.0 or earlier. Verify the same minimum on signed release artifacts and
 exercise the app on the oldest supported iOS version before distribution.
 
 The existing Apple shared iOS/macOS record is `6848247378`. It accepted the
-app name `whelmo` exactly, and the iOS and macOS drafts are manual release.
+app name `whelmo` exactly; the iOS app uses bundle id `com.whelmo.app` and the
+macOS app keeps `dev.leptoskit.quant`. The iOS and macOS drafts are manual
+release.
 Only the explicit iOS handoff can submit for review. It cannot release the app.
 The uploaded Apple iOS/macOS 1.0 build 1 is the baseline exception recorded as version `1.0.0` with
 `build.json` `{"build": 1}`; replacements must manually increment the counter
@@ -799,21 +809,22 @@ current platform/store requirements when that release is implemented.
 
 ### Android and Wear OS bundle verification
 
-Both hosts use `dev.leptoskit.quant` and belong under one Play listing.
-Use the mobile track for the phone AAB and the dedicated Wear OS track
-for the watch AAB.
+The phone app uses `com.whelmo.android`; the Wear OS watch keeps the legacy
+`dev.leptoskit.quant` package and needs a separately named Play listing until
+it is migrated. Use the mobile track for the phone AAB and the dedicated Wear
+OS track for the watch AAB.
 Reserve each code in the release record before building. The phone Android
 workflow and scripts use the checked-in `build.json` counter as `versionCode`;
 that counter never resets and follows the manual replacement rules in
 [the release runbook](release.md). The Wear OS watch AAB is built separately
 and uses a separate reserved `WATCH_VERSION_CODE` in the release record, never
 the same code as the phone. A code must be positive, at most 2,100,000,000,
-higher than the previous releases for its form factor, and unused across the
-entire listing, including test tracks and the other form factor. Keep the Play
-code history across phone and Wear OS, document separate Wear OS codes in the
-release record, and increment `build.json` manually only when the phone or a
-replacement needs a fresh code. Never retag an existing release. The local
-verifier checks the bundle against the checked-in or recorded code.
+higher than the previous releases for its form factor, and unused across that
+package's listing, including test tracks. Keep the Play code history per
+package, document separate Wear OS codes in the release record, and increment
+`build.json` manually only when the phone or a replacement needs a fresh code.
+Never retag an existing release. The local verifier checks the bundle against
+the checked-in or recorded code.
 [Dedicated Play tracks](https://support.google.com/googleplay/android-developer/answer/13295490),
 [Wear OS packaging](https://developer.android.com/training/wearables/packaging),
 [Android version codes](https://developer.android.com/studio/publish/versioning).
@@ -898,6 +909,13 @@ only. Stop unless the closed track, limited owner-approved testers and absence
 of Production or unrelated changes are confirmed. Never promote publicly.
 Track review and tester availability separately in Publishing overview and
 the closed track. Neither counts as a published production release.
+
+[Solana dApp Store updates](store/android-ci.md#solana-dapp-store-updates) are
+a separate disabled opt-in for `com.whelmo.android` after its first listing.
+They submit only native Android changes since the owner-confirmed shipped
+release, once, after an exact owner approval of the APK, notes, mint, wallet
+spend and public release. Keep `check (ubuntu-latest)` required, and confirm
+the new shipped release only after the store publishes it.
 
 Later protected Play review requires independently verified published
 production history and fresh owner approval valid for at most seven days.
@@ -1193,11 +1211,12 @@ The check starts no update. An eligible guest can load only on a later cold star
 - [ ] Public claims/downloads match released platform capabilities.
 - [ ] Observation outcome and operational handover recorded.
 
-Before automating production promotion, extend the release workflow with
-explicit target/environment selection, candidate validation, artifact
-build and retention, staging verification, promotion by digest/package hash,
-and an evidence record. Reuse the current target checks; do not conflate a
-successful CI run with an already deployed release.
+The Cloud website and relay deploy from the authenticated MonoChange release
+output through the shared production workflow, which verifies the exact
+released SHA before and after environment approval. Store promotion remains
+separate behind the store workflows, owner approvals, private evidence and
+rollout gates above. Do not conflate a successful CI run with an already
+deployed release.
 
 ## 12. LeptosKit Cloud
 
@@ -1247,13 +1266,27 @@ one `production` environment with `dialect = "sqlite"` and scale 1 to 1.
 
 ### Production deployment workflows
 
-`.github/workflows/production.yml` is a manual, main-only `workflow_dispatch`
-workflow with independent `website` and `relay` targets. Its `ref-guard` job
-rejects any ref other than `refs/heads/main`; both deployment jobs also require
-`github.ref == 'refs/heads/main'`. Restrict each GitHub environment to `main`
-and add required reviewers there as defense in depth. The two projects and
-their environments stay separate: do not share a deploy token between
-`production-website` and `production-relay`.
+`.github/workflows/production.yml` is the shared, main-only deployment path
+for independent `website` and `relay` targets. Manual `workflow_dispatch`
+deployments remain available one target at a time on `refs/heads/main`;
+`release.yml` calls the same workflow with `workflow_call` for both targets
+only after the release job outputs an authenticated published stable tag and
+successful release result. Its `ref-guard` job rejects any ref other than
+`refs/heads/main`, unknown targets, unsupported events, manual release-tag
+input and non-release callers. On the release path it requires
+`leptoskit/whelmo`, `release.yml` on main, a stable tag and
+`scripts/release-trigger.sh check <target>` to verify the published release
+author, state, run marker and exact tag SHA; the protected job repeats the
+check with `resume` after approval and also requires GitHub's latest stable
+release metadata to name this release and exact commit, so a superseded older
+deployment rerun fails before packaging or deploy while unrelated main commits
+without a newer release remain allowed. Both deployment jobs also require
+`github.ref == 'refs/heads/main'`; release calls run only when the target's
+preflight decision is deploy. Ordinary pushes, pull requests and failed or
+unauthenticated publications cannot deploy. Restrict each GitHub environment
+to `main` and add required reviewers there as defense in depth. The two
+projects and their environments stay separate: do not share a deploy token
+between `production-website` and `production-relay`.
 
 | Target | Project and Cloud command | Isolated export | Data and runtime | GitHub environment |
 | --- | --- | --- | --- | --- |
@@ -1262,7 +1295,10 @@ their environments stay separate: do not share a deploy token between
 
 Both targets export only files from `git archive` at the checked-out commit, so
 local edits, untracked files and credentials cannot enter the build context.
-Both jobs install the same pinned CLI release through
+Release calls check out the exact released `github.sha` and verify the input
+tag resolves to it, so main moving while an approval waits cannot change the
+deployed revision. Manual dispatch deploys the exact selected main commit
+without a release tag. Both jobs install the same pinned CLI release through
 `scripts/install-leptoskit-cli.sh`: it reads the SDK pin with
 `python3 scripts/leptoskit_sdk.py version`, requires that pin to match the
 pinned CLI release URL and SHA-256 (`0.5.2`, verified before extracting the
@@ -1274,19 +1310,27 @@ Before submitting each deployment, the final deploy step queries
 `lk cloud deployments --project <slug> --environment production --json` and
 refuses if any deployment is `queued`, `building`, `migrating` or
 `rolling_out`, including deployments submitted outside this workflow. The
-GitHub concurrency group only serializes workflow runs of the same target; it
-cannot see external Cloud deployments, so the preflight is required. The
-`LEPTOSKIT_CLOUD_TOKEN` for each project is injected only into that final
-inline deploy step for the preflight and `lk cloud deploy`; it never appears in
-source, command-line arguments, logs or the upload archive, and no repository
-script runs with the token. Do not add invite credentials to secrets,
-variables or environment.
+GitHub concurrency group `production-${{ inputs.target }}` with
+`cancel-in-progress: false` serializes manual and release workflow runs of the
+same target; it cannot see external Cloud deployments, so the preflight is
+required. On a rerun of the originating release run, each target checks prior
+job conclusions: a target whose `deploy website` or `deploy relay` job already
+succeeded is skipped, while a missing or failed target deploys only if it is
+still the current stable app release; replaying an already successful target
+job directly fails at the post-approval recheck.
+Failures remain visible as failed jobs and never fall back to another target
+or revision. The `LEPTOSKIT_CLOUD_TOKEN` for each project is injected only
+into that final inline deploy step for the preflight and `lk cloud deploy`; it
+never appears in source, command-line arguments, logs or the upload archive,
+and no repository script runs with the token. Do not add invite credentials to
+secrets, variables or environment.
 
 The workflow selects existing projects by slug, so `quant` and `quant-relay`
 do not require a committed `[cloud].project` value. Provision or link those
-projects once before dispatching a production deployment. No credential-sync
-environment, 1Password read, runtime secret sync or automatic rotation is
-configured by this repository today.
+projects once before dispatching a manual production deployment or publishing
+a release that calls the production workflow. No credential-sync environment,
+1Password read, runtime secret sync or automatic rotation is configured by
+this repository today.
 
 ### Website custom domain
 

@@ -27,7 +27,8 @@ import org.w3c.dom.Element;
 import org.w3c.dom.Node;
 
 class VerifyAndroidBundle {
-    private static final String PACKAGE = "dev.leptoskit.quant";
+    private static final String PHONE_PACKAGE = "com.whelmo.android";
+    private static final String WEAR_PACKAGE = "dev.leptoskit.quant";
     private static final String ANDROID = "http://schemas.android.com/apk/res/android";
     private static final String WATCH_FEATURE = "android.hardware.type.watch";
     private static final String STANDALONE = "com.google.android.wearable.standalone";
@@ -75,7 +76,7 @@ class VerifyAndroidBundle {
             System.out.printf(
                     "Verified %s AAB: package=%s version=%s code=%s minSdk=%d targetSdk=36 debuggable=false abi=%s guest=app.wasm%n"
                     + "certificateSHA256=%s%nartifactSHA256=%s%n",
-                    args[0], PACKAGE, versionName, args[2], watch ? 30 : 26, ABI, fingerprint,
+                    args[0], packageId(watch), versionName, args[2], watch ? 30 : 26, ABI, fingerprint,
                     HEX.formatHex(digest.digest()));
         } catch (Exception e) {
             System.err.println("Bundle verification failed: " + e.getMessage());
@@ -192,12 +193,16 @@ class VerifyAndroidBundle {
         return output;
     }
 
+    private static String packageId(boolean watch) {
+        return watch ? WEAR_PACKAGE : PHONE_PACKAGE;
+    }
+
     private static String verifyManifest(byte[] xml, boolean watch, String versionCode) throws Exception {
         var factory = DocumentBuilderFactory.newInstance();
         factory.setNamespaceAware(true);
         factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
         Element root = factory.newDocumentBuilder().parse(new ByteArrayInputStream(xml)).getDocumentElement();
-        require(root.getTagName().equals("manifest") && root.getAttribute("package").equals(PACKAGE),
+        require(root.getTagName().equals("manifest") && root.getAttribute("package").equals(packageId(watch)),
                 "Unexpected package ID");
         require(attr(root, "versionCode").equals(versionCode) && attr(root, "versionCodeMajor").isEmpty(),
                 "Unexpected versionCode");
@@ -220,7 +225,7 @@ class VerifyAndroidBundle {
                     "Wear OS requires the watch hardware feature");
             require(standalone != null && attr(standalone, "value").equals("true"),
                     "Wear OS must declare standalone=true");
-            String namespace = PACKAGE + ".wearos.";
+            String namespace = WEAR_PACKAGE + ".wearos.";
             require(child(application, "activity", namespace + "MainActivity") != null, "Missing watch activity");
             verifyWatchService(application, namespace + "TileService", "BIND_TILE_PROVIDER",
                     "androidx.wear.tiles.action.BIND_TILE_PROVIDER");
@@ -229,7 +234,7 @@ class VerifyAndroidBundle {
             verifyComplicationMetadata(complication);
         } else {
             require(feature == null && standalone == null, "Phone bundle declares Wear OS targeting");
-            Element activity = child(application, "activity", PACKAGE + ".MainActivity");
+            Element activity = child(application, "activity", PHONE_PACKAGE + ".MainActivity");
             require(activity != null, "Missing phone activity");
             require(enabled(activity) && attr(activity, "exported").equals("true"),
                     "Phone enrollment activity must be enabled and exported");

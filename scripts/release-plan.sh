@@ -20,16 +20,19 @@ case "$target" in
 ios)
 	platform=ios
 	distribution=app-store
+	app_id=com.whelmo.app
 	[[ $# == 1 || ($# == 3 && $2 == app-store) ]] || exit 1
 	;;
 android)
 	platform=android
 	distribution=${2-google-play}
+	app_id=com.whelmo.android
 	[[ $distribution == google-play || $distribution == solana-dapp-store ]] || exit 1
 	;;
 desktop)
 	platform=macos
 	distribution=${2-direct}
+	app_id=dev.leptoskit.quant
 	[[ $distribution == direct || $distribution == mac-app-store ]] || exit 1
 	;;
 *) exit 1 ;;
@@ -45,8 +48,8 @@ if (($# < 3)); then
 	input=$(mktemp)
 	trap 'rm -f "$input"' EXIT
 	jq -n --arg target "$target" --arg platform "$platform" --arg distribution "$distribution" \
-		--arg commit "$GITHUB_SHA" --arg version "$version" --argjson build "$build" '
-		{app_id:"dev.leptoskit.quant", $target, $platform, $distribution, intent:"bootstrap",
+		--arg app_id "$app_id" --arg commit "$GITHUB_SHA" --arg version "$version" --argjson build "$build" '
+		{app_id:$app_id, $target, $platform, $distribution, intent:"bootstrap",
 			candidate:{$commit, $version, $build}, shipped:null}' >"$input"
 	lk release plan --input "$input" | jq -es --slurpfile request "$input" '
 		length == 1 and (.[0] |
@@ -84,7 +87,7 @@ check_digest "$input" "$STORE_REQUEST_SHA256"
 # Check release identity and containment here. The pinned planner owns the
 # native/guest compatibility policy and decides how to treat unknown evidence.
 jq -es --arg target "$target" --arg platform "$platform" --arg distribution "$distribution" \
-	--arg commit "tree:$tree" --arg version "$version" --argjson build "$build" '
+	--arg app_id "$app_id" --arg commit "tree:$tree" --arg version "$version" --argjson build "$build" '
 	def evidence:
 		.evidence == null or (.evidence |
 			keys == ["path","sha256"] and
@@ -93,7 +96,7 @@ jq -es --arg target "$target" --arg platform "$platform" --arg distribution "$di
 	def ancestor: (.commit | test("\\A[a-f0-9]{40}\\z")) and evidence;
 	length == 1 and (.[0] |
 		(keys - ["app_id","target","platform","distribution","intent","candidate","shipped","previous"] == []) and
-		.app_id == "dev.leptoskit.quant" and .target == $target and .platform == $platform and
+		.app_id == $app_id and .target == $target and .platform == $platform and
 		.distribution == $distribution and .candidate == {$commit,$version,$build} and has("shipped") and
 		if .intent == "bootstrap" then .shipped == null and .previous == null
 		else
