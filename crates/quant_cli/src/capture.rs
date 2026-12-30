@@ -1,4 +1,4 @@
-//! `quant capture`: settings and permissions for capture on this machine.
+//! `whelmo capture`: settings and permissions for capture on this machine.
 
 use anyhow::Context;
 use anyhow::Result;
@@ -12,7 +12,7 @@ use serde_json::json;
 use crate::Ctx;
 use crate::print;
 
-/// `quant capture` actions. Changing or reading vault settings needs the
+/// `whelmo capture` actions. Changing or reading vault settings needs the
 /// passphrase.
 #[derive(Subcommand)]
 pub enum CaptureAction {
@@ -30,7 +30,7 @@ pub enum CaptureAction {
 		/// Key, click, and scroll counts (never content).
 		#[arg(long, value_enum)]
 		input: Option<Toggle>,
-		/// The older speech source, separate from `quant capture listen`,
+		/// The older speech source, separate from `whelmo capture listen`,
 		/// which replaces it.
 		#[arg(long, value_enum)]
 		audio: Option<Toggle>,
@@ -83,7 +83,7 @@ pub enum CaptureAction {
 	/// Apple Speech is used for saved clips, uploaded ambient audio, and the
 	/// `words` and `everything` listening modes.
 	/// Run this in a terminal in your Mac login session using the same
-	/// installed quant executable as the daemon. macOS prompts if it has no
+	/// installed whelmo executable as the daemon. macOS prompts if it has no
 	/// decision yet. It then transcribes a sentence made by the Mac's own
 	/// voice, to show that it works. This action needs no vault or daemon
 	/// connection and records no audio.
@@ -142,7 +142,7 @@ pub enum Ocr {
 	Accurate,
 }
 
-/// Run a `quant capture` action.
+/// Run a `whelmo capture` action.
 pub async fn run(cx: &Ctx, action: CaptureAction) -> Result<()> {
 	match action {
 		CaptureAction::Show => {
@@ -308,7 +308,7 @@ fn authorize_speech() -> Result<()> {
 
 	anyhow::ensure!(
 		std::io::stdin().is_terminal(),
-		"Run `quant capture authorize-speech` in a terminal in your Mac login session"
+		"Run `whelmo capture authorize-speech` in a terminal in your Mac login session"
 	);
 	quant_capture_macos::authorize_speech().map_err(anyhow::Error::msg)?;
 	println!("macOS reports Speech Recognition is authorized for this invocation.");

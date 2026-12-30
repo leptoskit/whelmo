@@ -1,9 +1,9 @@
-//! The background service on Windows: `quantd` at every login.
+//! The background service on Windows: `whelmod` at every login.
 //!
 //! Windows starts what the current user's `Run` key names when they sign
-//! in, with no administrator rights needed. The value starts `quantd`, the
+//! in, with no administrator rights needed. The value starts `whelmod`, the
 //! daemon built without a console window, and its log goes to
-//! `logs\quantd.log` in the vault. Whether it runs is read from the lock the
+//! `logs\whelmod.log` in the vault. Whether it runs is read from the lock the
 //! daemon holds beside the vault.
 
 use std::path::Path;
@@ -23,38 +23,38 @@ const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 const RUN_VALUE: &str = "Quant";
 
 pub(super) fn run(paths: &VaultPaths, action: &Action, exe: &Path) -> Result<()> {
-	let quantd = plain(&exe.with_file_name("quantd.exe"));
+	let whelmod = plain(&exe.with_file_name("whelmod.exe"));
 	match action {
 		Action::Install { tcp } => {
 			if !paths.exists() {
 				bail!(
-					"no vault at {}; run `quant init` first",
+					"no vault at {}; run `whelmo init` first",
 					paths.root.display()
 				);
 			}
-			if !quantd.is_file() {
+			if !whelmod.is_file() {
 				bail!(
 					"{} is missing; install both programs with `cargo install --path \
 					 crates/quant_cli`",
-					quantd.display()
+					whelmod.display()
 				);
 			}
 			let logs = paths.root.join("logs");
 			std::fs::create_dir_all(&logs)?;
 			let command =
-				super::windows_run_command(&quantd, &paths.root, &logs.join("quantd.log"), *tcp);
+				super::windows_run_command(&whelmod, &paths.root, &logs.join("whelmod.log"), *tcp);
 			let key = windows_registry::CURRENT_USER
 				.create(RUN_KEY)
 				.context("could not open the sign-in programs key")?;
 			key.set_string(RUN_VALUE, &command)
 				.context("could not add whelmo to the sign-in programs")?;
 			stop(paths);
-			let mut start = Command::new(&quantd);
+			let mut start = Command::new(&whelmod);
 			start
 				.arg("--vault")
 				.arg(&paths.root)
 				.arg("--log-file")
-				.arg(logs.join("quantd.log"));
+				.arg(logs.join("whelmod.log"));
 			if let Some(address) = tcp {
 				start.arg("--tcp").arg(address.to_string());
 			}
@@ -63,9 +63,9 @@ pub(super) fn run(paths: &VaultPaths, action: &Action, exe: &Path) -> Result<()>
 				.stdout(Stdio::null())
 				.stderr(Stdio::null())
 				.spawn()
-				.with_context(|| format!("could not start {}", quantd.display()))?;
+				.with_context(|| format!("could not start {}", whelmod.display()))?;
 			println!("Installed whelmo; the daemon starts now and at every sign-in.");
-			println!("Its log is {}.", logs.join("quantd.log").display());
+			println!("Its log is {}.", logs.join("whelmod.log").display());
 			let missing = tools_missing();
 			if !missing.is_empty() {
 				println!("Capture on Windows also needs:");
@@ -74,7 +74,7 @@ pub(super) fn run(paths: &VaultPaths, action: &Action, exe: &Path) -> Result<()>
 				}
 				println!(
 					"Install ffmpeg (for example `winget install Gyan.FFmpeg`), open a new \
-					 terminal, and run `quant service install` again."
+					 terminal, and run `whelmo service install` again."
 				);
 			}
 		}
@@ -101,7 +101,7 @@ pub(super) fn run(paths: &VaultPaths, action: &Action, exe: &Path) -> Result<()>
 			}
 			println!(
 				"log: {}",
-				paths.root.join("logs").join("quantd.log").display()
+				paths.root.join("logs").join("whelmod.log").display()
 			);
 		}
 	}
@@ -118,7 +118,7 @@ fn plain(path: &Path) -> std::path::PathBuf {
 	}
 }
 
-/// Stop the vault's `quantd`, if one runs: the process that holds the
+/// Stop the vault's `whelmod`, if one runs: the process that holds the
 /// vault's lock, as its `.pid` file names it. The vault's writes are atomic,
 /// so a stop at any moment loses at most the minute of sound not yet stored.
 fn stop(paths: &VaultPaths) {

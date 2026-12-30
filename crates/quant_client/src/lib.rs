@@ -42,6 +42,8 @@ use quant_api::ClientView;
 use quant_api::CompanionAgent;
 use quant_api::CompanionAnswer;
 use quant_api::CompanionMessageId;
+use quant_api::CompanionMessageReceipt;
+use quant_api::CompanionMessageReceiptRequest;
 use quant_api::CompanionMessageView;
 use quant_api::CompanionSend;
 use quant_api::Context;
@@ -191,7 +193,7 @@ impl Endpoint {
 	}
 }
 
-/// A `quant://link?…` pairing link, as `quant link` prints it.
+/// A `quant://link?…` pairing link, as `whelmo link` prints it.
 fn parse_link(text: &str, shaped: bool) -> Result<Endpoint, String> {
 	if !shaped {
 		return Err("not a quant:// link".into());
@@ -232,7 +234,7 @@ pub enum ClientError {
 		error: ApiError,
 	},
 	/// The daemon could not be reached.
-	#[error("cannot reach quantd at {endpoint}: {source}")]
+	#[error("cannot reach whelmod at {endpoint}: {source}")]
 	Unreachable {
 		/// Where we tried.
 		endpoint: String,
@@ -246,7 +248,7 @@ pub enum ClientError {
 	#[error("decode: {0}")]
 	Decode(#[from] serde_json::Error),
 	/// This client has not paired yet.
-	#[error("this identity has not paired with a vault; run `quant pair` first")]
+	#[error("this identity has not paired with a vault; run `whelmo pair` first")]
 	NotPaired,
 }
 
@@ -736,6 +738,47 @@ impl Client {
 			&no_purpose(),
 		)
 		.await
+	}
+
+	/// Check whether this companion's submission was stored, without sending
+	/// it again. Any error, including an unsupported route or missing receipt,
+	/// leaves the outcome unresolved.
+	pub async fn companion_message_receipt(&self, dedupe: &str) -> Result<CompanionMessageReceipt> {
+		let request = CompanionMessageReceiptRequest {
+			dedupe: dedupe.to_owned(),
+		};
+		let result = self
+			.signed::<_, CompanionMessageReceipt>(
+				Method::POST,
+				routes::COMPANION_MESSAGE_RECEIPT,
+				Some(&request),
+				&no_purpose(),
+			)
+			.await;
+		// An older server or intermediary may return an arbitrary error body.
+		// Never surface it or a decoder diagnostic containing echoed input.
+		match result {
+			Ok(receipt) if Some(receipt.requester) == self.identity.client => Ok(receipt),
+			Ok(_) | Err(ClientError::Decode(_)) => {
+				Err(ClientError::Http("invalid message receipt".into()))
+			}
+			Err(ClientError::Api { status, mut error }) => {
+				if !matches!(
+					error.code.as_str(),
+					"invalid"
+						| "not_found"
+						| "unauthenticated"
+						| "forbidden"
+						| "rate_limited"
+						| "internal"
+				) {
+					error.code = "http".into();
+				}
+				error.message = "message receipt unavailable".into();
+				Err(ClientError::Api { status, error })
+			}
+			Err(error) => Err(error),
+		}
 	}
 
 	/// This companion's own submissions and their actual replies, newest

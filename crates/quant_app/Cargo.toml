@@ -133,9 +133,11 @@ zeroize = { workspace = true, optional = true }
 [dev-dependencies]
 leptoskit_testing = { workspace = true }
 quant_widgets = { workspace = true }
+toml = "1.2"
 
 [build-dependencies]
 leptoskit_build = { workspace = true }
+toml = "1.2"
 
 [lints]
 workspace = true

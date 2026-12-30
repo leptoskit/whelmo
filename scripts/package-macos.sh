@@ -58,17 +58,17 @@ verify_entitlements() {
 
 verify_bundle() {
   local app=$1 contents=$1/Contents info=$1/Contents/Info.plist
-  local host=$contents/MacOS/App quant=$contents/MacOS/quant
+  local host=$contents/MacOS/App cli=$contents/MacOS/whelmo
   local guest=$contents/Resources/app.wasm
   local extension=$contents/PlugIns/Widgets.appex
   local widgets=$extension/Contents/MacOS/Widgets
   local arch item kind version purpose key
   local daemon_plist=$scratch/daemon.plist
 
-  for item in "$info" "$guest" "$host" "$quant" "$extension/Contents/Info.plist" "$widgets"; do
+  for item in "$info" "$guest" "$host" "$cli" "$extension/Contents/Info.plist" "$widgets"; do
     [[ -s $item && -f $item && ! -L $item ]] || die "missing bundle file $item"
   done
-  [[ -x $host && -x $quant && -x $widgets ]] || die "App, quant and Widgets must be executable"
+  [[ -x $host && -x $cli && -x $widgets ]] || die "App, whelmo and Widgets must be executable"
   [[ "$(file -b "$guest")" == WebAssembly* ]] || die "app.wasm must be a WebAssembly guest"
   expect_plist "$info" CFBundleIdentifier string "$app_id"
   expect_plist "$info" CFBundleExecutable string App
@@ -87,27 +87,27 @@ verify_bundle() {
 
   arch=$(lipo -archs "$host")
   [[ $arch == arm64 || $arch == x86_64 ]] || die "unsupported app architecture: $arch"
-  [[ "$(lipo -archs "$quant")" == "$arch" ]] || die "App and quant must target the same architecture"
+  [[ "$(lipo -archs "$cli")" == "$arch" ]] || die "App and whelmo must target the same architecture"
   [[ "$(lipo -archs "$widgets")" == "$arch" ]] || die "App and Widgets must target the same architecture"
 
   # This bundle has three Mach-O files. New executable code needs its own signing policy.
   find "$contents" -type f -print0 > "$scratch/files"
   while IFS= read -r -d '' item; do
-    [[ $item == "$host" || $item == "$quant" || $item == "$widgets" || $item == "$guest" ]] && continue
+    [[ $item == "$host" || $item == "$cli" || $item == "$widgets" || $item == "$guest" ]] && continue
     kind=$(file -b "$item")
     [[ ! -x $item && $kind != Mach-O* ]] || die "unexpected executable code: $item"
   done < "$scratch/files"
 
   codesign --verify --deep --strict --verbose=2 "$app"
   verify_code "$app" "$app_id"
-  verify_code "$quant" "$daemon_id"
+  verify_code "$cli" "$daemon_id"
   verify_code "$extension" "$widgets_id"
   # macOS starts a widget only in the App Sandbox, in a development build too.
   verify_entitlements "$extension" "$platform_dir/Widgets.entitlements"
 
-  xcrun segedit "$quant" -extract __TEXT __info_plist "$daemon_plist"
+  xcrun segedit "$cli" -extract __TEXT __info_plist "$daemon_plist"
   expect_plist "$daemon_plist" CFBundleIdentifier string "$daemon_id"
-  expect_plist "$daemon_plist" CFBundleExecutable string quant
+  expect_plist "$daemon_plist" CFBundleExecutable string whelmo
   expect_plist "$daemon_plist" CFBundleName string whelmo
   expect_plist "$daemon_plist" CFBundleShortVersionString string "$version"
   expect_plist "$daemon_plist" CFBundleVersion string "$version"
@@ -118,15 +118,15 @@ verify_bundle() {
 
   if [[ $mode == release ]]; then
     verify_entitlements "$app" "$scratch/App.entitlements"
-    verify_entitlements "$quant" "$platform_dir/Daemon.entitlements"
+    verify_entitlements "$cli" "$platform_dir/Daemon.entitlements"
     security cms -D -i "$contents/embedded.provisionprofile" -o "$scratch/profile.plist"
     expect_plist "$scratch/profile.plist" ProvisionsAllDevices bool true
     expect_plist "$scratch/profile.plist" 'Entitlements.com\.apple\.application-identifier' string "$team_id.$app_id"
     expect_plist "$scratch/profile.plist" 'Entitlements.com\.apple\.developer\.team-identifier' string "$team_id"
   else
-    [[ "$("$quant" --version)" == "quant $version" ]] || die "quant --version does not match the bundle"
+    [[ "$("$cli" --version)" == "whelmo $version" ]] || die "whelmo --version does not match the bundle"
   fi
-  echo "Verified $mode Quant.app, quant and Widgets ($arch, $version)"
+  echo "Verified $mode Quant.app, whelmo and Widgets ($arch, $version)"
 }
 
 mode=${1:-}
@@ -137,7 +137,7 @@ case $mode:$# in
     [[ $team_id =~ ^[A-Z0-9]{10}$ ]] || die "expected the release Apple Team ID"
     output=$4
     ;;
-  *) die "usage: $0 dev STAGED_APP QUANT_BINARY OUTPUT-dev.zip | release TEAM_ID SIGNED_Quant.app OUTPUT.zip" ;;
+  *) die "usage: $0 dev STAGED_APP WHELMO_BINARY OUTPUT-dev.zip | release TEAM_ID SIGNED_Quant.app OUTPUT.zip" ;;
 esac
 [[ $output == *.zip && ! -e $output && ! -L $output ]] || die "expected a new .zip path"
 [[ $output == /* ]] || output="./$output"
@@ -146,14 +146,14 @@ trap 'rm -rf "$scratch"' EXIT
 
 if [[ $mode == dev ]]; then
   [[ $output == *-dev.zip ]] || die "use an output name ending in -dev.zip"
-  [[ -d $2/Contents/MacOS && -f $3 && -x $3 ]] || die "expected Leptoskit App.app and quant binary"
+  [[ -d $2/Contents/MacOS && -f $3 && -x $3 ]] || die "expected Leptoskit App.app and whelmo binary"
   [[ ! -e $2/Contents/embedded.provisionprofile ]] || die "development input includes a provisioning profile"
   app=$scratch/Quant.app
   ditto "$2" "$app"
   [[ ! -L $app/Contents && ! -L $app/Contents/MacOS ]] || die "expected a standard app bundle"
-  [[ ! -e $app/Contents/MacOS/quant && ! -L $app/Contents/MacOS/quant ]] || die "staged app already contains quant"
-  cp "$3" "$app/Contents/MacOS/quant"
-  codesign --force --sign - --identifier "$daemon_id" "$app/Contents/MacOS/quant"
+  [[ ! -e $app/Contents/MacOS/whelmo && ! -L $app/Contents/MacOS/whelmo ]] || die "staged app already contains whelmo"
+  cp "$3" "$app/Contents/MacOS/whelmo"
+  codesign --force --sign - --identifier "$daemon_id" "$app/Contents/MacOS/whelmo"
   codesign --force --sign - "$app"
 else
   [[ $output != *-dev.zip ]] || die "release archive cannot use a development name"

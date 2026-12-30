@@ -17,9 +17,9 @@ fi
 
 destination=$1
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-expected_version=0.5.1
-release_url=https://github.com/leptoskit/leptoskit/releases/download/v0.5.1/leptoskit-x86_64-unknown-linux-musl-v0.5.1.tar.gz
-release_sha256=436c4c0e5c511fc51cf9bb742703c5672de77754ed1ab204b417b64f3664d36f
+expected_version=0.5.2
+release_url=https://github.com/leptoskit/leptoskit/releases/download/v0.5.2/leptoskit-x86_64-unknown-linux-musl-v0.5.2.tar.gz
+release_sha256=2596a88f88cd434d5bed6408b0700a2a5ead84c65d40504611248bdc3a8e2cc1
 
 version=$(cd "$repo" && python3 scripts/leptoskit_sdk.py version)
 if [ "$version" != "$expected_version" ]; then

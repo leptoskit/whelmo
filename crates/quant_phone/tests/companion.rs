@@ -1,4 +1,4 @@
-//! Integration tests for the opt-in phone companion against a live `quantd`:
+//! Integration tests for the opt-in phone companion against a live `whelmod`:
 //! - pinned write-only collector scopes vs separate companion capabilities
 //! - stats-only, ask-only, and explicit owner-approved capability changes on
 //!   one companion identity
@@ -699,7 +699,7 @@ async fn stats_only_ask_only_and_explicit_capability_changes_share_one_companion
 	assert_eq!(pending.stats.access, StatsAccess::NotRequested);
 	assert_eq!(
 		pending.ask.approve.as_deref(),
-		Some(format!("quant approve {code} --scope companion:write").as_str())
+		Some(format!("whelmo approve {code} --scope companion:write").as_str())
 	);
 
 	// Approve Ask-only.
@@ -744,7 +744,7 @@ async fn stats_only_ask_only_and_explicit_capability_changes_share_one_companion
 	assert_eq!(change.code, code);
 	assert_eq!(
 		change.approve,
-		format!("quant approve {code} --scope '*:summary' --scope companion:write")
+		format!("whelmo approve {code} --scope '*:summary' --scope companion:write")
 	);
 
 	// Owner approves narrowed read scope + companion:write on the same code.
@@ -787,7 +787,7 @@ async fn stats_only_ask_only_and_explicit_capability_changes_share_one_companion
 		.expect("capability update");
 	assert_eq!(
 		preserved.approve,
-		format!("quant approve {code} --scope apps:summary --scope companion:write")
+		format!("whelmo approve {code} --scope apps:summary --scope companion:write")
 	);
 
 	// Collector stays write-only and keeps queuing/delivering throughout.

@@ -52,12 +52,12 @@ jobs:
           ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - uses: monochange/actions/setup-monochange@ccbebc99a2fe6bd95eddfc07f6f8b2b0b385dc5a # CLI 0.26.0
+      - uses: monochange/actions/setup-monochange@2f87f22e513c4f1012ebeccf9f3e7f7121ed1336 # v0.13.0
       - name: Prepare the private quant_app release
         id: prepare
         run: |
           set -euo pipefail
-          test "$(monochange --version)" = 'monochange 0.26.0'
+          test "$(monochange --version)" = 'monochange 0.27.1'
           monochange prepare
           bash scripts/tests/test-release-sync.sh
           # A queued run must never roll the release branch back.
@@ -185,3 +185,25 @@ jobs:
     with:
       tag: ${{ needs.release.outputs.tag }}
       target: ${{ matrix.target }}
+
+  production-website:
+    needs: release
+    if: needs.release.outputs.tag != ''
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/production.yml
+    with:
+      target: website
+      tag: ${{ needs.release.outputs.tag }}
+
+  production-relay:
+    needs: release
+    if: needs.release.outputs.tag != ''
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/production.yml
+    with:
+      target: relay
+      tag: ${{ needs.release.outputs.tag }}

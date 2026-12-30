@@ -1,4 +1,4 @@
-//! `quantd`, the Quant daemon.
+//! `whelmod`, the Quant daemon.
 //!
 //! It holds the unlocked vault, runs capture sources, and serves the API in
 //! [`quant_api`] on a Unix socket only the owner's account can open. Clients
@@ -186,6 +186,10 @@ pub fn router(state: Arc<State>) -> Router {
 			get(companion::sent).post(companion::send),
 		)
 		.route(routes::COMPANION_MESSAGE, get(companion::message))
+		.route(
+			routes::COMPANION_MESSAGE_RECEIPT,
+			post(companion::message_receipt),
+		)
 		.route(routes::INBOX, get(companion::inbox))
 		.route(routes::INBOX_ANSWER, post(companion::answer))
 		.route(routes::OWNER_QUESTIONS, post(questions::owner_list))
@@ -277,7 +281,7 @@ pub async fn serve_socket(
 		if tokio::net::UnixStream::connect(path).await.is_ok() {
 			return Err(std::io::Error::new(
 				std::io::ErrorKind::AddrInUse,
-				format!("another quantd is already serving {}", path.display()),
+				format!("another whelmod is already serving {}", path.display()),
 			));
 		}
 		std::fs::remove_file(path)?;
@@ -321,14 +325,14 @@ pub fn claim(socket: &Path) -> std::io::Result<std::fs::File> {
 		.open(socket.with_extension("lock"))?;
 	match lock.try_lock() {
 		Ok(()) => {
-			// Which process holds it, for `quant service` to stop on Windows.
+			// Which process holds it, for `whelmo service` to stop on Windows.
 			let _ = std::fs::write(socket.with_extension("pid"), std::process::id().to_string());
 			Ok(lock)
 		}
 		Err(std::fs::TryLockError::WouldBlock) => {
 			Err(std::io::Error::new(
 				std::io::ErrorKind::AddrInUse,
-				format!("another quantd is already serving {}", socket.display()),
+				format!("another whelmod is already serving {}", socket.display()),
 			))
 		}
 		Err(std::fs::TryLockError::Error(error)) => Err(error),

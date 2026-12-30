@@ -1,7 +1,7 @@
 # The whelmo relay
 
 A small server that lets phones, sensor bridges, and MCP servers reach
-`quant daemon` from anywhere, while seeing only TLS bytes. It joins two
+`whelmo daemon` from anywhere, while seeing only TLS bytes. It joins two
 WebSockets — one the daemon keeps open, one a client opens — and copies
 binary frames between them. TLS runs end to end, from the client to the
 daemon, inside that pipe.
@@ -124,15 +124,15 @@ an invite. Unknown values fail startup instead of falling back to open.
 On the owner's machine:
 
 ```sh
-quant relay set wss://relay.example.com        # asks for the passphrase; audited
-quant relay set wss://relay.example.com --invite my-code   # on gated relays
-quant relay status
+whelmo relay set wss://relay.example.com        # asks for the passphrase; audited
+whelmo relay set wss://relay.example.com --invite my-code   # on gated relays
+whelmo relay status
 ```
 
-`quantd` notices the setting (restart it, or wait for its listener to
+`whelmod` notices the setting (restart it, or wait for its listener to
 reconnect) and keeps a connection open to `wss://<relay>/v1/listen`,
-reconnecting with backoff and pinging every 30 s; `quant daemon --no-relay`
-holds off. `quant link` then prints a link carrying the relay and the
+reconnecting with backoff and pinging every 30 s; `whelmo daemon --no-relay`
+holds off. `whelmo link` then prints a link carrying the relay and the
 daemon's rendezvous id:
 
 ```

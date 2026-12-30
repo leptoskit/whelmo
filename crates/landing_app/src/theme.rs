@@ -55,6 +55,9 @@ const CORAL: Tone = Tone {
 	dark: Rgba::new(0xff, 0x8a, 0x6b, 0xff),
 };
 
+/// A deeper coral for error text on paper, with at least 4.5:1 contrast.
+const PAPER_ERROR: Rgba = Rgba::new(0xb8, 0x3a, 0x1a, 0xff);
+
 /// Violet at a third of its strength, for fills.
 const WASH: Tone = Tone {
 	light: Rgba::new(0x5b, 0x4c, 0xf5, 0x4d),
@@ -79,6 +82,7 @@ const PAPER_PALETTE: Palette = Palette {
 	ink: PAPER_INK,
 	paper: PAPER,
 	muted_ink: Rgba::new(0x1f, 0x1d, 0x1a, 0x99),
+	error: PAPER_ERROR,
 	marker: PAPER_MARKER,
 	accent: PAPER_MARKER,
 	active: PAPER_MARKER,
@@ -90,6 +94,7 @@ const CHALK_PALETTE: Palette = Palette {
 	ink: CHALK_INK,
 	paper: CHALK,
 	muted_ink: Rgba::new(0xf2, 0xef, 0xe6, 0x99),
+	error: CORAL.dark,
 	marker: CHALK_MARKER,
 	accent: CHALK_MARKER,
 	active: CHALK_MARKER,

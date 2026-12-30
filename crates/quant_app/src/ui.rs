@@ -964,14 +964,14 @@ fn link_card(link: &Link, daemon: Option<&str>) -> Element {
 		Link::Unreachable { reason } => {
 			(
 				"whelmo isn't running".to_owned(),
-				format!("Start it with `quant service install` or `quant daemon`. ({reason})"),
+				format!("Start it with `whelmo service install` or `whelmo daemon`. ({reason})"),
 			)
 		}
 		Link::Pending { code } => {
 			(
 				format!("Waiting for approval · {code}"),
 				format!(
-					"Run `quant approve {code}` in a terminal, or unlock and approve “whelmo \
+					"Run `whelmo approve {code}` in a terminal, or unlock and approve “whelmo \
 					 desktop” under Agents."
 				),
 			)
@@ -5047,7 +5047,7 @@ mod tests {
 		tester.tap(&Finder::test_id("tab-Devices")).unwrap();
 		tester.tap(&Finder::test_id("connect-phone")).unwrap();
 		let generation = state.phone_generation();
-		let next = "Run `quant service install --tcp 0.0.0.0:7717`, then try again.";
+		let next = "Run `whelmo service install --tcp 0.0.0.0:7717`, then try again.";
 		finish_phone_link(
 			state.phone,
 			&state.phone_generation,

@@ -58,9 +58,9 @@ or [iPhone](phone.md#run-it-on-an-iphone-or-in-the-simulator).
 2. On your computer, compare a day with the phone's own health app:
 
    ```sh
-   quant series health.steps --from -7d --bucket 86400
-   quant series health.heart_rate --from -24h --bucket 3600
-   quant time health.sleep --by stage --from -24h
+   whelmo series health.steps --from -7d --bucket 86400
+   whelmo series health.heart_rate --from -24h --bucket 3600
+   whelmo time health.sleep --by stage --from -24h
    ```
 
    Steps count each walk once, so a day should come close to
@@ -72,7 +72,7 @@ or [iPhone](phone.md#run-it-on-an-iphone-or-in-the-simulator).
 5. Ask your agent: "What was my resting heart rate this week?" It needs
    `health:summary`, as in the [quick start](../readme.md).
 
-If a number is off, `quant overview` lists each source's stream with its
+If a number is off, `whelmo overview` lists each source's stream with its
 sample count, which shows which one is missing or doubled.
 
 ## Huawei devices

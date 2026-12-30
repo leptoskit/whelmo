@@ -64,7 +64,7 @@ const TOPICS: [(&str, &[&str]); 7] = [
 		&[
 			"Every request, refusal, owner action and pairing is written to a hash-chained audit \
 			 log: who acted, the shape of the request, and how much was served, never the data \
-			 itself. Each entry includes the previous entry's hash; quant audit checks those \
+			 itself. Each entry includes the previous entry's hash; whelmo audit checks those \
 			 links for inconsistencies.",
 		],
 	),

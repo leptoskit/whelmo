@@ -1,13 +1,13 @@
 //! The pairing link: how a phone learns the address, the pinned
 //! fingerprint, and the relay parameters.
 //!
-//! `quant link` prints `quant://link?addr=…&fp=…&vault=…`, and adds
+//! `whelmo link` prints `quant://link?addr=…&fp=…&vault=…`, and adds
 //! `relay=…&rid=…` when the daemon reaches a relay. Clients parse the whole
 //! thing here so the query syntax has one definition.
 
 use crate::key::valid_rid;
 
-/// The port `quant daemon --tcp` listens on unless told otherwise.
+/// The port `whelmo daemon --tcp` listens on unless told otherwise.
 pub const DEFAULT_PORT: u16 = 7717;
 
 /// What a pairing link says.
@@ -83,7 +83,7 @@ impl Link {
 		}
 	}
 
-	/// The `quant://link?…` URL this link names. `quant link` prints it and
+	/// The `quant://link?…` URL this link names. `whelmo link` prints it and
 	/// the desktop window shows it, so both come from this one writer.
 	pub fn to_url(&self) -> String {
 		let mut query: Vec<String> = Vec::with_capacity(5);

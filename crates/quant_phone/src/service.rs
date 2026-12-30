@@ -8,6 +8,7 @@ use std::task::Context;
 use std::task::Poll;
 use std::thread::JoinHandle;
 
+use leptoskit_bridge::Bridge;
 use leptoskit_bridge::Bytes;
 use leptoskit_bridge::CallId;
 use leptoskit_bridge::Error;
@@ -80,18 +81,16 @@ struct Service {
 }
 
 impl Service {
-	fn send(&self, job: Job, ticket: Option<u64>) {
-		let _ = self.jobs.send(Request { job, ticket });
+	fn send(&self, job: Job, ticket: Option<u64>) -> Result<(), Error> {
+		self.jobs
+			.send(Request { job, ticket })
+			.map_err(|_| Error::Native)
 	}
 
 	/// Take this capability's calls and cancellations; pass on the rest.
 	/// Returns whether any call was answered on the spot.
-	fn admit(
-		&mut self,
-		host: &mut WasmHost<HeadlessBackend>,
-		work: &mut ServiceWork,
-	) -> Result<bool, Error> {
-		while let Some(call) = host.plugins().next_cancelled() {
+	fn admit(&mut self, bridge: &mut Bridge, work: &mut ServiceWork) -> Result<bool, Error> {
+		while let Some(call) = bridge.next_cancelled() {
 			let before = self.watchers.len() + self.commands.len();
 			self.watchers.retain(|(id, _)| *id != call);
 			self.commands.retain(|_, id| *id != call);
@@ -100,9 +99,9 @@ impl Service {
 			}
 		}
 		let mut answered = false;
-		while let Some(call) = host.plugins().next_request() {
+		while let Some(call) = bridge.next_request() {
 			if call.plugin == self.plugin {
-				answered |= self.call(host, &call)?;
+				answered |= self.call(bridge, &call)?;
 			} else {
 				work.requests.push(call);
 			}
@@ -111,7 +110,7 @@ impl Service {
 	}
 
 	/// Route one call. Returns whether it was answered on the spot.
-	fn call(&mut self, host: &mut WasmHost<HeadlessBackend>, call: &Call) -> Result<bool, Error> {
+	fn call(&mut self, bridge: &mut Bridge, call: &Call) -> Result<bool, Error> {
 		match call.method.0 {
 			phone::WATCH => {
 				let seen = call
@@ -124,13 +123,15 @@ impl Service {
 			}
 			phone::COMMAND => {
 				let Ok(command) = serde_json::from_slice::<Command>(&call.payload) else {
-					host.plugins()
-						.complete(call.id, Err(Error::InvalidArgument))?;
+					bridge.complete(call.id, Err(Error::InvalidArgument))?;
 					return Ok(true);
 				};
 				self.next_ticket += 1;
+				if let Err(error) = self.send(Job::Command(command), Some(self.next_ticket)) {
+					bridge.complete(call.id, Err(error))?;
+					return Ok(true);
+				}
 				self.commands.insert(self.next_ticket, call.id);
-				self.send(Job::Command(command), Some(self.next_ticket));
 				Ok(false)
 			}
 			phone::READING => {
@@ -138,27 +139,49 @@ impl Service {
 				// call; the plugin replies inside it are decoded by the
 				// worker, off the guest's thread.
 				if Reading::decode(&call.payload).is_none() {
-					host.plugins()
-						.complete(call.id, Err(Error::InvalidArgument))?;
+					bridge.complete(call.id, Err(Error::InvalidArgument))?;
 					return Ok(true);
 				}
-				self.send(Job::Reading(call.payload.to_vec()), None);
-				reply(host, call.id, &Reply::ok())?;
+				match self.send(Job::Reading(call.payload.to_vec()), None) {
+					Ok(()) => reply(bridge, call.id, &Reply::ok())?,
+					Err(error) => bridge.complete(call.id, Err(error))?,
+				}
 				Ok(true)
 			}
 			_ => {
-				host.plugins()
-					.complete(call.id, Err(Error::InvalidArgument))?;
+				bridge.complete(call.id, Err(Error::InvalidArgument))?;
 				Ok(true)
 			}
 		}
 	}
 
-	/// Answer every watch that has not seen the current snapshot.
-	fn answer_watchers(&mut self, host: &mut WasmHost<HeadlessBackend>) -> Result<bool, Error> {
+	/// A worker can exit after accepting a command. Its exit wakes this poll
+	/// even when there is no snapshot change or command reply.
+	fn answer_pending(&mut self, bridge: &mut Bridge) -> Result<bool, Error> {
+		let replies = self.shared.take_replies();
+		if self.jobs.is_closed() {
+			let pending = !self.commands.is_empty() || !self.watchers.is_empty();
+			for (_, call) in self.commands.drain() {
+				bridge.complete(call, Err(Error::Native))?;
+			}
+			for (call, _) in self.watchers.drain(..) {
+				bridge.complete(call, Err(Error::Native))?;
+			}
+			return Ok(pending);
+		}
+		let mut answered = false;
+		for (ticket, answer) in replies {
+			if let Some(call) = self.commands.remove(&ticket) {
+				reply(bridge, call, &answer)?;
+				answered = true;
+			}
+		}
+		if let Some(snapshot) = self.shared.snapshot_since(self.snapshot.version) {
+			self.snapshot = snapshot;
+		}
 		let version = self.snapshot.version;
 		if !self.watchers.iter().any(|(_, seen)| *seen != version) {
-			return Ok(false);
+			return Ok(answered);
 		}
 		let bytes = Bytes::from(serde_json::to_vec(&self.snapshot).map_err(|_| Error::Native)?);
 		let (ready, waiting): (Vec<_>, Vec<_>) = self
@@ -167,15 +190,15 @@ impl Service {
 			.partition(|(_, seen)| *seen != version);
 		self.watchers = waiting;
 		for (call, _) in ready {
-			host.plugins().complete(call, Ok(bytes.clone()))?;
+			bridge.complete(call, Ok(bytes.clone()))?;
 		}
 		Ok(true)
 	}
 }
 
-fn reply(host: &mut WasmHost<HeadlessBackend>, call: CallId, reply: &Reply) -> Result<(), Error> {
+fn reply(bridge: &mut Bridge, call: CallId, reply: &Reply) -> Result<(), Error> {
 	let bytes = serde_json::to_vec(reply).map_err(|_| Error::Native)?;
-	host.plugins().complete(call, Ok(Bytes::from(bytes)))
+	bridge.complete(call, Ok(Bytes::from(bytes)))
 }
 
 impl AppService for Service {
@@ -188,28 +211,20 @@ impl AppService for Service {
 		if std::mem::take(&mut self.woken) {
 			// The platform's background wake: deliver what is waiting, even
 			// when the screen's own timer is not running.
-			self.send(Job::Wake, None);
+			// No caller waits on a wake. A closed queue is handled below.
+			let _ = self.send(Job::Wake, None);
 		}
 		let mut work = ServiceWork::default();
-		let mut answered = self.admit(host, &mut work)?;
-		for (ticket, answer) in self.shared.take_replies() {
-			if let Some(call) = self.commands.remove(&ticket) {
-				reply(host, call, &answer)?;
-				answered = true;
-			}
-		}
-		if let Some(snapshot) = self.shared.snapshot_since(self.snapshot.version) {
-			self.snapshot = snapshot;
-		}
-		answered |= self.answer_watchers(host)?;
-
 		// Waking runs the guest's tasks, which ask again at once (the next
 		// watch). Take those calls now: left in the queue, they would reach
 		// the platform's router, which does not know this capability.
-		while answered {
+		loop {
+			let mut answered = self.admit(host.plugins(), &mut work)?;
+			answered |= self.answer_pending(host.plugins())?;
+			if !answered {
+				break;
+			}
 			host.wake_plugins().map_err(|_| Error::Native)?;
-			answered = self.admit(host, &mut work)?;
-			answered |= self.answer_watchers(host)?;
 		}
 		Ok(work)
 	}
@@ -238,5 +253,85 @@ impl AppService for Service {
 			}
 			Poll::Ready(Ok(()))
 		}))
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn enqueue_is_not_a_checkpoint_and_worker_exit_fails_outstanding_and_new_calls() {
+		let mut bridge = Bridge::default();
+		let methods = [
+			MethodId(phone::COMMAND),
+			MethodId(phone::READING),
+			MethodId(phone::WATCH),
+		];
+		let plugin = bridge.register(phone::SERVICE, methods).unwrap();
+		for method in methods {
+			bridge.grant(plugin, method, true).unwrap();
+		}
+		// Hold the receiver ourselves so nothing can race the simulated exit.
+		let (jobs, mut queue) = tokio::sync::mpsc::unbounded_channel();
+		let mut service = Service {
+			shared: Arc::new(Shared::default()),
+			jobs,
+			thread: std::thread::spawn(|| {}),
+			plugin,
+			watchers: Vec::new(),
+			commands: HashMap::new(),
+			next_ticket: 0,
+			snapshot: Snapshot::default(),
+			woken: false,
+		};
+		let reading = Bytes::from(Reading::Location(&[0; 8]).encode().unwrap());
+		let checkpoint = Bytes::from_static(br#""persistence_checkpoint""#);
+		let mut work = ServiceWork::default();
+		let frame = bridge
+			.submit(plugin, MethodId(phone::READING), reading.clone())
+			.unwrap();
+		let check = bridge
+			.submit(plugin, MethodId(phone::COMMAND), checkpoint.clone())
+			.unwrap();
+		let watch = bridge
+			.submit(plugin, MethodId(phone::WATCH), Bytes::new())
+			.unwrap();
+		assert!(service.admit(&mut bridge, &mut work).unwrap());
+		let queued = bridge.take_result(frame).unwrap().unwrap().unwrap();
+		assert_eq!(
+			serde_json::from_slice::<Reply>(&queued).unwrap(),
+			Reply::ok()
+		);
+		assert!(matches!(
+			queue.try_recv().unwrap(),
+			Request {
+				job: Job::Reading(_),
+				ticket: None
+			}
+		));
+		assert!(matches!(
+			queue.try_recv().unwrap(),
+			Request {
+				job: Job::Command(Command::PersistenceCheckpoint),
+				ticket: Some(1)
+			}
+		));
+		assert!(!service.answer_pending(&mut bridge).unwrap());
+		assert!(bridge.take_result(check).unwrap().is_none());
+
+		drop(queue);
+		assert!(service.answer_pending(&mut bridge).unwrap());
+		for id in [check, watch] {
+			assert_eq!(bridge.take_result(id).unwrap(), Some(Err(Error::Native)));
+		}
+		assert!(!service.answer_pending(&mut bridge).unwrap());
+		for (method, payload) in [(phone::COMMAND, checkpoint), (phone::READING, reading)] {
+			let id = bridge.submit(plugin, MethodId(method), payload).unwrap();
+			assert!(service.admit(&mut bridge, &mut work).unwrap());
+			assert_eq!(bridge.take_result(id).unwrap(), Some(Err(Error::Native)));
+		}
+		assert!(service.commands.is_empty());
+		service.thread.join().unwrap();
 	}
 }

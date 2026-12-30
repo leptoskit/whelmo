@@ -99,6 +99,14 @@ impl Spool {
 		})
 	}
 
+	/// Count rows in the open database without consulting or updating the
+	/// cache. Compare with [`Self::pending`] only while writes and drains are
+	/// idle.
+	pub fn pending_from_store(&self) -> Result<Pending, StoreError> {
+		let (records, batches) = self.store.backlog_counts()?;
+		Ok(Pending { records, batches })
+	}
+
 	/// How each capture source is doing.
 	pub fn sources(&self) -> BTreeMap<String, SourceStatus> {
 		self.status

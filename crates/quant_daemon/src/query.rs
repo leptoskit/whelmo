@@ -563,8 +563,8 @@ async fn records_or_search(
 			SearchMode::Similar => {
 				let space = space.ok_or_else(|| {
 					Error::Invalid(
-						"similarity search needs an embedding endpoint; configure one with `quant \
-						 learn set`"
+						"similarity search needs an embedding endpoint; configure one with \
+						 `whelmo learn set`"
 							.into(),
 					)
 				})?;

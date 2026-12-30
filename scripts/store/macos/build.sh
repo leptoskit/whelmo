@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build Quant's desktop app and quant CLI/daemon from a clean commit without any
+# Build Quant's desktop app and whelmo CLI/daemon from a clean commit without any
 # signing or notarization credentials.
 #   unsigned: manual CI dry run; builds, checks the unsigned bundle, packages and
 #             verifies an ad-hoc development ZIP in a private temporary directory.
@@ -162,7 +162,7 @@ trap 'rm -rf "$scratch"' EXIT INT TERM
 # Start from fresh outputs so neither stale SDK output nor a stale CLI can slip
 # into the unsigned dry run or the protected signing step.
 rm -rf "$repo/.leptoskit/macos"
-rm -f "$repo/target/release/quant"
+rm -f "$repo/target/release/whelmo"
 
 if ! (
 	cd "$repo"
@@ -172,16 +172,16 @@ if ! (
 fi
 if ! (
 	cd "$repo"
-	cargo build --locked --release -p quant_cli --bin quant
+	cargo build --locked --release -p quant_cli --bin whelmo
 ) >"$scratch/cli.log" 2>&1; then
-	fail "quant CLI release build failed; raw build output was not echoed"
+	fail "whelmo CLI release build failed; raw build output was not echoed"
 fi
 
 app="$repo/.leptoskit/macos/App.app"
-cli="$repo/target/release/quant"
+cli="$repo/target/release/whelmo"
 [ -d "$app" ] && [ ! -L "$app" ] || fail "desktop release app was not written to .leptoskit/macos/App.app"
 [ -f "$cli" ] && [ -x "$cli" ] && [ ! -L "$cli" ] ||
-	fail "quant CLI release binary was not written to target/release/quant"
+	fail "whelmo CLI release binary was not written to target/release/whelmo"
 
 bash "$script_dir/verify.sh" \
 	--mode unsigned \

@@ -343,6 +343,143 @@ async fn a_message_flows_from_selection_to_pickup_to_reply() {
 }
 
 #[tokio::test]
+async fn companion_receipt_is_requester_only_and_contains_only_ids() {
+	let h = start().await;
+	let phone = h
+		.paired("Phone", ClientKind::Device, approve(&["companion:write"]))
+		.await;
+	let other = h
+		.paired("Other", ClientKind::App, approve(&["companion:write"]))
+		.await;
+	let agent = h
+		.paired("Agent", ClientKind::Agent, approve(&["screen:read"]))
+		.await;
+	let requester = id(&phone).await;
+	let recipient = id(&agent).await;
+	let key = "ask:private-0001";
+	let question = "What was I reading yesterday?";
+	let sent = phone
+		.send_companion_message(&send(recipient, question, key))
+		.await
+		.unwrap();
+
+	// Recover with the same identity on a new connection, without resending.
+	let resumed = Client::new(h.endpoint.clone(), phone.identity().clone());
+	let receipt = resumed.companion_message_receipt(key).await.unwrap();
+	assert_eq!(
+		serde_json::to_value(receipt).unwrap(),
+		serde_json::json!({"id": sent.id, "requester": requester, "recipient": recipient})
+	);
+	let foreign = other.companion_message_receipt(key).await.unwrap_err();
+	let unknown = other
+		.companion_message_receipt("ask:never-sent")
+		.await
+		.unwrap_err();
+	assert_eq!(foreign.code(), Some("not_found"));
+	assert_eq!(foreign.to_string(), unknown.to_string());
+	assert!(!foreign.to_string().contains(key));
+	assert_eq!(phone.companion_messages(None).await.unwrap(), vec![sent]);
+	assert_eq!(agent.inbox(None).await.unwrap().len(), 1);
+
+	let audit = h
+		.owner()
+		.await
+		.audit(&quant_api::AuditRequest::default())
+		.await
+		.unwrap();
+	let entries: Vec<_> = audit
+		.entries
+		.iter()
+		.filter(|e| e.action == "companion.receipt")
+		.collect();
+	assert_eq!(entries.len(), 3);
+	let encoded = serde_json::to_string(&entries).unwrap();
+	assert!(!encoded.contains(key));
+	assert!(!encoded.contains("ask:never-sent"));
+	assert!(!encoded.contains(question));
+}
+
+#[tokio::test]
+async fn companion_receipt_requires_both_role_and_grant() {
+	let h = start().await;
+	let collector = h
+		.paired(
+			"Collector",
+			ClientKind::Device,
+			approve(&["*:raw", "*:write"]),
+		)
+		.await;
+	let agent = h
+		.paired(
+			"Agent",
+			ClientKind::Agent,
+			approve(&["screen:read", "companion:write"]),
+		)
+		.await;
+	for caller in [collector, agent] {
+		let error = caller
+			.companion_message_receipt("ask:private-0002")
+			.await
+			.unwrap_err();
+		assert_eq!(error.code(), Some("forbidden"));
+	}
+}
+
+#[tokio::test]
+async fn companion_receipt_rejects_invalid_keys_without_echoing_them() {
+	let h = start().await;
+	let phone = h
+		.paired("Phone", ClientKind::Device, approve(&["companion:write"]))
+		.await;
+	for key in [
+		"short",
+		"ask/invalid",
+		" ask:private-0003 ",
+		&"x".repeat(65),
+	] {
+		let error = phone.companion_message_receipt(key).await.unwrap_err();
+		assert_eq!(error.code(), Some("invalid"));
+		assert!(!error.to_string().contains(key));
+	}
+	assert!(phone.companion_messages(None).await.unwrap().is_empty());
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn companion_receipt_fails_closed_on_an_old_server() {
+	let dir = tempfile::tempdir().unwrap();
+	let socket = dir.path().join("old.sock");
+	let listener = tokio::net::UnixListener::bind(&socket).unwrap();
+	let router = axum::Router::new().fallback(|request: axum::extract::Request| {
+		async move {
+			assert_eq!(request.method(), axum::http::Method::POST);
+			assert_eq!(request.uri().to_string(), "/v1/companion/message-receipt");
+			let body = axum::body::to_bytes(request.into_body(), 512)
+				.await
+				.unwrap();
+			assert_eq!(
+				serde_json::from_slice::<serde_json::Value>(&body).unwrap(),
+				serde_json::json!({"dedupe":"ask:private-0004"})
+			);
+			// Even a fallback that echoes the request must not leak its
+			// contents.
+			(axum::http::StatusCode::NOT_FOUND, body)
+		}
+	});
+	let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+	let mut identity = Identity::generate("Phone");
+	identity.client = Some(quant_core::ClientId::new());
+	let client = Client::new(Endpoint::Unix(socket), identity);
+	let error = client
+		.companion_message_receipt("ask:private-0004")
+		.await
+		.unwrap_err();
+	server.abort();
+	assert_eq!(error.code(), Some("http"));
+	assert!(!error.to_string().contains("ask:private-0004"));
+}
+
+#[tokio::test]
 async fn messaging_needs_its_own_permission_and_an_approved_agent() {
 	let h = start().await;
 	let agent = h

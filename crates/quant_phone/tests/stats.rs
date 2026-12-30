@@ -1,4 +1,4 @@
-//! The opt-in stats companion against a live `quantd`: a separate identity
+//! The opt-in stats companion against a live `whelmod`: a separate identity
 //! and grant, bounded signed summaries, restricted and revoked grants, and a
 //! write-only collector that keeps recording throughout.
 
@@ -408,7 +408,10 @@ async fn a_stats_companion_reads_cross_device_streams_without_touching_the_colle
 		.approve
 		.as_deref()
 		.expect("approval command");
-	assert_eq!(approve, format!("quant approve {code} --scope '*:summary'"));
+	assert_eq!(
+		approve,
+		format!("whelmo approve {code} --scope '*:summary'")
+	);
 	assert_eq!(requested.link, Link::Ready);
 	assert_eq!(requested.waiting, waiting, "the spool is untouched");
 	assert!(phone.collector_identity().exists());

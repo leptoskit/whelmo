@@ -24,7 +24,7 @@ use serde_json::Value;
 
 use crate::Ctx;
 
-/// `quant stream …`
+/// `whelmo stream …`
 #[derive(Subcommand)]
 pub enum StreamAction {
 	/// Register a custom stream, such as `sensor.vest.ecg` (asks for the
@@ -44,7 +44,7 @@ pub enum StreamAction {
 	},
 }
 
-/// `quant derive …`
+/// `whelmo derive …`
 #[derive(Subcommand)]
 pub enum DeriveAction {
 	/// Say where an accelerometer stream is worn, so posture can be read
@@ -78,7 +78,7 @@ pub enum Placement {
 	Loose,
 }
 
-/// Input formats for `quant ingest`.
+/// Input formats for `whelmo ingest`.
 #[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub enum Format {
 	/// `timestamp,value,value,…`; a non-numeric first line names the
@@ -326,7 +326,7 @@ async fn send_series(client: &Client, batches: Vec<SeriesBatch>) -> Result<quant
 	}
 }
 
-/// Options for `quant ingest`.
+/// Options for `whelmo ingest`.
 pub struct Ingest {
 	pub stream: String,
 	pub format: Format,

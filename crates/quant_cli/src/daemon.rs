@@ -9,11 +9,11 @@ use quant_daemon::State;
 use quant_store::Vault;
 use quant_store::VaultPaths;
 
-/// Options for `quant daemon`.
+/// Options for `whelmo daemon`.
 #[derive(Args)]
 pub struct DaemonArgs {
 	/// Also listen on the network over TLS, for phones and sensor bridges,
-	/// such as `0.0.0.0:7717`. Run `quant link` to pair a phone.
+	/// such as `0.0.0.0:7717`. Run `whelmo link` to pair a phone.
 	#[arg(long)]
 	tcp: Option<SocketAddr>,
 	/// Serve the vault without capturing this machine's screen, apps,
@@ -21,11 +21,11 @@ pub struct DaemonArgs {
 	#[arg(long)]
 	no_capture: bool,
 	/// Do not keep a listener on the relay, even though one is set with
-	/// `quant relay set`.
+	/// `whelmo relay set`.
 	#[arg(long)]
 	no_relay: bool,
 	/// Append the log here instead of writing it to standard error, for a
-	/// daemon started without a terminal (as `quantd` is on Windows).
+	/// daemon started without a terminal (as `whelmod` is on Windows).
 	#[arg(long)]
 	pub log_file: Option<std::path::PathBuf>,
 }
@@ -33,7 +33,7 @@ pub struct DaemonArgs {
 fn open(paths: &VaultPaths) -> Result<Vault> {
 	if !paths.exists() {
 		bail!(
-			"no vault at {}; run `quant init` first",
+			"no vault at {}; run `whelmo init` first",
 			paths.root.display()
 		);
 	}

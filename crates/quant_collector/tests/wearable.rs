@@ -1,5 +1,5 @@
 //! Wearable, health-store, pedometer, motion, and BLE GATT readings queued on
-//! a watch or phone and drained into a live `quantd` daemon.
+//! a watch or phone and drained into a live `whelmod` daemon.
 
 use std::sync::Arc;
 

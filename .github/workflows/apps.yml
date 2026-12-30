@@ -34,8 +34,27 @@ env:
   CARGO_INCREMENTAL: 0
 
 jobs:
+  # Require this check alongside any target checks, which skip if formatting fails.
+  preflight:
+    name: App formatting
+    runs-on: ubuntu-latest
+    # A caller can pass a branch that moves while targets wait for runners.
+    outputs:
+      commit: ${{ steps.checkout.outputs.commit }}
+    steps:
+      - id: checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - name: Install the pinned toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      - name: Format
+        run: cargo fmt --all --check
+
   check:
     name: ${{ matrix.target }}
+    needs: preflight
     strategy:
       fail-fast: false
       matrix:
@@ -91,7 +110,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.ref }}
+          ref: ${{ needs.preflight.outputs.commit }}
           persist-credentials: false
       # Swift's isolated deinit needs Xcode 26.3's toolchain.
       - name: Select Xcode 26.3
@@ -106,6 +125,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: target-${{ matrix.target }}
+          # SDK sync can run on main while checking out its PR head.
+          save-if: ${{ github.ref == 'refs/heads/main' && (!inputs.ref || inputs.ref == github.sha) }}
       # ring (patched from git) and the vendored OpenSSL need a native Perl
       # and NASM where ring's build script looks for it.
       - name: Native Perl and NASM
@@ -114,10 +135,6 @@ jobs:
         run: |
           choco install nasm --yes --no-progress
           . scripts/windows-build-tools.ps1
-      - name: Format
-        run: cargo fmt --all --check
-      - name: Check
-        run: cargo check --locked --all-targets ${{ matrix.packages }}
       - name: Clippy
         run: cargo clippy --locked --all-targets ${{ matrix.packages }} -- -D warnings
       - name: Test
@@ -178,6 +195,9 @@ jobs:
       - name: Build the owner browser guest
         if: matrix.target == 'landing'
         run: leptoskit --app-target web build --release
+      - name: Test the iOS UI startup retry
+        if: matrix.target == 'ios'
+        run: bash scripts/tests/test-ios-ui-startup.sh
       - name: Build and verify the iOS device app
         if: matrix.target == 'ios'
         run: scripts/build-ios.sh device
@@ -190,8 +210,8 @@ jobs:
           set -euo pipefail
           scripts/build-ios.sh simulator
           # Use a separate app container and keychain identity for UI tests.
-          sed -i '' 's/dev\.leptoskit\.quant/dev.leptoskit.quant.uitest/g' .leptoskit/ios/Host.xcodeproj/project.pbxproj
-          /usr/libexec/PlistBuddy -c 'Set :CFBundleIdentifier dev.leptoskit.quant.uitest' .leptoskit/ios/Info.plist
+          sed -i '' 's/com\.whelmo\.app/com.whelmo.app.uitest/g' .leptoskit/ios/Host.xcodeproj/project.pbxproj
+          /usr/libexec/PlistBuddy -c 'Set :CFBundleIdentifier com.whelmo.app.uitest' .leptoskit/ios/Info.plist
           simulator=$(python3 - <<'PY'
           import json
           import re
@@ -222,29 +242,29 @@ jobs:
           # The simulator app was built for the runner's architecture. Testing
           # every standard architecture would also compile x86_64 on Apple
           # Silicon, where the Swift package products are arm64 only.
-          xcodebuild -quiet -project .leptoskit/ios/Host.xcodeproj -scheme App \
+          scripts/run-ios-ui-tests.sh "$RUNNER_TEMP/quant-ios-ui" \
+            -quiet -project .leptoskit/ios/Host.xcodeproj -scheme App \
             -destination "id=$simulator" -configuration Debug \
             -derivedDataPath .leptoskit/ios/build \
-            -resultBundlePath "$RUNNER_TEMP/quant-ios-ui.xcresult" \
             ONLY_ACTIVE_ARCH=YES \
             CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- test
       - uses: actions/upload-artifact@v4
         if: always() && matrix.target == 'ios'
         with:
           name: quant-ios-ui-tests
-          path: ${{ runner.temp }}/quant-ios-ui.xcresult
+          path: ${{ runner.temp }}/quant-ios-ui
           if-no-files-found: ignore
-      - name: Build the quant CLI and daemon
+      - name: Build the whelmo CLI and daemon
         if: matrix.target == 'desktop'
         # The macOS app ships this binary, and the release runbook requires it.
-        run: cargo build --locked --release -p quant_cli --bin quant
+        run: cargo build --locked --release -p quant_cli --bin whelmo
       - name: Package the ad-hoc desktop development build
         if: matrix.target == 'desktop'
         run: |
           set -euo pipefail
           arch=$(uname -m)
           sha=$(git rev-parse HEAD)
-          scripts/package-macos.sh dev .leptoskit/macos/App.app target/release/quant \
+          scripts/package-macos.sh dev .leptoskit/macos/App.app target/release/whelmo \
             "$RUNNER_TEMP/quant-desktop-macos-$arch-$sha-dev.zip"
       - uses: actions/upload-artifact@v4
         if: matrix.target == 'desktop'
@@ -258,7 +278,7 @@ jobs:
         run: |
           set -euo pipefail
           cargo build --locked --release -p quant_cli --bins
-          cp target/release/quant.exe target/release/quantd.exe .leptoskit/windows/app/
+          cp target/release/whelmo.exe target/release/whelmod.exe .leptoskit/windows/app/
           sha=$(git rev-parse HEAD)
           (cd .leptoskit/windows/app && 7z a "$RUNNER_TEMP/quant-desktop-windows-x86_64-$sha-dev.zip" .)
       - uses: actions/upload-artifact@v4

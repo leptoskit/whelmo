@@ -12,7 +12,7 @@ remains a manual draft and the review, acceptance and availability gates in
 
 ## Store facts to keep on the console record
 
-- Bundle id: `dev.leptoskit.quant`
+- Bundle id: `com.whelmo.app`
 - Existing Apple shared iOS/macOS record: `6848247378`. The record accepted the
   app name `whelmo` exactly. Both drafts are manual release; this draft does
   not assert the record's current review or availability status, so verify
@@ -63,7 +63,7 @@ Make sense of your life. whelmo for iPhone is a local, private, and specific col
 
 PAIRING PREREQUISITES
 - A whelmo vault and daemon running on your computer and reachable from the iPhone over your local network or through a configured relay.
-- A quant://link from quant link on the computer or Connect a phone in desktop whelmo.
+- A quant://link from whelmo link on the computer or Connect a phone in desktop whelmo.
 - Open the link or paste it into whelmo, review the vault destination, tap Connect, then approve the matching pairing code and write scopes on your computer. Opening a link alone does not pair a phone or replace a vault; you choose Connect and approve the code.
 - whelmo does not scan QR codes and requests no camera permission.
 

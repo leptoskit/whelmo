@@ -9,6 +9,7 @@ use std::os::unix::fs::symlink;
 use std::path::Path;
 use std::process::Stdio;
 use std::sync::Arc;
+use std::sync::Once;
 use std::time::Duration;
 
 use bytes::Bytes;
@@ -26,7 +27,9 @@ use jiff::Timestamp;
 use quant_client::Endpoint;
 use quant_client::OwnerSession;
 use quant_crypto::KdfParams;
+use quant_crypto::VaultKey;
 use quant_daemon::State;
+use quant_store::Store;
 use quant_store::Vault;
 use quant_store::VaultPaths;
 use tokio::io::AsyncBufReadExt;
@@ -45,6 +48,17 @@ const STATUS: &str = "/api/owner/status";
 const LOGOUT: &str = "/api/owner/logout";
 const BROWSER_HEADER: (&str, &str) = ("x-quant-web", "1");
 const WAIT: Duration = Duration::from_secs(10);
+
+static SQLCIPHER_INIT: Once = Once::new();
+
+/// `SQLCipher` publishes SQLite's initialized flag before its own process-wide
+/// setup finishes, so open one connection first instead of letting parallel
+/// test fixtures race that one-time initialization.
+fn initialize_sqlcipher() {
+	SQLCIPHER_INIT.call_once(|| {
+		Store::open_in_memory(&VaultKey::generate()).unwrap();
+	});
+}
 
 fn gateway_command(vault: &Path) -> Command {
 	let mut command = Command::new(env!("CARGO_BIN_EXE_quant-web"));
@@ -67,6 +81,7 @@ struct Web {
 
 impl Web {
 	async fn start() -> Self {
+		initialize_sqlcipher();
 		let dir = tempfile::tempdir().unwrap();
 		let paths = VaultPaths::new(dir.path().join("vault"));
 		let vault = Vault::create(paths.clone(), PASS, KdfParams::INSECURE_FAST).unwrap();

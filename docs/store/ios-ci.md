@@ -70,7 +70,7 @@ required floors:
   version must be at least `26` (`IOS_SDK_MIN_MAJOR: '26'`).
 - **Rust target:** `aarch64-apple-ios` from the repository's pinned
   `rust-toolchain.toml`.
-- **LeptosKit CLI:** `0.5.1`, matching the workspace SDK pin.
+- **LeptosKit CLI:** `0.5.2`, matching the workspace SDK pin.
 - **MonoSecret CLI:** `0.5.4`, signed-job only.
 - **1Password CLI:** `2.43.0`, installed by the signed job before
   `check-tools.sh --signed`. `scripts/store/ios/install-op.sh --bin-dir
@@ -157,7 +157,7 @@ The submission child rejects a provider token or signing material in its environ
    `$RUNNER_TEMP/quant-ios-op` during cleanup.
 3. Populate `quant` → `ios-store` with the four signing fields above. Use an
    Apple Distribution certificate with its private key and an App Store
-   distribution provisioning profile for `dev.leptoskit.quant` with HealthKit,
+   distribution provisioning profile for `com.whelmo.app` with HealthKit,
    `get-task-allow=false` and no development devices.
 4. Optionally check availability with a value-free
    `monosecret check --file scripts/store/ios/monosecret.toml --profile ci --scope build --reason ... --json`.
@@ -180,7 +180,7 @@ Raw build output is suppressed.
 `security` (no other language runtime) to check:
 
 - generated `Host.xcodeproj/project.pbxproj`: both app configurations use
-  `dev.leptoskit.quant`, the UI test target stays separate, every
+  `com.whelmo.app`, the UI test target stays separate, every
   `IPHONEOS_DEPLOYMENT_TARGET` is `17.0`, `MARKETING_VERSION` matches the
   candidate version, `CFBundleVersion` matches the checked-in `build.json`
   counter, and `CODE_SIGN_ENTITLEMENTS` points at
@@ -232,8 +232,9 @@ does not authorize customer release, phased rollout, macOS delivery or CodePush.
    group restricted to the trusted iOS reusable workflow on main. Only the
    approved signing job may mount private storage. Preinstall the pinned
    Rust toolchain and iOS target, MonoSecret, 1Password CLI and identical
-   `lk` and `leptoskit` binaries. The current 0.5.1 pin blocks review. Deny PR, fork, manual,
-   other workflow and interactive access. Never attach a generic runner.
+   `lk` and `leptoskit` binaries. A 0.5.1 pin remains blocked for review. Deny
+   PR, fork, manual, other workflow and interactive access. Never attach a
+   generic runner.
    Require authenticated, encrypted, durable write-once storage mounted at
    `/Volumes/whelmo-ios-review` (distinct device, runner-owned mode 0700,
    BSD stat). Require atomic exclusive directory creation, read-after-write,
@@ -260,7 +261,7 @@ does not authorize customer release, phased rollout, macOS delivery or CodePush.
    stable tag, build and full lowercase tree ID substituted.
 
    ```text
-   confirmed:ios:6848247378:dev.leptoskit.quant:TEAM:vMAJOR.MINOR.PATCH:BUILD:tree:TREE:lk:LK_SHA256:request:REQUEST_SHA256
+   confirmed:ios:6848247378:com.whelmo.app:TEAM:vMAJOR.MINOR.PATCH:BUILD:tree:TREE:lk:LK_SHA256:request:REQUEST_SHA256
    ```
 
 A changed tree requires fresh owner review. The trusted release workflow
@@ -299,7 +300,7 @@ below. The manual modes still require the planner, receipt and preflight.
 There is no manual signed dispatch.
 
 ```text
-confirmed:ios:6848247378:dev.leptoskit.quant:TEAM:vMAJOR.MINOR.PATCH:BUILD:SHA:RUN_ID:lk:LK_SHA256:request:REQUEST_SHA256
+confirmed:ios:6848247378:com.whelmo.app:TEAM:vMAJOR.MINOR.PATCH:BUILD:SHA:RUN_ID:lk:LK_SHA256:request:REQUEST_SHA256
 ```
 
 If the original mount failed, the owner may present an

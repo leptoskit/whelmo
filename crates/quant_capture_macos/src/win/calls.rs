@@ -68,14 +68,16 @@ fn in_use(key: &windows_registry::Key) -> bool {
 }
 
 /// A desktop program, from its key: the path with `#` for each `\`, such
-/// as `C:#Program Files#Zoom#bin#Zoom.exe`. Quant itself is left out.
+/// as `C:#Program Files#Zoom#bin#Zoom.exe`. whelmo's own programs, under their
+/// current and earlier names, are left out.
 fn desktop_app(key_name: &str) -> Option<AudioUser> {
 	let file = key_name.rsplit(['#', '\\']).next()?.to_owned();
 	let stem = file
 		.rsplit_once('.')
 		.map_or(file.as_str(), |(stem, _)| stem)
 		.to_owned();
-	if stem.to_ascii_lowercase().starts_with("quant") {
+	let own = stem.to_ascii_lowercase();
+	if own.starts_with("whelmo") || own.starts_with("quant") {
 		return None;
 	}
 	Some(AudioUser {
@@ -106,11 +108,13 @@ mod tests {
 	use super::*;
 
 	#[test]
-	fn names_desktop_programs_after_their_file_and_skips_quant() {
+	fn names_desktop_programs_after_their_file_and_skips_its_own() {
 		let zoom = desktop_app("C:#Program Files#Zoom#bin#Zoom.exe").unwrap();
 		assert_eq!(zoom.bundle_id.as_deref(), Some("Zoom.exe"));
 		assert_eq!(zoom.name.as_deref(), Some("Zoom"));
-		assert!(desktop_app("C:#Users#me#.cargo#bin#quantd.exe").is_none());
+		for own in ["whelmo.exe", "whelmod.exe", "quant.exe", "quantd.exe"] {
+			assert!(desktop_app(&format!("C:#Users#me#.cargo#bin#{own}")).is_none());
+		}
 		let teams = packaged_app("MSTeams_8wekyb3d8bbwe");
 		assert_eq!(teams.name.as_deref(), Some("MSTeams"));
 	}

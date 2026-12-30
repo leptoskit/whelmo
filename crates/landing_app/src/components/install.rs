@@ -60,7 +60,7 @@ const DOWNLOAD: InstallLink = InstallLink {
 
 /// What installing the service does, said before anyone runs it.
 ///
-/// `quant service install` writes a `RunAtLoad` launch agent and bootstraps
+/// `whelmo service install` writes a `RunAtLoad` launch agent and bootstraps
 /// it immediately (`crates/quant_cli/src/service.rs`). The daemon starts
 /// capture unless given `--no-capture`, and the `CaptureConfig` defaults
 /// enable Rewind (24h, microphone and system audio) and call recording

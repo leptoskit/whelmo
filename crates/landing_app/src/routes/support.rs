@@ -41,7 +41,7 @@ const TOPICS: [(&str, &[&str]); 4] = [
 		&[
 			"The phone app is a companion collector for a whelmo vault on your own computer, not \
 			 a standalone app. Start the vault listener or configure a relay, then create a \
-			 quant:// link with quant link or Connect a phone in desktop whelmo. Open or paste \
+			 quant:// link with whelmo link or Connect a phone in desktop whelmo. Open or paste \
 			 the link on the phone, review the destination, tap Connect, then approve the \
 			 matching code on the computer. Away from the local network, configure a relay first.",
 			"Opening a link only shows the Connect card; it does not pair the phone or replace a \

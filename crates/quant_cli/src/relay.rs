@@ -1,4 +1,4 @@
-//! `quant relay`: point the daemon at a relay, or turn it off.
+//! `whelmo relay`: point the daemon at a relay, or turn it off.
 
 use anyhow::Result;
 use anyhow::bail;
@@ -7,7 +7,7 @@ use clap::Subcommand;
 
 use crate::Ctx;
 
-/// Options for `quant relay`.
+/// Options for `whelmo relay`.
 #[derive(Args)]
 pub struct RelayArgs {
 	#[command(subcommand)]
@@ -32,7 +32,7 @@ enum Action {
 	Status,
 }
 
-/// Run `quant relay …`.
+/// Run `whelmo relay …`.
 pub async fn run(cx: &Ctx, args: RelayArgs) -> Result<()> {
 	let owner = cx.owner().await?;
 	match args.action {
@@ -46,7 +46,7 @@ pub async fn run(cx: &Ctx, args: RelayArgs) -> Result<()> {
 				.await?;
 			println!("Relay on: {}", state.url.expect("just set"));
 			println!("Rendezvous id: {}", state.rid);
-			println!("Reconnect or restart the daemon to open its listener; `quant link` now");
+			println!("Reconnect or restart the daemon to open its listener; `whelmo link` now");
 			println!("includes the relay.");
 		}
 		Action::Off => {
@@ -67,7 +67,7 @@ pub async fn run(cx: &Ctx, args: RelayArgs) -> Result<()> {
 					println!("Invite held: {}", if state.invite { "yes" } else { "no" });
 				}
 				None => {
-					bail!("no relay is set; use `quant relay set <url>`");
+					bail!("no relay is set; use `whelmo relay set <url>`");
 				}
 			}
 		}

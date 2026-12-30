@@ -28,7 +28,7 @@ case "$mode" in
 esac
 
 min_xcode=${XCODE_MIN_MAJOR:-26}
-expected_leptoskit=${LEPTOSKIT_VERSION:-0.5.1}
+expected_leptoskit=${LEPTOSKIT_VERSION:-0.5.2}
 reject_multiline "XCODE_MIN_MAJOR" "$min_xcode"
 reject_multiline "LEPTOSKIT_VERSION" "$expected_leptoskit"
 

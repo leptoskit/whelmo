@@ -50,11 +50,11 @@ const QUESTIONS: [(&str, &str); 5] = [
 	),
 	(
 		"Can I get my data out, and delete it?",
-		"Nothing is held anywhere but your vault. You can read your history back with quant \
-		 search, quant series and quant overview, save audio as an .m4a with quant rewind export, \
-		 or delete records by stream and time range with quant purge, along with their derived \
-		 records, claims and embeddings; secure_delete overwrites the pages. Purging needs your \
-		 passphrase.",
+		"Nothing is held anywhere but your vault. You can read your history back with whelmo \
+		 search, whelmo series and whelmo overview, save audio as an .m4a with whelmo rewind \
+		 export, or delete records by stream and time range with whelmo purge, along with their \
+		 derived records, claims and embeddings; secure_delete overwrites the pages. Purging \
+		 needs your passphrase.",
 	),
 	(
 		"What if an agent has a shell on my machine?",

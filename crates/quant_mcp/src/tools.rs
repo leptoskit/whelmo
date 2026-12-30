@@ -638,7 +638,7 @@ impl Tool {
 					"Propose a claim",
 					"Propose a claim about the owner, grounded in evidence records this agent can \
 					 read (record ids from quant_timeline or quant_search). A proposal is held, \
-					 invisible to every agent, until the owner approves it with `quant claims \
+					 invisible to every agent, until the owner approves it with `whelmo claims \
 					 approve` — it is the owner's memory, and the owner decides. At most 20 \
 					 proposals per hour.",
 					schema_with(
@@ -1123,7 +1123,7 @@ fn access_status(client: &Client, me: Option<&Me>) -> Value {
 		None => {
 			json!({
 				"approved": false,
-				"message": "This agent's key is not paired with the owner's whelmo vault (or the daemon is not running). The owner can pair it by running `quant mcp --profile <name>` once in a terminal, then approving the code it shows with `quant approve <code>`.",
+				"message": "This agent's key is not paired with the owner's whelmo vault (or the daemon is not running). The owner can pair it by running `whelmo mcp --profile <name>` once in a terminal, then approving the code it shows with `whelmo approve <code>`.",
 			})
 		}
 		Some(me) => {
@@ -1143,7 +1143,7 @@ fn access_status(client: &Client, me: Option<&Me>) -> Value {
 					json!({
 						"approved": false,
 						"message": format!(
-							"Waiting for the owner to approve this agent. Ask them to run `quant approve {}` (they will be asked for their passphrase).",
+							"Waiting for the owner to approve this agent. Ask them to run `whelmo approve {}` (they will be asked for their passphrase).",
 							client.identity().key().public().pairing_code()
 						),
 					})

@@ -84,8 +84,8 @@ fn render_plist(exe: &Path, vault_root: &Path, tcp: Option<SocketAddr>) -> Strin
 			.map(|a| format!("\n\t\t<string>--tcp</string>\n\t\t<string>{a}</string>"))
 			.unwrap_or_default(),
 		vault = escape(&vault_root.display().to_string()),
-		out = escape(&logs.join("quantd.out.log").display().to_string()),
-		err = escape(&logs.join("quantd.err.log").display().to_string()),
+		out = escape(&logs.join("whelmod.out.log").display().to_string()),
+		err = escape(&logs.join("whelmod.err.log").display().to_string()),
 	)
 }
 
@@ -159,13 +159,13 @@ fn format_macos_status(
 	if installed {
 		format!(
 			"{base}\nnote: an old daemon entry is also installed under {LEGACY_LABEL}, so two \
-			 daemons may be running on this vault; run `quant service install` to remove the old \
+			 daemons may be running on this vault; run `whelmo service install` to remove the old \
 			 one."
 		)
 	} else {
 		format!(
 			"{base}\nnote: the daemon is installed under the legacy label {LEGACY_LABEL}; run \
-			 `quant service install` to move it to {LABEL}."
+			 `whelmo service install` to move it to {LABEL}."
 		)
 	}
 }
@@ -194,12 +194,12 @@ pub fn run(paths: &VaultPaths, action: &Action) -> Result<()> {
 	}
 }
 
-/// What Windows runs at login: `quantd`, the console-less daemon, with the
+/// What Windows runs at login: `whelmod`, the console-less daemon, with the
 /// vault, a log file beside it, and the phone listener when asked for.
 /// Every path is quoted, since `C:\Users\Ada Lovelace` is an ordinary home.
 #[cfg_attr(not(windows), allow(dead_code))]
 fn windows_run_command(
-	quantd: &Path,
+	whelmod: &Path,
 	vault_root: &Path,
 	log: &Path,
 	tcp: Option<SocketAddr>,
@@ -210,7 +210,7 @@ fn windows_run_command(
 		.unwrap_or_default();
 	format!(
 		"{} --vault {} --log-file {}{tcp}",
-		quote(quantd),
+		quote(whelmod),
 		quote(vault_root),
 		quote(log)
 	)
@@ -228,7 +228,7 @@ fn macos(paths: &VaultPaths, action: &Action, exe: &Path) -> Result<()> {
 		Action::Install { tcp } => {
 			if !paths.exists() {
 				bail!(
-					"no vault at {}; run `quant init` first",
+					"no vault at {}; run `whelmo init` first",
 					paths.root.display()
 				);
 			}
@@ -255,7 +255,7 @@ fn macos(paths: &VaultPaths, action: &Action, exe: &Path) -> Result<()> {
 				exe.display()
 			);
 			println!(
-				"For Apple Speech transcription, run `quant capture authorize-speech` in a \
+				"For Apple Speech transcription, run `whelmo capture authorize-speech` in a \
 				 terminal using the installed executable above."
 			);
 		}
@@ -370,19 +370,19 @@ mod tests {
 	#[test]
 	fn windows_starts_quantd_with_quoted_paths() {
 		let command = super::windows_run_command(
-			Path::new("C:/Users/Ada Lovelace/.cargo/bin/quantd.exe"),
+			Path::new("C:/Users/Ada Lovelace/.cargo/bin/whelmod.exe"),
 			Path::new("C:/Users/Ada Lovelace/AppData/Local/Quant"),
-			Path::new("C:/Users/Ada Lovelace/AppData/Local/Quant/logs/quantd.log"),
+			Path::new("C:/Users/Ada Lovelace/AppData/Local/Quant/logs/whelmod.log"),
 			None,
 		);
 		assert_eq!(
 			command,
-			"\"C:/Users/Ada Lovelace/.cargo/bin/quantd.exe\" --vault \"C:/Users/Ada \
+			"\"C:/Users/Ada Lovelace/.cargo/bin/whelmod.exe\" --vault \"C:/Users/Ada \
 			 Lovelace/AppData/Local/Quant\" --log-file \"C:/Users/Ada \
-			 Lovelace/AppData/Local/Quant/logs/quantd.log\""
+			 Lovelace/AppData/Local/Quant/logs/whelmod.log\""
 		);
 		let with_phones = super::windows_run_command(
-			Path::new("quantd.exe"),
+			Path::new("whelmod.exe"),
 			Path::new("v"),
 			Path::new("l"),
 			Some("0.0.0.0:7717".parse().unwrap()),
@@ -408,20 +408,21 @@ mod tests {
 	#[test]
 	fn render_plist_without_tcp() {
 		let body = render_plist(
-			Path::new("/usr/local/bin/quant"),
+			Path::new("/usr/local/bin/whelmo"),
 			Path::new("/var/tmp/quant-vault"),
 			None,
 		);
 		assert!(body.contains("<key>Label</key><string>dev.leptoskit.quant.daemon</string>"));
-		assert!(body.contains("<string>/usr/local/bin/quant</string>"));
+		assert!(body.contains("<string>/usr/local/bin/whelmo</string>"));
 		assert!(body.contains("<string>--vault</string>"));
 		assert!(body.contains("<string>/var/tmp/quant-vault</string>"));
 		assert!(body.contains("<string>daemon</string>"));
 		assert!(body.contains(
-			"<key>StandardOutPath</key><string>/var/tmp/quant-vault/logs/quantd.out.log</string>"
+			"<key>StandardOutPath</key><string>/var/tmp/quant-vault/logs/whelmod.out.log</string>"
 		));
 		assert!(body.contains(
-			"<key>StandardErrorPath</key><string>/var/tmp/quant-vault/logs/quantd.err.log</string>"
+			"<key>StandardErrorPath</key><string>/var/tmp/quant-vault/logs/whelmod.err.log</\
+			 string>"
 		));
 		assert!(!body.contains("--tcp"));
 	}
@@ -430,7 +431,7 @@ mod tests {
 	fn render_plist_with_tcp() {
 		let addr: SocketAddr = "0.0.0.0:7717".parse().expect("socket addr");
 		let body = render_plist(
-			Path::new("/usr/local/bin/quant"),
+			Path::new("/usr/local/bin/whelmo"),
 			Path::new("/var/tmp/quant-vault"),
 			Some(addr),
 		);
@@ -442,20 +443,24 @@ mod tests {
 	#[test]
 	fn render_plist_escapes_xml_special_characters() {
 		let body = render_plist(
-			Path::new("/opt/a&b/<quant>/quant"),
+			Path::new("/opt/a&b/<whelmo>/whelmo"),
 			Path::new("/var/tmp/me&you/<vault>"),
 			None,
 		);
-		assert!(body.contains("<string>/opt/a&amp;b/&lt;quant&gt;/quant</string>"));
+		assert!(body.contains("<string>/opt/a&amp;b/&lt;whelmo&gt;/whelmo</string>"));
 		assert!(body.contains("<string>/var/tmp/me&amp;you/&lt;vault&gt;</string>"));
 		assert!(
-			body.contains("<string>/var/tmp/me&amp;you/&lt;vault&gt;/logs/quantd.out.log</string>")
+			body.contains(
+				"<string>/var/tmp/me&amp;you/&lt;vault&gt;/logs/whelmod.out.log</string>"
+			)
 		);
 		assert!(
-			body.contains("<string>/var/tmp/me&amp;you/&lt;vault&gt;/logs/quantd.err.log</string>")
+			body.contains(
+				"<string>/var/tmp/me&amp;you/&lt;vault&gt;/logs/whelmod.err.log</string>"
+			)
 		);
 		assert!(!body.contains("a&b"));
-		assert!(!body.contains("<quant>"));
+		assert!(!body.contains("<whelmo>"));
 		assert!(!body.contains("<vault>"));
 	}
 
@@ -469,7 +474,7 @@ mod tests {
 	<key>Label</key><string>{LEGACY_LABEL}</string>
 	<key>ProgramArguments</key>
 	<array>
-		<string>/usr/local/bin/quant</string>
+		<string>/usr/local/bin/whelmo</string>
 		<string>--vault</string>
 		<string>/Users/example/Library/Application Support/Quant</string>
 		<string>daemon</string>
@@ -501,7 +506,7 @@ mod tests {
 		assert!(!is_legacy_daemon_plist(&app_login_item));
 
 		let new_daemon = render_plist(
-			Path::new("/usr/local/bin/quant"),
+			Path::new("/usr/local/bin/whelmo"),
 			Path::new("/var/tmp/quant-vault"),
 			None,
 		);
@@ -540,7 +545,7 @@ mod tests {
 		assert!(legacy_only.contains(LABEL));
 		assert!(legacy_only.contains(LEGACY_LABEL));
 		assert!(legacy_only.contains("legacy running: false"));
-		assert!(legacy_only.contains("quant service install"));
+		assert!(legacy_only.contains("whelmo service install"));
 		assert!(legacy_only.contains("move it"));
 
 		let legacy_running = format_macos_status(false, false, socket, legacy(true));
@@ -549,7 +554,7 @@ mod tests {
 
 		let installed = format_macos_status(true, true, socket, absent);
 		assert!(installed.contains(LABEL));
-		assert!(!installed.contains("quant service install"));
+		assert!(!installed.contains("whelmo service install"));
 		assert!(!installed.contains("note:"));
 		assert!(!installed.contains("legacy running:"));
 
@@ -558,7 +563,7 @@ mod tests {
 		assert!(installed_with_legacy.contains(LEGACY_LABEL));
 		assert!(installed_with_legacy.contains("legacy running: false"));
 		assert!(installed_with_legacy.contains("two daemons"));
-		assert!(installed_with_legacy.contains("quant service install"));
+		assert!(installed_with_legacy.contains("whelmo service install"));
 		assert!(installed_with_legacy.contains("remove the old one"));
 
 		let both_running = format_macos_status(true, true, socket, legacy(true));
@@ -568,7 +573,7 @@ mod tests {
 
 		let neither = format_macos_status(false, false, socket, absent);
 		assert!(neither.contains(LABEL));
-		assert!(!neither.contains("quant service install"));
+		assert!(!neither.contains("whelmo service install"));
 		assert!(!neither.contains("note:"));
 	}
 }

@@ -9,7 +9,7 @@
 <key>CFBundleVersion</key><string>1</string>
 <key>WKApplication</key><true/>
 <key>WKRunsIndependentlyOfCompanionApp</key><true/>
-<key>WKCompanionAppBundleIdentifier</key><string>dev.leptoskit.quant</string>
+<key>WKCompanionAppBundleIdentifier</key><string>com.whelmo.app</string>
 <key>WKBackgroundModes</key>
 <array><string>workout-processing</string></array>
 <key>NSHealthShareUsageDescription</key>

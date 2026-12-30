@@ -13,8 +13,10 @@ use leptoskit::prelude::GetUntracked;
 use leptoskit::prelude::Set;
 use leptoskit::prelude::Text;
 use leptoskit::prelude::TextInput;
+use leptoskit::prelude::Update;
 use leptoskit::prelude::View;
 use leptoskit::prelude::With;
+use leptoskit::prelude::WithUntracked;
 use quant_model::phone::CompanionAgentRow;
 use quant_model::phone::CompanionCapability;
 use quant_model::phone::CompanionMessageRow;
@@ -27,6 +29,16 @@ use super::companion;
 use crate::palette::tint;
 use crate::slot;
 use crate::theme;
+
+/// The composer and receipt check share one reservation per Ask session.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum Submission {
+	#[default]
+	Idle,
+	Admitting,
+	Dispatched,
+	Checking,
+}
 
 /// In-memory session state for the Ask segment. Never persisted to disk or the
 /// collector spool.
@@ -61,8 +73,8 @@ pub struct AskUiState {
 	pub draft_question: String,
 	/// Idempotency key retained across unresolved retries of the same draft.
 	pub draft_dedupe: Option<String>,
-	/// Whether a send request is currently in flight (blocks duplicate taps).
-	pub sending: bool,
+	pub(super) submission: Submission,
+	pub(super) receipt_notice: Option<&'static str>,
 	/// Last error loading agents or messages.
 	pub load_error: Option<String>,
 	/// Last error submitting the current draft.
@@ -83,7 +95,8 @@ impl AskUiState {
 			|| self.recipient_id.is_some()
 			|| !self.draft_question.is_empty()
 			|| self.draft_dedupe.is_some()
-			|| self.sending
+			|| self.submission != Submission::Idle
+			|| self.receipt_notice.is_some()
 			|| self.load_error.is_some()
 			|| self.send_error.is_some()
 			|| (self.message_limit != 0 && self.message_limit != 50)
@@ -92,7 +105,22 @@ impl AskUiState {
 	/// Whether any transient load or send request is currently in flight.
 	#[must_use]
 	pub fn has_inflight(&self) -> bool {
-		self.agents_state.loading() || self.messages_state.loading() || self.sending
+		self.agents_state.loading()
+			|| self.messages_state.loading()
+			|| self.submission != Submission::Idle
+	}
+
+	pub(super) fn cancel_admission(&mut self) {
+		if self.submission == Submission::Admitting {
+			self.submission = Submission::Idle;
+			self.send_seq = self.send_seq.wrapping_add(1);
+		}
+	}
+
+	pub(super) fn change_draft(&mut self) {
+		self.cancel_admission();
+		self.draft_dedupe = None;
+		self.send_error = None;
 	}
 
 	/// Clear fetched session data and unresolved drafts on vault or revoked
@@ -110,7 +138,8 @@ impl AskUiState {
 		self.draft_question.clear();
 		self.draft_clear_epoch = self.draft_clear_epoch.wrapping_add(1);
 		self.draft_dedupe = None;
-		self.sending = false;
+		self.submission = Submission::Idle;
+		self.receipt_notice = None;
 		self.load_error = None;
 		self.send_error = None;
 		self.message_limit = 50;
@@ -124,7 +153,15 @@ impl AskUiState {
 		self.messages_seq = self.messages_seq.wrapping_add(1);
 		self.agents_state.cancel();
 		self.messages_state.cancel();
-		self.sending = false;
+		self.send_seq = self.send_seq.wrapping_add(1);
+		if matches!(
+			self.submission,
+			Submission::Checking | Submission::Dispatched
+		) {
+			self.receipt_notice =
+				Some("Submission unconfirmed. Check submission when the vault is available.");
+		}
+		self.submission = Submission::Idle;
 	}
 
 	/// Whether any loaded message is currently waiting for an agent reply.
@@ -175,45 +212,47 @@ fn ask_ready_view(state: &State) -> Element {
 	} else {
 		let refresh = state.clone();
 		let manage = state.clone();
-		header_card = header_card.child(
-			View()
-				.child(
-					View()
-						.class("flex-row items-center justify-between gap-2")
-						.child(
-							Button("Refresh")
-								.class(theme::COMPACT)
-								.test_id("ask-refresh")
-								.on_press(move || refresh.reload_ask()),
-						)
-						.child(
-							Button("Manage access")
-								.class(theme::QUIET)
-								.test_id("ask-manage-access")
-								.on_press(move || {
-									let now = !manage.manage_access.get_untracked();
-									if now {
-										manage.sync_capability_toggles(
-											CompanionCapability::AskAgents,
-										);
-									}
-									manage.manage_access.set(now);
-								}),
-						),
-				)
-				.child(slot::dyn_keyed(move || {
-					ask_ui.with(|ui| {
-						ui.fetched.as_deref().map(|when| {
-							(
-								1,
-								Text(format!("Updated {when}"))
-									.class(theme::CAPTION)
-									.class("mt-3"),
+		header_card = header_card
+			.child(
+				View()
+					.child(
+						View()
+							.class("flex-row items-center justify-between gap-2")
+							.child(
+								Button("Refresh")
+									.class(theme::COMPACT)
+									.test_id("ask-refresh")
+									.on_press(move || refresh.reload_ask()),
 							)
+							.child(
+								Button("Manage access")
+									.class(theme::QUIET)
+									.test_id("ask-manage-access")
+									.on_press(move || {
+										let now = !manage.manage_access.get_untracked();
+										if now {
+											manage.sync_capability_toggles(
+												CompanionCapability::AskAgents,
+											);
+										}
+										manage.manage_access.set(now);
+									}),
+							),
+					)
+					.child(slot::dyn_keyed(move || {
+						ask_ui.with(|ui| {
+							ui.fetched.as_deref().map(|when| {
+								(
+									1,
+									Text(format!("Updated {when}"))
+										.class(theme::CAPTION)
+										.class("mt-3"),
+								)
+							})
 						})
-					})
-				})),
-		);
+					})),
+			)
+			.child(submission_check(state));
 	}
 	View()
 		.class(theme::STACK)
@@ -246,8 +285,44 @@ fn ask_ready_view(state: &State) -> Element {
 				}))
 				.child(agent_directory_card(state)),
 		)
-		.child(composer_card(state))
+		.child(state.editor(composer_card))
 		.child(messages_card(state))
+}
+
+// Checking a receipt never needs a draft or an open editor.
+fn submission_check(state: &State) -> Element {
+	let ask_ui = state.ask_ui;
+	let check = state.clone();
+	View()
+		.class("gap-2")
+		.child(
+			Text("Interrupted send? Check the last pending submission without sending anything.")
+				.class(theme::CAPTION),
+		)
+		.child(slot::dyn_view(move || {
+			let check = check.clone();
+			ask_ui.with(|ui| {
+				let mut row = View().class("gap-2").child(
+					Button(if ui.submission == Submission::Checking {
+						"Checking submission…"
+					} else {
+						"Check submission"
+					})
+					.class(theme::SECONDARY)
+					.accessibility_label("Check submission without resending the question")
+					.test_id("ask-check-submission")
+					.on_press(move || check.check_ask_submission()),
+				);
+				if let Some(notice) = ui.receipt_notice {
+					row = row.child(
+						Text(notice)
+							.class(theme::BODY)
+							.test_id("ask-receipt-status"),
+					);
+				}
+				row
+			})
+		}))
 }
 
 fn agent_directory_card(state: &State) -> Element {
@@ -383,7 +458,13 @@ fn composer_card(state: &State) -> Element {
 								.bind_value(move || ask_ui.with(|ui| ui.draft_question.clone()))
 								.accessibility_label("Question for selected agent")
 								.test_id("ask-question")
-								.on_change(move |text: &str| typing.set_ask_draft(text)),
+								.on_change(move |text: &str| {
+									if typing.editor_open()
+										&& ask_ui.with_untracked(|ui| ui.draft_clear_epoch == epoch)
+									{
+										typing.set_ask_draft(text);
+									}
+								}),
 							"Ask this agent about your vault…",
 							move || ask_ui.with(|ui| ui.draft_question.is_empty()),
 						),
@@ -391,20 +472,24 @@ fn composer_card(state: &State) -> Element {
 				}))
 				.child(slot::dyn_keyed(move || {
 					ask_ui.with(|ui| {
-						ui.send_error.as_ref().map(|error| {
+						ui.send_error.as_ref().map(|_| {
 							(
 								1,
-								Text(error.clone())
-									.class(theme::PROBLEM)
-									.class("mt-3")
-									.test_id("ask-send-error"),
+								Text(move || {
+									ask_ui.with(|ui| ui.send_error.clone().unwrap_or_default())
+								})
+								.class(theme::PROBLEM)
+								.class("mt-3")
+								.test_id("ask-send-error"),
 							)
 						})
 					})
 				}))
 				.child(slot::dyn_view(move || {
 					let button_label = ask_ui.with(|ui| {
-						if ui.sending {
+						if ui.submission == Submission::Admitting {
+							"Checking before sending…"
+						} else if ui.submission == Submission::Dispatched {
 							"Sending…"
 						} else if ui.draft_dedupe.is_some() && ui.send_error.is_some() {
 							"Retry send"
@@ -418,6 +503,27 @@ fn composer_card(state: &State) -> Element {
 						.class("mt-4")
 						.test_id("ask-send")
 						.on_press(move || send.submit_ask_question())
+				}))
+				.child(slot::dyn_keyed(move || {
+					ask_ui.with(|ui| {
+						(ui.submission == Submission::Admitting).then(|| {
+							let sequence = ui.send_seq;
+							(
+								sequence,
+								Button("Cancel send")
+									.class(theme::SECONDARY)
+									.class("mt-2")
+									.test_id("ask-cancel-send")
+									.on_press(move || {
+										ask_ui.update(|ui| {
+											if ui.send_seq == sequence {
+												ui.cancel_admission();
+											}
+										});
+									}),
+							)
+						})
+					})
 				})),
 		)
 }

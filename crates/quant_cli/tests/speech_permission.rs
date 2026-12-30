@@ -10,7 +10,7 @@ use std::process::Stdio;
 fn speech_authorization_requires_a_terminal_and_does_not_touch_the_vault() {
 	let temp = tempfile::tempdir().unwrap();
 	let vault = temp.path().join("vault");
-	let output = Command::new(env!("CARGO_BIN_EXE_quant"))
+	let output = Command::new(env!("CARGO_BIN_EXE_whelmo"))
 		.args(["capture", "authorize-speech", "--addr", "tls://"])
 		.arg("--vault")
 		.arg(&vault)

@@ -119,7 +119,7 @@ impl Ocr {
 
 fn worker_command() -> io::Result<Command> {
 	let mut command = Command::new(std::env::current_exe()?.canonicalize()?);
-	command.arg0("quant").arg(WORKER_ARG).env_clear();
+	command.arg0("whelmo").arg(WORKER_ARG).env_clear();
 	Ok(command)
 }
 

@@ -34,6 +34,8 @@ use quant_access::audit::Outcome;
 use quant_access::redact;
 use quant_api::CompanionAgent;
 use quant_api::CompanionAnswer;
+use quant_api::CompanionMessageReceipt;
+use quant_api::CompanionMessageReceiptRequest;
 use quant_api::CompanionMessageStatus;
 use quant_api::CompanionMessageView;
 use quant_api::CompanionSend;
@@ -48,6 +50,7 @@ use serde::Deserialize;
 
 use crate::authn::Caller;
 use crate::authn::Signed;
+use crate::authn::SignedBytes;
 use crate::error::ApiResult;
 use crate::error::Error;
 use crate::query::audit_meta;
@@ -353,6 +356,45 @@ pub async fn send(
 		}),
 	)?;
 	Ok(Json(shape(stored, !caller.grant.unredacted)))
+}
+
+/// `POST /v1/companion/message-receipt`: check one submission without
+/// submitting it again or changing the state of the mailbox.
+pub async fn message_receipt(
+	AxumState(state): Shared,
+	request: SignedBytes,
+) -> ApiResult<Json<CompanionMessageReceipt>> {
+	let caller = &request.caller;
+	let action = "companion.receipt";
+	companion_caller(caller).map_err(|error| deny(&state, caller, action, "", error))?;
+	// Decode after signature verification so malformed JSON cannot put
+	// caller-supplied data in a parser diagnostic.
+	let invalid = || Error::Invalid("invalid message receipt request".into());
+	if request.query.is_some() {
+		return Err(invalid());
+	}
+	let body: CompanionMessageReceiptRequest =
+		serde_json::from_slice(&request.body).map_err(|_| invalid())?;
+	let key = dedupe_key(&body.dedupe)
+		.filter(|key| key == &body.dedupe)
+		.ok_or_else(invalid)?;
+	let message = state
+		.vault
+		.store
+		.message_by_dedupe(caller.client.id, &key)
+		.map_err(|_| Error::Internal("could not read companion receipt".into()))?;
+	let outcome = if message.is_some() {
+		allowed()
+	} else {
+		Outcome::Failed
+	};
+	audit(&state, caller, action, "", outcome, serde_json::json!({}))?;
+	let message = message.ok_or(Error::NotFound)?;
+	Ok(Json(CompanionMessageReceipt {
+		id: message.id,
+		requester: message.requester,
+		recipient: message.recipient,
+	}))
 }
 
 /// `GET /v1/companion/messages`: the requester's own submissions, newest

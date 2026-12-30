@@ -95,18 +95,18 @@ expect_plist() {
 
 verify_bundle_files() {
 	local label=$2 contents=$1/Contents info=$1/Contents/Info.plist
-	local host=$contents/MacOS/App quant=$contents/MacOS/quant guest=$contents/Resources/app.wasm
+	local host=$contents/MacOS/App cli=$contents/MacOS/whelmo guest=$contents/Resources/app.wasm
 	local widgets=$contents/PlugIns/Widgets.appex/Contents/MacOS/Widgets
 	local item
-	for item in "$info" "$guest" "$host" "$quant" "$widgets"; do
+	for item in "$info" "$guest" "$host" "$cli" "$widgets"; do
 		[ -s "$item" ] && [ -f "$item" ] && [ ! -L "$item" ] ||
 			fail "$label is missing regular bundle file $item"
 	done
-	[ -x "$host" ] && [ -x "$quant" ] || fail "$label App and quant must be executable"
+	[ -x "$host" ] && [ -x "$cli" ] || fail "$label App and whelmo must be executable"
 	[ "$(lipo -archs "$host" | tr -d '[:space:]')" = arm64 ] ||
 		fail "$label App must be Apple silicon arm64 only"
-	[ "$(lipo -archs "$quant" | tr -d '[:space:]')" = arm64 ] ||
-		fail "$label quant must be Apple silicon arm64 only"
+	[ "$(lipo -archs "$cli" | tr -d '[:space:]')" = arm64 ] ||
+		fail "$label whelmo must be Apple silicon arm64 only"
 	[ "$(lipo -archs "$widgets" | tr -d '[:space:]')" = arm64 ] ||
 		fail "$label Widgets must be Apple silicon arm64 only"
 	case "$(file -b "$guest")" in
@@ -131,7 +131,7 @@ if [ "$mode" = unsigned ]; then
 	[ -z "$release_tag" ] || fail "--release-tag is accepted only in release mode"
 	[ -d "$app" ] && [ ! -L "$app" ] || fail "built app bundle is missing: $app"
 	app=$(cd "$app" && pwd -P) || fail "built app bundle is missing"
-	[ -f "$cli" ] && [ -x "$cli" ] && [ ! -L "$cli" ] || fail "built quant CLI is missing: $cli"
+	[ -f "$cli" ] && [ -x "$cli" ] && [ ! -L "$cli" ] || fail "built whelmo CLI is missing: $cli"
 	for item in "$app/Contents/Info.plist" "$app/Contents/MacOS/App" \
 		"$app/Contents/PlugIns/Widgets.appex/Contents/MacOS/Widgets" \
 		"$app/Contents/Resources/app.wasm"; do
@@ -139,12 +139,12 @@ if [ "$mode" = unsigned ]; then
 	done
 	[ ! -e "$app/Contents/embedded.provisionprofile" ] ||
 		fail "unsigned source app must not already contain embedded.provisionprofile"
-	[ ! -e "$app/Contents/MacOS/quant" ] ||
-		fail "unsigned source app must not already contain quant"
+	[ ! -e "$app/Contents/MacOS/whelmo" ] ||
+		fail "unsigned source app must not already contain whelmo"
 	[ "$(lipo -archs "$app/Contents/MacOS/App" | tr -d '[:space:]')" = arm64 ] ||
 		fail "built App must be Apple silicon arm64 only"
 	[ "$(lipo -archs "$cli" | tr -d '[:space:]')" = arm64 ] ||
-		fail "built quant must be Apple silicon arm64 only"
+		fail "built whelmo must be Apple silicon arm64 only"
 	expect_plist "$app/Contents/Info.plist" CFBundleIdentifier string "$BUNDLE_ID" "built app"
 	expect_plist "$app/Contents/Info.plist" CFBundleName string whelmo "built app"
 	expect_plist "$app/Contents/Info.plist" CFBundleDisplayName string whelmo "built app"
@@ -158,7 +158,7 @@ if [ "$mode" = unsigned ]; then
 	*) fail "built app.wasm must be a WebAssembly guest" ;;
 	esac
 	cli_version=$("$cli" --version 2>/dev/null || true)
-	[ "$cli_version" = "quant $version" ] || fail "quant --version does not match $version"
+	[ "$cli_version" = "whelmo $version" ] || fail "whelmo --version does not match $version"
 	printf 'Verified unsigned macOS bundle %s %s at %s (arm64)\n' "$BUNDLE_ID" "$version" "$commit"
 	exit 0
 fi

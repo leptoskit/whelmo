@@ -1,7 +1,7 @@
 # Mac App Store review
 
 **Disabled by default.** Leave `MAS_PRIVATE_RUNNER` unset until all gates below
-are met. The current SDK pin `0.5.1` is blocked. The only caller is the verified
+are met. The `0.5.1` SDK pin remains blocked. The only caller is the verified
 MonoChange publication in [release.yml](../../.github/workflows/release.yml).
 The [Developer ID route](macos-ci.md) remains independent. This route has no
 manual dispatch, download, notarization, public release or CodePush step.
@@ -16,7 +16,7 @@ manual dispatch, download, notarization, public release or CodePush step.
    the profile, executable sandbox, signatures and installer chain, and that
    Apple resume cannot upload. The offline mocks cannot establish those facts.
 2. Audit **this release tree** for sandbox compatibility. Exercise capture,
-   storage, networking and device access without the quant helper or daemon,
+   storage, networking and device access without the whelmo helper or daemon,
    including denied permissions and cold starts. Confirm there is no dependency
    on spawning a CLI, installing a service, unsandboxed access or an extension.
    If any feature needs these, or additional entitlements or privacy prompts,

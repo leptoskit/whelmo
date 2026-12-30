@@ -55,7 +55,10 @@ final class AppUITests: XCTestCase {
         )
         XCTAssertTrue(app.staticTexts["Connect to your vault"].exists)
         XCTAssertTrue(app.textFields["Pairing link"].exists)
-        XCTAssertTrue(app.buttons["Connect"].exists)
+        XCTAssertTrue(
+            app.buttons["Connect"].waitForExistence(timeout: Self.stepTimeout),
+            "The Connect button did not appear after the startup recovery check"
+        )
         XCTAssertFalse(app.staticTexts["STEP 2 OF 2"].exists)
         XCTAssertFalse(app.buttons["Allow location"].exists)
         app.buttons["Connect"].tap()
@@ -72,8 +75,15 @@ final class AppUITests: XCTestCase {
             wait(for: [expectation(for: NSPredicate(format: "value == %@", typed), evaluatedWith: link)],
                 timeout: Self.stepTimeout)
         }
-        for _ in 1...5 { link.typeText(XCUIKeyboardKey.delete.rawValue) }
-        XCTAssertNotEqual(link.value as? String, "quant", "The field could not be emptied")
+        for remaining in ["quan", "qua", "qu", "q", ""] {
+            link.typeText(XCUIKeyboardKey.delete.rawValue)
+            wait(for: [expectation(
+                for: NSPredicate(format: "value == %@", remaining), evaluatedWith: link
+            )], timeout: Self.stepTimeout)
+        }
+        // The hint is a separate aria-hidden label, not a native placeholder, so an
+        // empty field reports an empty value rather than placeholder text.
+        XCTAssertEqual(link.value as? String, "", "The field could not be emptied")
         app.buttons["Back"].tap()
         XCTAssertTrue(
             app.staticTexts["YOUR PRIVATE MEMORY"].waitForExistence(timeout: Self.stepTimeout)
@@ -120,7 +130,7 @@ final class AppUITests: XCTestCase {
             app.staticTexts["Connect to this vault?"].waitForExistence(timeout: Self.stepTimeout)
         )
         waitForLaunchAnimation(app)
-        app.buttons["Connect to the vault in the link"].tap()
+        confirmInviteConnection(in: app)
         XCTAssertTrue(
             app.buttons["Phone tab"].waitForExistence(timeout: 60),
             "The phone did not reach the out-of-reach screen"
@@ -303,7 +313,7 @@ final class AppUITests: XCTestCase {
             app.staticTexts["Connect to this vault?"].waitForExistence(timeout: Self.stepTimeout)
         )
         waitForLaunchAnimation(app)
-        app.buttons["Connect to the vault in the link"].tap()
+        confirmInviteConnection(in: app)
         XCTAssertTrue(app.buttons["Phone tab"].waitForExistence(timeout: 60))
 
         // The choice outlives the app on a phone, so an earlier run can leave one.
@@ -318,7 +328,8 @@ final class AppUITests: XCTestCase {
                 keepPicture("\(tab), \(choice)")
             }
 
-            app.terminate()
+            // `launch()` terminates any running instance before starting a new process,
+            // so this remains a cold restart without a separate terminate race.
             app.launch()
             XCTAssertTrue(
                 app.buttons["Phone tab"].waitForExistence(timeout: Self.launchTimeout),
@@ -391,6 +402,15 @@ final class AppUITests: XCTestCase {
         picture.name = name
         picture.lifetime = .keepAlways
         add(picture)
+    }
+
+    private func confirmInviteConnection(in app: XCUIApplication) {
+        let connect = app.buttons["Connect to the vault in the link"]
+        XCTAssertTrue(
+            connect.waitForExistence(timeout: Self.stepTimeout),
+            "The invite Connect button did not appear"
+        )
+        connect.tap()
     }
 
     /// The launch animation covers the screen for a moment. Its wordmark is

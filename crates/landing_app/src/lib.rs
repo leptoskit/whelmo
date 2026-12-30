@@ -186,7 +186,7 @@ mod tests {
 		assert!(support.contains("whelmo vault"));
 		assert!(support.contains("https://github.com/leptoskit/whelmo/issues"));
 		assert!(!support.contains("github.com/leptoskit/quant"));
-		assert!(support.contains("quant:// link with quant link"));
+		assert!(support.contains("quant:// link with whelmo link"));
 		assert!(support.contains("href=\"/privacy\""));
 		assert!(!support.contains("id=\"hero-title\""));
 	}

@@ -45,8 +45,8 @@ pub fn ready(settings: &Transcribe) -> Result<(), String> {
 
 /// What to do when nothing can transcribe on Linux and Windows.
 #[cfg(ffmpeg)]
-const NO_MODEL: &str = "no transcriber set up: install whisper.cpp and choose a model with `quant \
-                        capture set --whisper-model <path to ggml model>`";
+const NO_MODEL: &str = "no transcriber set up: install whisper.cpp and choose a model with \
+                        `whelmo capture set --whisper-model <path to ggml model>`";
 
 /// Transcribe one AAC `.m4a` clip. The result is trimmed text; the error is
 /// a sentence fit for the clip's `transcript_status`.

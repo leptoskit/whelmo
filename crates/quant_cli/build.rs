@@ -1,4 +1,4 @@
-//! Embed privacy metadata in the standalone macOS `quant` executable.
+//! Embed privacy metadata in the standalone macOS `whelmo` executable.
 
 use std::env;
 use std::fs;
@@ -22,7 +22,7 @@ fn main() {
 	<key>CFBundleName</key>
 	<string>whelmo</string>
 	<key>CFBundleExecutable</key>
-	<string>quant</string>
+	<string>whelmo</string>
 	<key>CFBundleShortVersionString</key>
 	<string>{version}</string>
 	<key>CFBundleVersion</key>
@@ -38,7 +38,7 @@ fn main() {
 	let out = PathBuf::from(env::var_os("OUT_DIR").expect("Cargo sets OUT_DIR"));
 	let plist_path = out.join("Info.plist");
 	fs::write(&plist_path, plist).expect("write the macOS privacy metadata to OUT_DIR/Info.plist");
-	println!("cargo::rustc-link-arg-bin=quant=-Wl,-sectcreate,__TEXT,__info_plist");
-	println!("cargo::rustc-link-arg-bin=quant=-Xlinker");
-	println!("cargo::rustc-link-arg-bin=quant={}", plist_path.display());
+	println!("cargo::rustc-link-arg-bin=whelmo=-Wl,-sectcreate,__TEXT,__info_plist");
+	println!("cargo::rustc-link-arg-bin=whelmo=-Xlinker");
+	println!("cargo::rustc-link-arg-bin=whelmo={}", plist_path.display());
 }

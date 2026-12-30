@@ -15,15 +15,19 @@ names intentionally keep the legacy `quant` spelling so existing vaults,
 grants, pairings, clients, scripts, updates and deployments continue without a
 migration. In particular:
 
-- **Binaries and bundles:** `quant`, `quantd`, `quant.exe`, `quantd.exe`,
-  `Quant.app`, and archive names such as `Quant-macos-arm64.zip` and
-  `Quant-notary.zip`. The user-facing app name and display name are whelmo; the
-  bundle file itself stays `Quant.app`.
-- **Identifiers and paths:** `dev.leptoskit.quant` (including `.preview`,
-  `.uitest` and `.daemon`), `leptoskit.toml`'s `[app].name = "quant"`,
-  `quant.db`, repository and crate directories such as `quant/` and
-  `crates/quant_*`, `/tmp/quant-<uid>`, `~/Library/Application Support/Quant`,
-  `%LOCALAPPDATA%\Quant`, and the existing `Quant Audio` Drive backup folder.
+- **Bundles:** `Quant.app`, and archive names such as `Quant-macos-arm64.zip`
+  and `Quant-notary.zip`. The user-facing app name and display name are whelmo;
+  the bundle file itself stays `Quant.app`. The Linux and Windows windows are
+  still built as `quant` and `quant.exe`, after `[app].name`.
+- **Identifiers and paths:** Desktop and watch targets keep
+  `dev.leptoskit.quant` (including `.preview`, `.daemon`, `.watchkitapp` and
+  `group.dev.leptoskit.quant`), while the iOS phone app uses `com.whelmo.app`
+  (including `.uitest` and `.link` suffixes) and the Android phone app uses
+  `com.whelmo.android`. Also `leptoskit.toml`'s `[app].name = "quant"`,
+  `quant.db`, repository and crate
+  directories such as `quant/` and `crates/quant_*`, `/tmp/quant-<uid>`,
+  `~/Library/Application Support/Quant`, `%LOCALAPPDATA%\Quant`, and the
+  existing `Quant Audio` Drive backup folder.
 - **Protocols, configuration and operations:** `quant://` links, `QUANT_*`
   environment variables, `X-Quant-Web`, `QUANT-SIG-*` and `x-quant-*` headers,
   CLI profiles, `quant-*` service labels and MCP tool names, 1Password vault or
@@ -32,11 +36,24 @@ migration. In particular:
 
 The brand, documentation, store listings, purchased public website domain
 `whelmo.com` and GitHub repository URL (`https://github.com/leptoskit/whelmo`)
-use whelmo. Cloud project `quant` and its `quant-ifiok.leptoskit.dev` hostname
+use whelmo.
+
+The command line does too. It is `whelmo`, and the daemon is `whelmod`
+(`whelmod.exe` on Windows, `whelmo daemon` elsewhere); they were `quant` and
+`quantd`. `cargo install` still installs a small `quant` that runs the `whelmo`
+beside it, so login services, agent registrations and scripts made under the
+old name keep working. `Quant.app` holds only `whelmo`: after replacing a bundle
+that held `quant`, run `whelmo service install` once
+([upgrade steps](desktop.md#install-and-upgrade)).
+
+Cloud project `quant` and its `quant-ifiok.leptoskit.dev` hostname
 keep their legacy names. Do not rename the legacy identifiers above as part of
 brand copy: existing installs, vaults, links, credentials and deployed
-resources depend on them. Historical release and verification evidence stays
-recorded under the Quant name.
+resources depend on them. The iOS (`com.whelmo.app`) and Android
+(`com.whelmo.android`) identities are explicit exceptions; existing installs
+under the legacy phone package names cannot upgrade in place and need a fresh
+store listing or install. Historical
+release and verification evidence stays recorded under the Quant name.
 
 ## 1. Release scope and order
 
@@ -44,11 +61,11 @@ recorded under the Quant name.
 | --- | --- | --- |
 | `landing` | SSR server and browser bundle; `deploy/landing/` | Staging, then public website via the main-only LeptosKit Cloud workflow (section 12) or the Fly reference path (section 6). No vault credentials or database. |
 | `relay` | Relay server image; `deploy/relay/` (the root `Dockerfile` is a copy for LeptosKit Cloud) | LeptosKit Cloud with one always-on replica (section 12), or Fly staging then an invite-gated pilot on one persistent instance (section 7). |
-| `desktop` | Signed macOS app plus the `quant` CLI/daemon | Local install, owner pilot, then signed public distribution after packaging gates pass. |
+| `desktop` | Signed macOS app plus the `whelmo` CLI/daemon | Local install, owner pilot, then signed public distribution after packaging gates pass. |
 | `desktop-preview` | whelmo Preview macOS app (`dev.leptoskit.quant.preview`) with labelled synthetic data and no vault service or Touch ID plugin | Local design review and screenshots only. See the [preview guide](ui-preview.md). |
 | `web` | Product browser frontend and local owner gateway | Loopback development builds. Distribution follows the web gate in section 10. |
-| `android` | Debug APK in CI. A signed phone AAB is the Play upload candidate. | Development builds on the owner's own phone only ([guide](phone.md)). No release until the Android gates in section 10 pass. |
-| `ios` | Unsigned device build of the phone app (collector incl. HealthKit, BLE, WatchConnectivity; optional Vault/Ask companion) | Development builds in the simulator or on the owner's own iPhone only ([guide](phone.md)). No release until the iOS gates in section 10 pass. |
+| `android` | Debug APK in CI (`com.whelmo.android`). A signed phone AAB is the Play upload candidate. | Development builds on the owner's own phone only ([guide](phone.md)). No release until the Android gates in section 10 pass. |
+| `ios` | Unsigned device build of the phone app (`com.whelmo.app`; collector incl. HealthKit, BLE, WatchConnectivity; optional Vault/Ask companion) | Development builds in the simulator or on the owner's own iPhone only ([guide](phone.md)). No release until the iOS gates in section 10 pass. |
 | `wearos` | Debug watch APK in CI. A separate signed Wear OS AAB is the Play upload candidate. | Development builds only ([wearables guide](wearables.md)). No release until watch hardware, battery, thermal, and store gates in section 10 pass. |
 | `watchos` | Unsigned Apple Watch app with WidgetKit extension ([Xcode host](../platforms/watchos/README.md)) | Development packages. Distribution requires the signed-app and watch hardware gates in section 10. |
 | `harmonyos` / `harmonyos-watch` | Experimental HarmonyOS phone/tablet and Huawei Watch HAP (`platforms/harmonyos`) | Experimental development builds only ([wearables guide](wearables.md)). No release until HarmonyOS SDK/device gates in section 10 pass. |
@@ -75,10 +92,10 @@ claims are already present. Each affects only the destinations listed.
 | Containers | Set owned app names, region, domains, registry access and machine capacity. Both checked-in Fly app names are template values (`quant-landing` in `deploy/landing/fly.toml` and `relay` in `deploy/relay/fly.toml`), and neither file sets a primary region; the commands in sections 6 and 7 pass it explicitly. | Reviewed environment inventory and successful staging deployment. |
 | Landing | Keep public claims aligned with what is released, and keep the signed Apple silicon download gated off until the archive exists. The checked-in `MACOS_RELEASE_AVAILABLE` flag in [install.rs](../crates/landing_app/src/components/install.rs) is `false`, so the hero and start-section primary actions point to the [macOS source guide](start-here.md). Enable it only after `Quant-macos-arm64.zip` at the stable GitHub latest-release download URL is Developer ID signed, notarized and stapled, passes Gatekeeper, and is published (section 8); never publish a download link for an unverified or missing archive. The site also states that screenshots leave out known password managers and detected private windows rather than promising "never". | Reviewed landing copy, `/privacy` and `/support` against released platforms and behavior before promotion (section 6). While the gate is off, rendered pages contain the source guide and no release download URL. Before enabling the gate, a verified notarized ZIP at the download URL and a reviewed change to `MACOS_RELEASE_AVAILABLE`; after enabling, rerun the landing SSR and browser checks and confirm the download link resolves in staging. |
 | Relay | Prove persistent migrations, consistent backups, restore and client reconnection. | Restore drill, previous image digest and schema compatibility result. |
-| Desktop | Verify the separated daemon/UI login entries (resolved in code). The daemon's LaunchAgent label is `dev.leptoskit.quant.daemon`; the menu-bar app's login entry keeps the bundle identifier `dev.leptoskit.quant`. `quant service install` and `uninstall` move or remove an entry the old installer wrote under the old label, recognised by its `daemon` argument, and never touch the app's own entry. | On an installed build, toggling "Open whelmo at login" leaves the daemon's entry alone (section 8). |
+| Desktop | Verify the separated daemon/UI login entries (resolved in code). The daemon's LaunchAgent label is `dev.leptoskit.quant.daemon`; the menu-bar app's login entry keeps the bundle identifier `dev.leptoskit.quant`. `whelmo service install` and `uninstall` move or remove an entry the old installer wrote under the old label, recognised by its `daemon` argument, and never touch the app's own entry. | On an installed build, toggling "Open whelmo at login" leaves the daemon's entry alone (section 8). |
 | Desktop | The `desktop` job uploads `quant-desktop-macos-dev`, an ad-hoc ZIP containing the menu-bar app and daemon in the documented installation layout. Section 8 defines the Developer ID packaging path. | Fresh-machine installation, daemon discovery and signed upgrade/uninstall tests. |
 | Desktop | Produce a distribution signature. The SDK build currently applies an ad-hoc signature; `--release` alone is insufficient. | Developer ID signature, required entitlements, notarization and Gatekeeper checks. |
-| Desktop | Verify capture consent for the `quant` executable. The desktop packaging job checks its embedded `Info.plist`, including the `dev.leptoskit.quant.daemon` identifier, microphone and speech purpose strings, and versions. It verifies both signatures after extracting the development ZIP. | Verify first-use attribution, denial and revocation, and approved capture and transcription from an installed build (section 8). |
+| Desktop | Verify capture consent for the `whelmo` executable. The desktop packaging job checks its embedded `Info.plist`, including the `dev.leptoskit.quant.daemon` identifier, microphone and speech purpose strings, and versions. It verifies both signatures after extracting the development ZIP. | Verify first-use attribution, denial and revocation, and approved capture and transcription from an installed build (section 8). |
 | Desktop | Synchronize package/app versions and architecture support. | Workspace/config version, plist version/build number from the checked-in `build.json` counter, CLI version and native architecture recorded together. Store workflows and verification fail on version or build counter mismatches before protected secrets. |
 | Web/mobile | Verify the owner console and [watchOS packaging](../platforms/watchos/README.md), and measure the mobile and watch development builds. `web`, `android`, `ios`, `wearos`, `watchos`, `harmonyos` and `harmonyos-watch` are selectable for development builds. | Acceptance evidence for the exact candidate in section 10. |
 | Android and Wear OS | Confirm the SDK pin includes the foreground-service fix in https://github.com/leptoskit/leptoskit/pull/1027, which the pinned SDK already has. Before that fix, the Android app crashed about a second after launch on Android 14 and later because the SDK's background plugin restarted its foreground service without a service type (`InvalidForegroundServiceTypeException`), reproduced on Android 14 and Android 16 phones. | Before any Android or Wear OS build is handed to anyone, the app is seen to stay running on an Android 14 or later device with its collecting notification showing. |
@@ -148,7 +165,8 @@ uploaded Apple iOS/macOS 1.0 build 1 is recorded as version `1.0.0` with
 [release.yml](../.github/workflows/release.yml) prepares the MonoChange PR
 and dispatches CI on the PR branch with its exact head SHA. Confirm the
 dispatched checks passed on that head before merging. Only the verified
-merge on main publishes and calls the protected signing workflows.
+merge on main publishes and calls the protected signing workflows and the
+shared production deployment workflow.
 Each platform queues signing by SHA separately from manual runs.
 Record the PR, CI run, release and per-job results,
 and follow [release recovery](release.md#verification-and-recovery) for retries.
@@ -252,12 +270,12 @@ leptoskit --app-target relay build --release
 leptoskit --app-target desktop lint --no-clippy --deny-warnings
 SDKROOT="$(xcrun --sdk macosx --show-sdk-path)" \
   leptoskit --app-target desktop build --release
-cargo build --locked --release -p quant_cli --bin quant
+cargo build --locked --release -p quant_cli --bin whelmo
 ```
 
 Run the desktop build on a supported Mac. The `desktop` job of
 `application-targets` also runs
-`cargo build --locked --release -p quant_cli --bin quant` and checks the
+`cargo build --locked --release -p quant_cli --bin whelmo` and checks the
 staged executable's [privacy metadata and signature](desktop.md#capture-permissions).
 A green `application-targets` run covers these checks for the candidate.
 Package/architecture checks and container builds are additional gates; a local
@@ -423,13 +441,26 @@ restricted to the pilot until the invite exists and a daemon without one has
 been refused. Store the generated code privately; do not embed it in the image
 or a public release record. Do not set `RELAY_REGISTRATION=open` on the pilot.
 
+### Relay client compatibility
+
+Keep `/v1/listen`, `/v1/connect/{rid}` and the headerless JSON handshake on
+`/v1/accept/{conn}` available to existing clients. Older daemons can ignore
+the optional challenge in an open notice and answer a fresh challenge on the
+accept socket. Registration still follows the relay's invite policy. Run
+`cargo test --locked -p quant_relay legacy_v1` before changing these routes.
+
+Introduce an explicit new API version for breaking changes. Serve both
+versions during migration and verify that supported clients have migrated
+before retiring any old path. Track this overlap independently of native
+app releases and guest updates.
+
 ### End-to-end acceptance
 
 Use a synthetic daemon and a second client, then repeat for the owner pilot:
 
 1. Configure the daemon with
-   `quant relay set wss://<relay-host> --invite <pilot-code>`. Confirm
-   `quant relay status` and outbound connection.
+   `whelmo relay set wss://<relay-host> --invite <pilot-code>`. Confirm
+   `whelmo relay status` and outbound connection.
 2. Pair and approve the client with limited scopes, lookback and expiry.
 3. Make the direct path unreachable and prove the request actually used the
    relay; a healthy direct request is not a relay test.
@@ -462,7 +493,7 @@ identity migration has been designed and tested.
 
 The ZIP contains a single `Quant.app`. Installing it in `/Applications` puts
 the menu-bar executable at `/Applications/Quant.app/Contents/MacOS/App` and the
-CLI and daemon at `/Applications/Quant.app/Contents/MacOS/quant`. Replace the
+CLI and daemon at `/Applications/Quant.app/Contents/MacOS/whelmo`. Replace the
 whole bundle on upgrade so removed resources cannot survive and invalidate
 the signature. See [installing, upgrading and removing whelmo](desktop.md#install-and-upgrade).
 
@@ -471,8 +502,8 @@ and Rust toolchain, on the architecture being packaged:
 
 ```sh
 leptoskit --app-target desktop build --release
-cargo build --locked --release -p quant_cli --bin quant
-scripts/package-macos.sh dev .leptoskit/macos/App.app target/release/quant \
+cargo build --locked --release -p quant_cli --bin whelmo
+scripts/package-macos.sh dev .leptoskit/macos/App.app target/release/whelmo \
   "/tmp/quant-desktop-macos-$(uname -m)-$(git rev-parse HEAD)-dev.zip"
 ```
 
@@ -491,12 +522,12 @@ and [hardened runtime resource access](https://developer.apple.com/documentation
 stage=$(mktemp -d)
 app="$stage/Quant.app"
 ditto .leptoskit/macos/App.app "$app"
-install -m 0755 target/release/quant "$app/Contents/MacOS/quant"
+install -m 0755 target/release/whelmo "$app/Contents/MacOS/whelmo"
 cp "$QUANT_APP_PROFILE" "$app/Contents/embedded.provisionprofile"
 sed "s/@TEAM_ID@/${QUANT_TEAM_ID}/g" platforms/macos/App.entitlements > "$stage/App.entitlements"
 codesign --force --sign "$QUANT_APP_SIGN_ID" --options runtime --timestamp \
   --identifier dev.leptoskit.quant.daemon --entitlements platforms/macos/Daemon.entitlements \
-  "$app/Contents/MacOS/quant"
+  "$app/Contents/MacOS/whelmo"
 codesign --force --sign "$QUANT_APP_SIGN_ID" --options runtime --timestamp \
   --entitlements platforms/macos/Widgets.entitlements \
   "$app/Contents/PlugIns/Widgets.appex"
@@ -585,7 +616,7 @@ architectures whose final packages were tested.
   Record which executable macOS attributes Microphone, Screen Recording and
   Speech Recognition to. Verify first-use prompts where requested, denial,
   revocation after a grant, and approved capture and transcription. Run
-  `quant capture authorize-speech` in a terminal using the installed daemon
+  `whelmo capture authorize-speech` in a terminal using the installed daemon
   executable, then verify the LaunchAgent can transcribe a new synthetic clip.
   Record the attribution of both invocations and confirm startup and background
   transcription never show a Speech Recognition prompt. Repeat after a signed
@@ -604,7 +635,7 @@ architectures whose final packages were tested.
   sound. Revoke Speech Recognition and check that Capture says why nothing is
   written down. A daemon from before the modes ignores `rewind.keep`: after a
   rollback it buffers like **Rewind**, and sound already kept stays kept.
-- Screen OCR runs on demand in an internal mode of the signed `quant`
+- Screen OCR runs on demand in an internal mode of the signed `whelmo`
   executable. A fresh Vision worker has up to 15 seconds for Fast or 120
   seconds for Accurate to allow for model compilation. Once warmed up,
   OCR has a five-second deadline. When a Vision error supports fallback,
@@ -634,7 +665,7 @@ configuration; this plan does not introduce a second update channel.
 
 ### Backups and restore drills
 
-There is no `quant backup` or `quant restore` command today. Use a documented,
+There is no `whelmo backup` or `whelmo restore` command today. Use a documented,
 tested storage-copy procedure and keep its exact steps with the release record.
 
 For a vault, stop the daemon and other writers cleanly, then copy the complete
@@ -669,9 +700,9 @@ separate directory. Use the manifest, database, media and any SQLite sidecars
 from the same backup. Unlock the restored copy and verify known records and the
 audit chain before returning it to service.
 
-An interrupted `quant init` can leave files in the requested directory before
+An interrupted `whelmo init` can leave files in the requested directory before
 publishing `vault.json`. Keep that directory for inspection. If the operation
-was creating a fresh vault, rerun `quant init` with a new or empty directory.
+was creating a fresh vault, rerun `whelmo init` with a new or empty directory.
 The default vault directory keeps its existing `Quant` path and may already
 contain `clients/` and `logs/` directories. Initialization preserves both when
 creating the first local vault.
@@ -766,7 +797,9 @@ iOS 17.0 or earlier. Verify the same minimum on signed release artifacts and
 exercise the app on the oldest supported iOS version before distribution.
 
 The existing Apple shared iOS/macOS record is `6848247378`. It accepted the
-app name `whelmo` exactly, and the iOS and macOS drafts are manual release.
+app name `whelmo` exactly; the iOS app uses bundle id `com.whelmo.app` and the
+macOS app keeps `dev.leptoskit.quant`. The iOS and macOS drafts are manual
+release.
 Only the explicit iOS handoff can submit for review. It cannot release the app.
 The uploaded Apple iOS/macOS 1.0 build 1 is the baseline exception recorded as version `1.0.0` with
 `build.json` `{"build": 1}`; replacements must manually increment the counter
@@ -793,9 +826,9 @@ provisioning profile covers only the app. Before a store build can carry the
 widget:
 
 1. In the Apple developer account, register the App Group
-   `group.dev.leptoskit.quant`, turn on App Groups for `dev.leptoskit.quant`,
-   and register the identifier `dev.leptoskit.quant.widgets` with the same
-   group ([Apple's steps](https://developer.apple.com/help/account/identifiers/register-an-app-group/)).
+   `group.com.whelmo.app`, turn on App Groups for `com.whelmo.app`, and
+   register the identifier `com.whelmo.app.widgets` with the same group
+   ([Apple's steps](https://developer.apple.com/help/account/identifiers/register-an-app-group/)).
 2. Make a distribution profile for each identifier. The Leptoskit CLI refuses
    manual signing with widgets, so this also needs support there for a second
    profile, or automatic signing.
@@ -804,21 +837,22 @@ widget:
 
 ### Android and Wear OS bundle verification
 
-Both hosts use `dev.leptoskit.quant` and belong under one Play listing.
-Use the mobile track for the phone AAB and the dedicated Wear OS track
-for the watch AAB.
+The phone app uses `com.whelmo.android`; the Wear OS watch keeps the legacy
+`dev.leptoskit.quant` package and needs a separately named Play listing until
+it is migrated. Use the mobile track for the phone AAB and the dedicated Wear
+OS track for the watch AAB.
 Reserve each code in the release record before building. The phone Android
 workflow and scripts use the checked-in `build.json` counter as `versionCode`;
 that counter never resets and follows the manual replacement rules in
 [the release runbook](release.md). The Wear OS watch AAB is built separately
 and uses a separate reserved `WATCH_VERSION_CODE` in the release record, never
 the same code as the phone. A code must be positive, at most 2,100,000,000,
-higher than the previous releases for its form factor, and unused across the
-entire listing, including test tracks and the other form factor. Keep the Play
-code history across phone and Wear OS, document separate Wear OS codes in the
-release record, and increment `build.json` manually only when the phone or a
-replacement needs a fresh code. Never retag an existing release. The local
-verifier checks the bundle against the checked-in or recorded code.
+higher than the previous releases for its form factor, and unused across that
+package's listing, including test tracks. Keep the Play code history per
+package, document separate Wear OS codes in the release record, and increment
+`build.json` manually only when the phone or a replacement needs a fresh code.
+Never retag an existing release. The local verifier checks the bundle against
+the checked-in or recorded code.
 [Dedicated Play tracks](https://support.google.com/googleplay/android-developer/answer/13295490),
 [Wear OS packaging](https://developer.android.com/training/wearables/packaging),
 [Android version codes](https://developer.android.com/studio/publish/versioning).
@@ -893,10 +927,28 @@ signing credentials and expected certificates are provisioned. The manual
 `main` dry run is credential-free and verifies inputs only. Wear OS stays separate.
 [Protected Android review](store/android-ci.md#protected-phone-review) remains
 disabled until the CLI and private runners are pinned, the gates above pass,
-and the owner approves each store for the reviewed release tree. The owner
-handles the first Play listing and production release manually. For later
-releases, confirm managed publishing for at most seven days and keep it on
-through approval. Check the [private Play receipt](store/android-ci.md#retry-and-recovery)
+and the owner approves each store for the reviewed release tree.
+
+For the first Play release, [managed publishing](https://support.google.com/googleplay/android-developer/answer/9859654?hl=en)
+cannot hold publication after approval. Keep automated Play review off.
+Use the [verified signing-only AAB](store/android-ci.md#first-play-release-closed-testing-only)
+in Play Console [Closed testing](https://support.google.com/googleplay/android-developer/answer/9845334?hl=en)
+only. Stop unless the closed track, limited owner-approved testers and absence
+of Production or unrelated changes are confirmed. Never promote publicly.
+Track review and tester availability separately in Publishing overview and
+the closed track. Neither counts as a published production release.
+
+[Solana dApp Store updates](store/android-ci.md#solana-dapp-store-updates) are
+a separate disabled opt-in for `com.whelmo.android` after its first listing.
+They submit only native Android changes since the owner-confirmed shipped
+release, once, after an exact owner approval of the APK, notes, mint, wallet
+spend and public release. Keep `check (ubuntu-latest)` required, and confirm
+the new shipped release only after the store publishes it.
+
+Later protected Play review requires independently verified published
+production history and fresh owner approval valid for at most seven days.
+Keep managed publishing on through approval.
+Check the [private Play receipt](store/android-ci.md#retry-and-recovery)
 before recording the outcome. Treat `PUBLISHED` as already live even if
 submission failed. The workflow never starts a public rollout. Solana requires
 eligibility, spend approval and acceptance of publication upon approval.
@@ -951,7 +1003,7 @@ from the corresponding hardware.
 ### Local product web gateway
 
 Use the CLI from the SDK release pinned in `Cargo.toml` to build the
-product guest, then serve it on the owner's gateway while `quant daemon`
+product guest, then serve it on the owner's gateway while `whelmo daemon`
 is running.
 
 ```sh
@@ -1046,6 +1098,92 @@ to verify an integrated candidate. Any future network listener needs HTTPS.
 
 ### Phone, Vault, and Ask pilot verification and recovery
 
+#### Native recovery pilot (inactive)
+
+**Offline evidence.** On tree `7be0ea7f5b293da01bd849df2eb533db725977e7`,
+the main Mac passed 154 `quant_app` iOS-feature library tests and strict host
+and Wasm Clippy checks. Both iOS and Android guests built and passed Binaryen
+validation with four LeptosKit SDK crates locked to Git revision
+`52f547cbefdeea0d6eef3ba3a0398b11e6f63ed3`. That evidence predates the
+return to the published SDK. Repeat both guest builds and device interruption
+and restart checks before any pilot. The earlier emulator results below cover
+a different revision.
+
+**Store builds.** Published LeptosKit 0.5.1 lacks the rollout API and host
+plugin. Keep `[codepush].enabled = false` in the root `leptoskit.toml`. Select
+`--app-target ios` or `--app-target android` for public builds. The SDK passes
+that selection to Cargo as `LEPTOSKIT_APP_TARGET`. The target name, declared
+platform and Cargo feature must match. Leave the public target's CodePush
+override unset or explicitly disabled. These builds omit update readiness even
+when an internal target is enabled. The native worker checkpoint, pairing
+review and Ask receipt recovery remain available.
+
+Internal, unknown, mismatched or ambiguous selections require the rollout API.
+Without a selector, raw Cargo builds require it unless the whole manifest is
+unambiguously off and neither internal target is configured. Expect governed
+builds to fail on 0.5.1. Pin a compatible published SDK and verify both native
+hosts before enabling a pilot. A missing, disabled or failing plugin on a
+governed phone cannot authorize new sensitive work.
+
+**Deployment order.** Keep global CodePush off. Upgrade the vault daemon first
+for signed, requester-only `POST /v1/companion/message-receipt` lookups. Then
+bootstrap each [internal target](store/internal-codepush.md) with a native
+install containing the compatible rollout host, phone worker and bundled guest.
+Verify the installed native before any guest update. A guest alone cannot add
+the worker checkpoint or receipt lookup. On governed phones, failed admission
+blocks new pairing, collection starts, permission requests and Ask sends.
+Stopping and existing sync remain available.
+
+**Before restart, upgrade or rollback**, finish or deliberately discard drafts
+in every window. Unsent Ask drafts live only in memory. Preserve the app's private
+storage, secure markers, original identities, vault and queued readings. Never
+reinstall, remove access or delete a pending claim to unblock an update.
+Keep the compatible worker and daemon until recovery is complete. Verify that
+the rollback build can read the preserved state before switching.
+
+- **Ask** — After a lost reply, use **Check submission** with the original
+  vault and companion, even after restart without a draft. Then **Refresh**
+  and compare the question and agent. Neither action resends. A matching
+  receipt confirms submission only. It leaves the current draft untouched.
+  An old server, missing receipt or identity mismatch leaves an outstanding
+  claim blocked. Recheck only with the original authorized companion
+  (`companion:write`). Escalate if that identity or grant is lost.
+  Never infer permission to resend from an empty result.
+- **Collection** — Check the Phone switch and system permissions after an
+  interrupted request. Switch off to cancel a pending start or stop collection.
+  If shown, use **Stop collection even if the status is out of date**. Verify
+  the resulting state before requesting anything again.
+- **Pairing** — After a full app restart, dismiss open links and choose
+  **Review saved connection**. Match the vault, phone and any pending code in
+  desktop **Agents** before selecting **I verified it on desktop**. This saves
+  a local review only. Approve pending devices separately on desktop. If
+  uncertain, leave the marker intact and use **Check again** later. Never
+  resend the link.
+  To remove the saved vault instead, choose **Use another link** or
+  **Forget this vault**. Wait for the welcome or pairing screen and check
+  for any warning before closing the app. Queued readings stay on the phone.
+  Only a confirmed local removal for the same connection can settle its
+  pending marker. An unpaired screen alone proves nothing. If the reply is
+  lost or storage fails, preserve the marker and escalate. Forgetting a
+  vault does not release an update hold.
+
+**Readiness (governed phones only).** Finish access changes and link reviews,
+unlock storage and let pending work finish. Return to **Phone** in every
+window. When the host requests recovery at an idle safe point, tap
+**Check update readiness**. The offline check
+uses a fresh, single-use host receipt and verifies stable identity and collection
+state around the worker checkpoint. Storage errors, changed state, unresolved
+claims or outstanding work prevent confirmation. A lost callback can leave a
+live hold even after local recovery. Preserve edits, fully restart whelmo and
+recheck. An absent button proves nothing.
+
+“Local work checked” means earlier queued writes and deferred saves passed the
+local checkpoint and stored backlog counts matched. Collection can continue.
+Queued readings still need delivery. Verify sync separately when connected.
+The check starts no update. An eligible guest can load only on a later cold start.
+
+#### Earlier Android emulator evidence and repeat procedure
+
 - **Android 15 emulator evidence:** verified on unpublished integrated Quant
   revision `3a76f8f64aa23591ebdacbcd18c3b1529d64cf16` with pinned Leptoskit SDK
   `3d2887b72737ef9972a8374a5a6d79b24500ff5a` and debug APK SHA-256
@@ -1072,17 +1210,17 @@ to verify an integrated candidate. Any future network listener needs HTTPS.
   iPhone), physical-device battery, thermal, and OS permission measurements, and
   release signing/store gates remain open.
 - **Repeat with synthetic data:** set `QUANT_HOME` and `QUANT_CONFIG` to
-  separate disposable directories. Run `quant init --no-keychain` and start
-  `quant daemon --tcp 127.0.0.1:18771 --no-capture --no-relay` for the Android emulator,
-  pair a synthetic writer (`quant pair --kind cli --scope health:write` and
-  `quant approve <code>`) and pipe synthetic samples via
-  `quant ingest --stream health.heart_rate --format csv` (or `--records` for
-  JSON records), pair the emulator with `quant link --host 10.0.2.2 --port 18771`, approve the phone's companion
+  separate disposable directories. Run `whelmo init --no-keychain` and start
+  `whelmo daemon --tcp 127.0.0.1:18771 --no-capture --no-relay` for the Android emulator,
+  pair a synthetic writer (`whelmo pair --kind cli --scope health:write` and
+  `whelmo approve <code>`) and pipe synthetic samples via
+  `whelmo ingest --stream health.heart_rate --format csv` (or `--records` for
+  JSON records), pair the emulator with `whelmo link --host 10.0.2.2 --port 18771`, approve the phone's companion
   request with `*:summary` (**Vault**) and `companion:write` (**Ask**), pair and
-  approve an agent (`quant mcp`), and exercise `quant_inbox`, `quant_series`,
+  approve an agent (`whelmo mcp`), and exercise `quant_inbox`, `quant_series`,
   and `quant_inbox_answer`.
-- To withdraw access at the vault, use `quant clients` to identify the
-  companion and run `quant revoke <id>`. The vault closes its unanswered
+- To withdraw access at the vault, use `whelmo clients` to identify the
+  companion and run `whelmo revoke <id>`. The vault closes its unanswered
   messages. The phone clears companion state when it next checks the grant.
   **Remove access** on the phone deletes its local companion identity.
   Use the vault command when the grant itself needs to end. Both operations
@@ -1101,11 +1239,12 @@ to verify an integrated candidate. Any future network listener needs HTTPS.
 - [ ] Public claims/downloads match released platform capabilities.
 - [ ] Observation outcome and operational handover recorded.
 
-Before automating production promotion, extend the release workflow with
-explicit target/environment selection, candidate validation, artifact
-build and retention, staging verification, promotion by digest/package hash,
-and an evidence record. Reuse the current target checks; do not conflate a
-successful CI run with an already deployed release.
+The Cloud website and relay deploy from the authenticated MonoChange release
+output through the shared production workflow, which verifies the exact
+released SHA before and after environment approval. Store promotion remains
+separate behind the store workflows, owner approvals, private evidence and
+rollout gates above. Do not conflate a successful CI run with an already
+deployed release.
 
 ## 12. LeptosKit Cloud
 
@@ -1155,13 +1294,27 @@ one `production` environment with `dialect = "sqlite"` and scale 1 to 1.
 
 ### Production deployment workflows
 
-`.github/workflows/production.yml` is a manual, main-only `workflow_dispatch`
-workflow with independent `website` and `relay` targets. Its `ref-guard` job
-rejects any ref other than `refs/heads/main`; both deployment jobs also require
-`github.ref == 'refs/heads/main'`. Restrict each GitHub environment to `main`
-and add required reviewers there as defense in depth. The two projects and
-their environments stay separate: do not share a deploy token between
-`production-website` and `production-relay`.
+`.github/workflows/production.yml` is the shared, main-only deployment path
+for independent `website` and `relay` targets. Manual `workflow_dispatch`
+deployments remain available one target at a time on `refs/heads/main`;
+`release.yml` calls the same workflow with `workflow_call` for both targets
+only after the release job outputs an authenticated published stable tag and
+successful release result. Its `ref-guard` job rejects any ref other than
+`refs/heads/main`, unknown targets, unsupported events, manual release-tag
+input and non-release callers. On the release path it requires
+`leptoskit/whelmo`, `release.yml` on main, a stable tag and
+`scripts/release-trigger.sh check <target>` to verify the published release
+author, state, run marker and exact tag SHA; the protected job repeats the
+check with `resume` after approval and also requires GitHub's latest stable
+release metadata to name this release and exact commit, so a superseded older
+deployment rerun fails before packaging or deploy while unrelated main commits
+without a newer release remain allowed. Both deployment jobs also require
+`github.ref == 'refs/heads/main'`; release calls run only when the target's
+preflight decision is deploy. Ordinary pushes, pull requests and failed or
+unauthenticated publications cannot deploy. Restrict each GitHub environment
+to `main` and add required reviewers there as defense in depth. The two
+projects and their environments stay separate: do not share a deploy token
+between `production-website` and `production-relay`.
 
 | Target | Project and Cloud command | Isolated export | Data and runtime | GitHub environment |
 | --- | --- | --- | --- | --- |
@@ -1170,10 +1323,13 @@ their environments stay separate: do not share a deploy token between
 
 Both targets export only files from `git archive` at the checked-out commit, so
 local edits, untracked files and credentials cannot enter the build context.
-Both jobs install the same pinned CLI release through
+Release calls check out the exact released `github.sha` and verify the input
+tag resolves to it, so main moving while an approval waits cannot change the
+deployed revision. Manual dispatch deploys the exact selected main commit
+without a release tag. Both jobs install the same pinned CLI release through
 `scripts/install-leptoskit-cli.sh`: it reads the SDK pin with
 `python3 scripts/leptoskit_sdk.py version`, requires that pin to match the
-pinned CLI release URL and SHA-256 (`0.5.1`, verified before extracting the
+pinned CLI release URL and SHA-256 (`0.5.2`, verified before extracting the
 `lk` archive entry), and checks `lk --version` against the pin. Update those
 release constants together when the SDK pin moves. CLI installation and
 isolated packaging run without secrets.
@@ -1182,19 +1338,27 @@ Before submitting each deployment, the final deploy step queries
 `lk cloud deployments --project <slug> --environment production --json` and
 refuses if any deployment is `queued`, `building`, `migrating` or
 `rolling_out`, including deployments submitted outside this workflow. The
-GitHub concurrency group only serializes workflow runs of the same target; it
-cannot see external Cloud deployments, so the preflight is required. The
-`LEPTOSKIT_CLOUD_TOKEN` for each project is injected only into that final
-inline deploy step for the preflight and `lk cloud deploy`; it never appears in
-source, command-line arguments, logs or the upload archive, and no repository
-script runs with the token. Do not add invite credentials to secrets,
-variables or environment.
+GitHub concurrency group `production-${{ inputs.target }}` with
+`cancel-in-progress: false` serializes manual and release workflow runs of the
+same target; it cannot see external Cloud deployments, so the preflight is
+required. On a rerun of the originating release run, each target checks prior
+job conclusions: a target whose `deploy website` or `deploy relay` job already
+succeeded is skipped, while a missing or failed target deploys only if it is
+still the current stable app release; replaying an already successful target
+job directly fails at the post-approval recheck.
+Failures remain visible as failed jobs and never fall back to another target
+or revision. The `LEPTOSKIT_CLOUD_TOKEN` for each project is injected only
+into that final inline deploy step for the preflight and `lk cloud deploy`; it
+never appears in source, command-line arguments, logs or the upload archive,
+and no repository script runs with the token. Do not add invite credentials to
+secrets, variables or environment.
 
 The workflow selects existing projects by slug, so `quant` and `quant-relay`
 do not require a committed `[cloud].project` value. Provision or link those
-projects once before dispatching a production deployment. No credential-sync
-environment, 1Password read, runtime secret sync or automatic rotation is
-configured by this repository today.
+projects once before dispatching a manual production deployment or publishing
+a release that calls the production workflow. No credential-sync environment,
+1Password read, runtime secret sync or automatic rotation is configured by
+this repository today.
 
 ### Website custom domain
 
@@ -1248,9 +1412,9 @@ least-privilege procedure (see above), point the owner's daemon at the relay,
 using the hostname from `lk cloud status`, and check it stays connected:
 
 ```sh
-quant relay set wss://<relay-host> --invite <code>
-quant relay status
-quant link        # the printed link now carries relay= and rid=
+whelmo relay set wss://<relay-host> --invite <code>
+whelmo relay status
+whelmo link        # the printed link now carries relay= and rid=
 ```
 
 ### Acceptance gates on the live service

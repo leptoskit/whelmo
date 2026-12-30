@@ -79,7 +79,7 @@ printf '%s' "$app_version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' ||
 workspace_version=$(require_workspace_version "$repo/Cargo.toml" "$app_version") ||
 	fail "app.version must match Cargo.toml workspace.package.version"
 reject_multiline "workspace.package.version" "$workspace_version"
-[ "$bundle_id" = "dev.leptoskit.quant" ] || fail "iOS bundle id must be dev.leptoskit.quant"
+[ "$bundle_id" = "com.whelmo.app" ] || fail "iOS bundle id must be com.whelmo.app"
 build_number=$(read_build_number "$repo/build.json") ||
 	fail "build.json must contain a single positive integer build"
 if [ -n "${BUILD_NUMBER:-}" ] && [ "$BUILD_NUMBER" != "$build_number" ]; then

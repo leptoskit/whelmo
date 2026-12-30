@@ -50,10 +50,14 @@ async fn the_phone_screen_brings_a_health_store_into_the_vault_exactly_once() {
 	// allowed as well. One read fails on the way and is made up for.
 	store.failing_read = Some(5);
 	let mut phone = Phone::open(&wasm, &data, &key, store);
-	phone.settle().await;
+	phone
+		.until(|phone| phone.store.failing_read.is_none() && phone.shows("Older data read back to"))
+		.await;
 	assert!(phone.shows("Older data read back to"));
 	let mut phone = phone.reopen(&wasm).await;
-	phone.settle().await;
+	phone
+		.until(|phone| phone.shows("Read from 30 days before"))
+		.await;
 	assert!(phone.shows("Read from 30 days before"));
 	assert_eq!(phone.store.failing_read, None);
 	let hidden = phone.store.reads.iter().map(|(_, since, _)| since).min();
@@ -61,8 +65,13 @@ async fn the_phone_screen_brings_a_health_store_into_the_vault_exactly_once() {
 
 	// New steps are followed.
 	phone.store.write(Timestamp::now().as_millisecond(), 50);
+	let changes = phone.store.changes_answered;
 	let mut phone = phone.reopen(&wasm).await;
+	let readings = phone.readings_shown();
 	phone.store.reads.clear();
+	phone
+		.until(|phone| phone.store.changes_answered > changes && phone.readings_shown() > readings)
+		.await;
 	phone.settle().await;
 	assert_eq!(phone.store.reads, []);
 
@@ -70,20 +79,26 @@ async fn the_phone_screen_brings_a_health_store_into_the_vault_exactly_once() {
 	phone.store.write(Timestamp::now().as_millisecond(), 60);
 	phone.store.expired = true;
 	written += 2;
+	let reads = phone.store.reads.len();
 	let mut phone = phone.reopen(&wasm).await;
+	let readings = phone.readings_shown();
+	phone
+		.until(|phone| {
+			!phone.store.expired
+				&& phone.store.reads.len() >= reads + 2
+				&& phone.readings_shown() > readings
+		})
+		.await;
 	phone.settle().await;
 	assert!(!phone.store.expired);
 	assert_eq!(phone.store.reads.len(), 2);
 
 	// Past data is allowed at last.
 	phone.store.history = true;
-	for _ in 0..30 {
-		phone = phone.reopen(&wasm).await;
-		phone.settle().await;
-		if phone.shows("All older data read") {
-			break;
-		}
-	}
+	phone = phone.reopen(&wasm).await;
+	phone
+		.until(|phone| phone.shows("All older data read"))
+		.await;
 	assert!(phone.shows("All older data read"));
 	phone.close().await;
 
@@ -109,10 +124,17 @@ async fn the_phone_screen_reads_a_store_that_keeps_no_list_of_changes() {
 	store.history = true;
 	store.updates = Updates::Unlisted;
 	let mut phone = Phone::open(&wasm, &data, &key, store);
-	phone.settle().await;
+	phone
+		.until(|phone| phone.shows("All older data read"))
+		.await;
 	assert!(phone.shows("All older data read"));
 	phone.store.write(Timestamp::now().as_millisecond(), 50);
+	let reads = phone.store.reads.len();
 	let mut phone = phone.reopen(&wasm).await;
+	let readings = phone.readings_shown();
+	phone
+		.until(|phone| phone.store.reads.len() >= reads + 2 && phone.readings_shown() > readings)
+		.await;
 	phone.settle().await;
 	let phone = phone.reopen(&wasm).await;
 	phone.close().await;
@@ -183,6 +205,8 @@ struct Store {
 	failing_read: Option<usize>,
 	/// Every stretch read: its type and bounds.
 	reads: Vec<(u32, i64, i64)>,
+	/// How many times the store answered a changes read.
+	changes_answered: usize,
 	opened_ms: i64,
 }
 
@@ -198,6 +222,7 @@ impl Store {
 			expired: false,
 			failing_read: None,
 			reads: Vec::new(),
+			changes_answered: 0,
 			opened_ms: Timestamp::now().as_millisecond(),
 		}
 	}
@@ -222,6 +247,7 @@ impl Store {
 				Ok(string(&self.changes.len().to_string()))
 			}
 			health::CHANGES => {
+				self.changes_answered += 1;
 				if self.expired {
 					let mut reply = vec![0; 8];
 					reply.extend(ABSENT);
@@ -355,14 +381,24 @@ impl Phone {
 
 	/// Run until `done`, which the phone has to reach by itself.
 	async fn until(&mut self, done: impl Fn(&Self) -> bool) {
-		tokio::time::timeout(Duration::from_secs(20), async {
+		let reached = tokio::time::timeout(Duration::from_secs(120), async {
 			while !done(self) {
 				self.pump();
 				tokio::time::sleep(Duration::from_millis(3)).await;
 			}
 		})
-		.await
-		.expect("the phone reads what the store announces");
+		.await;
+		assert!(
+			reached.is_ok(),
+			"the phone did not reach the expected state: answered={} failing={:?} reads={} \
+			 changes={} waiting={:?} texts={:?}",
+			self.answered,
+			self.store.failing_read,
+			self.store.reads.len(),
+			self.store.changes_answered,
+			self.waiting.as_ref().map(|wait| wait.written),
+			self.texts(),
+		);
 	}
 
 	/// Run until the health store has not been asked anything for a while.
@@ -436,21 +472,36 @@ impl Phone {
 		self.host.wake_plugins().unwrap();
 	}
 
-	/// Whether some text on the screen starts with `label`.
-	fn shows(&self, label: &str) -> bool {
+	/// Every text currently on the screen.
+	fn texts(&self) -> Vec<String> {
 		let surface = self.host.surface();
 		let mut pending: Vec<_> = surface.root().into_iter().collect();
+		let mut texts = Vec::new();
 		while let Some(node) = pending.pop() {
-			if surface
-				.props(node)
-				.text
-				.as_deref()
-				.is_some_and(|text| text.starts_with(label))
-			{
-				return true;
+			if let Some(text) = surface.props(node).text.as_deref() {
+				texts.push(text.to_owned());
 			}
 			pending.extend_from_slice(surface.children(node));
 		}
-		false
+		texts
+	}
+
+	/// Whether some text on the screen starts with `label`.
+	fn shows(&self, label: &str) -> bool {
+		self.texts().iter().any(|text| text.starts_with(label))
+	}
+
+	/// How many readings the source rows say the phone has stored.
+	fn readings_shown(&self) -> u64 {
+		self.texts()
+			.iter()
+			.filter_map(|text| {
+				let (count, rest) = text.split_once(' ')?;
+				let row = matches!(rest, "reading" | "readings")
+					|| rest.starts_with("reading · ")
+					|| rest.starts_with("readings · ");
+				if row { count.parse::<u64>().ok() } else { None }
+			})
+			.sum()
 	}
 }

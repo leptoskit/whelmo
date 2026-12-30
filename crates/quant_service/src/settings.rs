@@ -309,7 +309,7 @@ pub fn recent_apps(page: &History) -> Vec<(String, String)> {
 mod tests {
 	use super::*;
 
-	/// The daemon's defaults, as `quant capture show` prints them.
+	/// The daemon's defaults, as `whelmo capture show` prints them.
 	fn defaults() -> Value {
 		json!({
 			"screen": {
