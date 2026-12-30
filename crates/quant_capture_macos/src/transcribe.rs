@@ -82,7 +82,15 @@ fn whisper_cli(m4a: &[u8], settings: &Transcribe) -> Result<String, String> {
 			scaled
 		})
 		.collect();
-	let directory = tempfile::Builder::new()
+	// The recognizer stages plaintext sound and text. Keep both private
+	// even under a permissive process umask.
+	let mut staging = tempfile::Builder::new();
+	#[cfg(unix)]
+	{
+		use std::os::unix::fs::PermissionsExt;
+		staging.permissions(std::fs::Permissions::from_mode(0o700));
+	}
+	let directory = staging
 		.prefix("quant-whisper-")
 		.tempdir()
 		.map_err(|error| format!("could not stage the clip: {error}"))?;

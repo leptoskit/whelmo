@@ -17,6 +17,7 @@ mod ambient;
 mod audit;
 mod claims;
 mod embeddings;
+mod journal;
 mod media;
 mod messages;
 mod owner_devices;

@@ -49,7 +49,14 @@ async fn a_loopback_daemon_names_itself_and_serves_pinned_clients() {
 		address: named.address.to_string(),
 		fingerprint: quant_client::parse_fingerprint(&named.fingerprint).unwrap(),
 	};
-	OwnerSession::open(endpoint, PASS).await.unwrap();
+	let owner = OwnerSession::open(endpoint, PASS).await.unwrap();
+	assert!(
+		owner
+			.journal(&quant_api::journal::Request::Open)
+			.await
+			.is_err()
+	);
+	assert!(owner.status().await.unwrap().paused.is_none());
 
 	// Another certificate is refused, so nobody else can stand in for it.
 	let impostor = Endpoint::Tls {

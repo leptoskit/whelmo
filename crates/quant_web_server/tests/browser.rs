@@ -29,19 +29,69 @@ const WAIT: Duration = Duration::from_secs(15);
 #[tokio::test]
 #[ignore = "requires the built web and landing targets and a Playwright browser"]
 async fn owner_console_in_browser() {
+	let landing =
+		env::var("QUANT_LANDING_URL").expect("set QUANT_LANDING_URL to the local landing server");
+	run_browser("tests/web/browser.cjs", &landing).await;
+}
+
+#[tokio::test]
+#[ignore = "requires the built web target and Playwright Chromium"]
+async fn journal_in_browser() {
+	if env::var("QUANT_WEB_BROWSER").is_ok_and(|engine| engine != "chromium") {
+		// The fake media switches below are Chromium-specific.
+		return;
+	}
+	// Isolate the fake recognizer to this process. Chromium still records
+	// real containers and the normal ffmpeg path must produce a valid WAV.
+	#[cfg(target_os = "linux")]
+	if env::var_os("QUANT_JOURNAL_FIXTURE").is_none() {
+		use std::os::unix::fs::PermissionsExt;
+		let dir = tempfile::tempdir().unwrap();
+		let whisper = dir.path().join("whisper");
+		std::fs::write(
+			&whisper,
+			r#"#!/bin/sh
+set -eu
+test "$(head -c 4 "$4")" = RIFF
+test "$(stat -c %a "$(dirname "$4")")" = 700
+while [ "$1" != "-of" ]; do shift; done
+echo 'Synthetic local words' > "$2.txt"
+"#,
+		)
+		.unwrap();
+		std::fs::set_permissions(&whisper, std::fs::Permissions::from_mode(0o700)).unwrap();
+		let status = Command::new(env::current_exe().unwrap())
+			.args(["--exact", "journal_in_browser", "--ignored", "--nocapture"])
+			.env("QUANT_WHISPER", &whisper)
+			.env("QUANT_JOURNAL_FIXTURE", "1")
+			.status()
+			.await
+			.unwrap();
+		assert!(status.success());
+		return;
+	}
+	run_browser("tests/web/journal.cjs", "").await;
+}
+
+async fn run_browser(script: &str, landing: &str) {
 	let root = Path::new(env!("CARGO_MANIFEST_DIR"))
 		.join("../..")
 		.canonicalize()
 		.unwrap();
 	let assets =
 		env::var_os("QUANT_WEB_ASSETS").map_or_else(|| root.join("dist/web"), PathBuf::from);
-	let landing =
-		env::var("QUANT_LANDING_URL").expect("set QUANT_LANDING_URL to the local landing server");
 	let fixture = tempfile::tempdir().unwrap();
 	let paths = VaultPaths::new(fixture.path().join("vault"));
 	let vault = Vault::create(paths.clone(), PASS, KdfParams::INSECURE_FAST).unwrap();
 	let vault_id = vault.manifest.vault_id.clone();
 	let state = Arc::new(State::new(vault).unwrap());
+	if env::var_os("QUANT_JOURNAL_FIXTURE").is_some() {
+		let mut config = quant_daemon::capture::config(&state).unwrap();
+		let model = fixture.path().join("synthetic.bin");
+		std::fs::write(&model, "synthetic").unwrap();
+		config.audio.whisper_model = Some(model);
+		quant_daemon::capture::set_config(&state, &config).unwrap();
+	}
 	state.capture.lock().unwrap().insert(
 		"screen".into(),
 		CaptureStatus {
@@ -88,7 +138,7 @@ async fn owner_console_in_browser() {
 	let origin = line.strip_prefix("whelmo owner web listening on ").unwrap();
 
 	let result = Command::new("node")
-		.arg("tests/web/browser.cjs")
+		.arg(script)
 		.current_dir(root)
 		.env("QUANT_WEB_URL", origin)
 		.env("QUANT_LANDING_URL", landing)

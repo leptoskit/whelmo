@@ -2710,3 +2710,107 @@ echo 'We agreed to ship on Friday.' > "$2.txt""#,
 		}
 	}
 }
+
+#[cfg(unix)]
+#[tokio::test]
+async fn journal_requires_live_owner_and_excludes_preexisting_audio_grants() {
+	use quant_api::journal::Reply;
+	use quant_api::journal::Request;
+	use quant_core::journal::Draft;
+	use quant_core::journal::Recording;
+
+	let h = start().await;
+	let reader = h
+		.paired("Reader", ClientKind::Agent, approve(&["audio:read"]))
+		.await;
+	let raw = h
+		.paired("Raw", ClientKind::Agent, approve(&["*:raw"]))
+		.await;
+	let existing = Record::new("audio.transcript".parse().unwrap(), DeviceId::new())
+		.with_text("Synthetic shared transcript");
+	h.state.record(existing.clone()).unwrap();
+	let owner = h.owner().await;
+	let list = Request::List {
+		query: "fictitious".into(),
+		before: None,
+	};
+	assert!(owner.journal(&list).await.is_err());
+	owner.journal(&Request::Open).await.unwrap();
+	assert!(matches!(
+		owner.status().await.unwrap().paused,
+		Some(quant_api::Paused::UntilResumed)
+	));
+	assert!(
+		owner
+			.pause_capture(&quant_api::PauseRequest {
+				paused: false,
+				minutes: None
+			})
+			.await
+			.is_err()
+	);
+	let data = b"\x1a\x45\xdf\xa3synthetic audio bytes".to_vec();
+	let media = quant_core::MediaRef::of(&data, "audio/webm");
+	let save = Request::Save {
+		key: None,
+		draft: Draft {
+			note: "Fictitious private passage".into(),
+			transcript: "Fictitious voice transcript".into(),
+			recording: Some(Recording {
+				mime: media.mime,
+				data,
+			}),
+			..Draft::default()
+		},
+	};
+	let Reply::Saved(key) = owner.journal(&save).await.unwrap() else {
+		panic!("save failed")
+	};
+	let Reply::Page(page) = owner.journal(&list).await.unwrap() else {
+		panic!("list failed")
+	};
+	assert_eq!(page.len(), 1);
+	assert!(page[0].key == key);
+	let audit = owner
+		.audit(&quant_api::AuditRequest::default())
+		.await
+		.unwrap();
+	assert!(
+		!serde_json::to_string(&audit)
+			.unwrap()
+			.to_lowercase()
+			.contains("fictitious")
+	);
+
+	// Both grants predate the recording. They can still read the ordinary
+	// transcript, but neither search nor a known media hash reveals the
+	// journal.
+	for agent in [&reader, &raw] {
+		let records = agent
+			.records(&RecordsRequest::default(), Some(&purpose()))
+			.await
+			.unwrap();
+		assert_eq!(records.records.len(), 1);
+		assert_eq!(records.records[0].id, existing.id);
+		let result = agent
+			.search(
+				&RecordsRequest {
+					search: Some("fictitious".into()),
+					..Default::default()
+				},
+				Some(&purpose()),
+			)
+			.await
+			.unwrap();
+		assert!(result.records.is_empty());
+		let denied = agent
+			.media(&media.hash, Some(&purpose()))
+			.await
+			.unwrap_err();
+		assert_eq!(denied.code(), Some("not_found"));
+	}
+	owner.clone().lock().await.unwrap();
+	assert!(owner.journal(&Request::Read { key }).await.is_err());
+	assert!(owner.journal(&Request::Delete { key }).await.is_err());
+	assert!(h.state.vault.store.journal_entry(key).is_ok());
+}

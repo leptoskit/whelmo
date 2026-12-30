@@ -65,6 +65,10 @@ devtools = ["leptoskit?/devtools"]
 # The browser guest uses the owner gateway directly through web-sys, with no
 # native bridge or UI framework runtime.
 web = [
+	"dep:canvist_extension_document",
+	"dep:canvist_extension_ink",
+	"dep:canvist_extension_paragraph",
+	"dep:canvist_headless",
 	"dep:js-sys",
 	"dep:wasm-bindgen",
 	"dep:wasm-bindgen-futures",
@@ -81,6 +85,10 @@ serde_json = { workspace = true }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 base64 = { workspace = true, optional = true }
+canvist_extension_document = { version = "0.3.1", default-features = false, optional = true }
+canvist_extension_ink = { version = "0.3.1", default-features = false, optional = true }
+canvist_extension_paragraph = { version = "0.3.1", default-features = false, optional = true }
+canvist_headless = { version = "0.3.1", default-features = false, optional = true }
 js-sys = { version = "0.3", optional = true }
 leptoskit = { workspace = true, optional = true }
 leptoskit_bridge = { workspace = true, optional = true }

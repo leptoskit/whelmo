@@ -16,6 +16,8 @@ mod companion;
 mod error;
 mod history;
 mod ingest;
+#[cfg(unix)]
+mod journal;
 pub mod learning;
 pub mod listening;
 mod memory;
@@ -289,7 +291,14 @@ pub async fn serve_socket(
 	let listener = tokio::net::UnixListener::bind(path)?;
 	std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
 	tracing::info!(socket = %path.display(), "serving");
-	let result = axum::serve(listener, router(state))
+	// Never mount the journal on the shared router (TLS and relay).
+	let app = router(Arc::clone(&state)).merge(
+		Router::new()
+			.route(routes::OWNER_JOURNAL, post(journal::handle))
+			.layer(DefaultBodyLimit::max(quant_api::journal::MAX_BODY))
+			.with_state(state),
+	);
+	let result = axum::serve(listener, app)
 		.with_graceful_shutdown(shutdown)
 		.await;
 	let _ = std::fs::remove_file(path);
