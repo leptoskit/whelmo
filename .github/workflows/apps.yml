@@ -178,6 +178,10 @@ jobs:
           if [[ "${{ matrix.target }}" == desktop ]]; then
             SDKROOT=$(xcrun --sdk macosx --show-sdk-path)
             export SDKROOT
+            # Leptoskit 0.5.2 builds the widget for Apple silicon only. Build it
+            # for this Mac, as the app is. The next release does so itself.
+            echo "ARCHS = $(uname -m)" > "$RUNNER_TEMP/widget.xcconfig"
+            export XCODE_XCCONFIG_FILE="$RUNNER_TEMP/widget.xcconfig"
           fi
           leptoskit --app-target ${{ matrix.target }} ${{ matrix.build }}
       - name: Verify Wear OS tile and complication against worker output
