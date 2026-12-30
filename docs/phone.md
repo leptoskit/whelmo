@@ -244,6 +244,7 @@ xcrun simctl list devices available
 UDID=...
 sed -i '' 's/com\.whelmo\.app/com.whelmo.app.uitest/g' .leptoskit/ios/Host.xcodeproj/project.pbxproj
 /usr/libexec/PlistBuddy -c 'Set :CFBundleIdentifier com.whelmo.app.uitest' .leptoskit/ios/Info.plist
+/usr/libexec/PlistBuddy -c 'Set :CFBundleIdentifier com.whelmo.app.uitest.widgets' .leptoskit/ios/Widgets/Info.plist
 xcodebuild -project .leptoskit/ios/Host.xcodeproj -scheme App \
   -destination "id=$UDID" ONLY_ACTIVE_ARCH=YES \
   CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- test

@@ -212,6 +212,7 @@ jobs:
           # Use a separate app container and keychain identity for UI tests.
           sed -i '' 's/com\.whelmo\.app/com.whelmo.app.uitest/g' .leptoskit/ios/Host.xcodeproj/project.pbxproj
           /usr/libexec/PlistBuddy -c 'Set :CFBundleIdentifier com.whelmo.app.uitest' .leptoskit/ios/Info.plist
+          /usr/libexec/PlistBuddy -c 'Set :CFBundleIdentifier com.whelmo.app.uitest.widgets' .leptoskit/ios/Widgets/Info.plist
           simulator=$(python3 - <<'PY'
           import json
           import re
