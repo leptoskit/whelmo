@@ -19,10 +19,14 @@ mod daemon;
 mod desktop;
 mod drive;
 mod history;
+#[cfg(any(target_os = "linux", windows))]
+mod pinned;
 mod playback;
 mod resident;
 mod service;
 mod settings;
+#[cfg(any(target_os = "macos", test))]
+mod widget;
 #[cfg(any(target_os = "linux", windows))]
 pub mod window;
 mod words;

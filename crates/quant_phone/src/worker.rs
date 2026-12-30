@@ -2465,6 +2465,7 @@ impl Worker {
 			ble_devices: self.ble_devices.clone(),
 			battery_percent: self.power.battery_percent(),
 			device_id: Some(self.saved.device.0.to_string()),
+			fresh_until: Some(quant_model::fresh_until(now.as_second())),
 			health_history: self
 				.saved
 				.health_history

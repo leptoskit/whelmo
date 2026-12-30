@@ -22,6 +22,16 @@ pub struct Notice {
 	pub error: bool,
 }
 
+/// When a widget published at `now` has to say it is out of date, both in Unix
+/// seconds: the system goes on showing it if whelmo stops. It moves on the
+/// hour, so a widget with nothing new to say is published once an hour, and
+/// each picture stands for two to three.
+#[must_use]
+pub fn fresh_until(now: i64) -> u64 {
+	const HOUR: u64 = 60 * 60;
+	(now.max(0).unsigned_abs() / HOUR + 3) * HOUR
+}
+
 /// How the app looks, whatever the computer or phone is set to.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -106,6 +116,14 @@ mod desktop {
 		/// Whether the panel is dropped down from the menu bar.
 		#[serde(default)]
 		pub panel_open: bool,
+		/// Whether the panel stays on the screen until it is let go or closed.
+		/// Windows and Linux offer this; a Mac has a widget.
+		#[serde(default)]
+		pub panel_pinned: bool,
+		/// When a widget that still shows this has to say it is out of date,
+		/// in Unix seconds. It moves on every hour.
+		#[serde(default)]
+		pub fresh_until: Option<u64>,
 	}
 
 	/// The spans the menu bar offers to save, in minutes.
@@ -474,8 +492,13 @@ mod desktop {
 		},
 		/// Show the "Open whelmo" window. The panel sends this.
 		OpenWindow,
-		/// Put the panel away.
+		/// Put the panel away, unless it is pinned.
 		ClosePanel,
+		/// Keep the panel on the screen, on Windows and Linux.
+		PinPanel {
+			/// Whether to, or to let it go again.
+			on: bool,
+		},
 		/// Quit whelmo. The daemon keeps recording.
 		Quit,
 		/// Fetch a challenge for this Mac's Touch ID key to sign. Answers a
@@ -1216,5 +1239,12 @@ mod tests {
 			Command::PhoneLink,
 			serde_json::from_str(r#""phone_link""#).unwrap()
 		);
+	}
+	#[test]
+	fn a_widget_stands_for_two_to_three_hours() {
+		let hour = 3_600;
+		for now in [500 * hour, 500 * hour + 1, 501 * hour - 1] {
+			assert_eq!(fresh_until(now), 503 * 3_600);
+		}
 	}
 }

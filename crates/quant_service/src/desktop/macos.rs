@@ -73,6 +73,7 @@ fn perform(request: Request) {
 		Request::Panel(_) => send(sel!(togglePanel:), None),
 		Request::ClosePanel => send(sel!(closePanel:), None),
 		Request::Settle => send(sel!(settlePanel:), None),
+		Request::Pin(_) => {}
 		Request::Menu => {
 			let Some(menu) = crate::resident::menu() else {
 				return;

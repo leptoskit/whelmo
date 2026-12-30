@@ -48,7 +48,8 @@ mkdir -p .cargo
 		leptoskit_native leptoskit_router leptoskit_axum leptoskit_db leptoskit_rpc \
 		leptoskit_plugin_app_usage leptoskit_plugin_autostart leptoskit_plugin_background \
 		leptoskit_plugin_battery leptoskit_plugin_ble leptoskit_plugin_device_keys \
-		leptoskit_plugin_health leptoskit_plugin_location leptoskit_plugin_menu \
+		leptoskit_plugin_health leptoskit_plugin_home_widgets leptoskit_plugin_location \
+		leptoskit_plugin_menu \
 		leptoskit_plugin_notifications leptoskit_plugin_pedometer leptoskit_plugin_secure_store \
 		leptoskit_plugin_sensors leptoskit_plugin_thermal leptoskit_plugin_tray \
 		leptoskit_plugin_watch_sync leptoskit_plugin_wearable leptoskit_sensor \

@@ -109,6 +109,8 @@ set_deployment_target_environment() {
 	fi
 }
 
+# The one provisioning profile covers the app. The widget needs an App Group and
+# a profile of its own, so store builds leave it out until both exist.
 if [ "$mode" = unsigned ]; then
 	unset OP_SERVICE_ACCOUNT_TOKEN APPLE_TEAM_ID
 	unset IOS_DISTRIBUTION_CERTIFICATE_P12_BASE64 IOS_DISTRIBUTION_CERTIFICATE_PASSWORD
@@ -121,7 +123,7 @@ if [ "$mode" = unsigned ]; then
 		cd "$repo"
 		env -u LD -u LDPLUSPLUS -u OP_SERVICE_ACCOUNT_TOKEN \
 			leptoskit --app-target ios build --release --unsigned \
-			--build-number "$build_number"
+			--without-widgets --build-number "$build_number"
 	) >"$build_log" 2>&1; then
 		cat "$build_log" >&2
 		fail "unsigned iOS release build failed"
@@ -373,7 +375,7 @@ if ! (
 		OTHER_CODE_SIGN_FLAGS="--keychain $keychain" \
 		leptoskit --app-target ios build --release \
 			--export-method app-store-connect \
-			--build-number "$build_number"
+			--without-widgets --build-number "$build_number"
 ) >"$stage/build.log" 2>&1; then
 	fail "signed iOS release build failed; raw build output was not echoed"
 fi

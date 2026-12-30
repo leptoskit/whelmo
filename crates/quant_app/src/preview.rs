@@ -183,6 +183,7 @@ pub(crate) fn state() -> State {
 				Command::Unlock { .. } => data.owner.clone_from(&owner),
 				Command::OpenAtLogin { enabled } => data.opens_at_login = Some(enabled),
 				Command::Appearance { choice } => data.appearance = choice,
+				Command::PinPanel { on } => data.panel_pinned = on,
 				_ => {}
 			}
 			data.version += 1;

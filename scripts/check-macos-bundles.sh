@@ -6,6 +6,7 @@ generated=.leptoskit/macos
 app=$generated/App.app
 plist=$app/Contents/Info.plist
 host=$app/Contents/MacOS/App
+widgets=$app/Contents/PlugIns/Widgets.appex
 guest=$app/Contents/Resources/app.wasm
 rust=$generated/registrant.rs
 swift=$generated/Sources/GeneratedPlugins.swift
@@ -66,12 +67,15 @@ for target in desktop-preview desktop; do
     grep -F 'dispatcher.register(DeviceKeysPlugin' "$swift"
     grep -q 'quant_service' "$symbols"
     grep -q 'DeviceKeysPlugin' "$symbols"
+    [[ -x $widgets/Contents/MacOS/Widgets ]] || fail "$target is missing its widgets"
+    codesign --verify --strict -R='identifier "dev.leptoskit.quant.widgets"' "$widgets"
     expect_absent 'UI PREVIEW · ILLUSTRATIVE DATA' "$guest"
   else
     if plutil -extract LSUIElement raw -o - "$plist" >/dev/null 2>&1; then
       fail "$target declares LSUIElement"
     fi
     echo 'LSUIElement=absent'
+    [[ ! -e $widgets ]] || fail "$target carries widgets"
     expect_absent 'quant_service|app\.register\("quant"|DeviceKeysPlugin' "$rust" "$swift" "$symbols"
     LC_ALL=C grep -a -q -F 'UI PREVIEW · ILLUSTRATIVE DATA' "$guest"
   fi

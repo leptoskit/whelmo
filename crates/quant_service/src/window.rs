@@ -43,8 +43,14 @@ pub use crate::desktop::set_window_open;
 pub use crate::desktop::show_menu;
 use crate::resident::Handle;
 pub use crate::resident::has_item;
+pub use crate::resident::is_panel_pinned;
+#[cfg(windows)]
+pub use crate::resident::panel_place;
 pub use crate::resident::poll;
 pub use crate::resident::set_panel_open;
+pub use crate::resident::set_panel_pinned;
+#[cfg(windows)]
+pub use crate::resident::set_panel_place;
 pub use crate::resident::stop;
 
 /// The most a snapshot or a reply may take on the wire: History pages and

@@ -11,10 +11,11 @@ crate-type = ["staticlib"]
 
 [target.'cfg(target_os = "macos")'.dependencies]
 leptoskit_bridge_ffi = { workspace = true, features = ["app"] }
-# A direct dependency only so the leptoskit CLI discovers the `device-keys`
-# plugin from this package's metadata and registers its Swift handler. The
-# Rust host never names it.
+# Direct dependencies only so the leptoskit CLI discovers the `device-keys` and
+# `home-widgets` plugins from this package's metadata and builds their Swift.
+# The Rust host never names them.
 leptoskit_plugin_device_keys = { workspace = true }
+leptoskit_plugin_home_widgets = { workspace = true }
 quant_service = { workspace = true }
 
 # The generated registrant exports C entry points, which the workspace's

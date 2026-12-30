@@ -28,7 +28,9 @@ build_unsigned() {
 	export WHELMO_MAC_APP_STORE=true LEPTOSKIT_APP_TARGET=desktop MAS_BUILD="$build"
 	jq -n --arg root "$PWD" '{hook:"generate",context:{platform:"macos",$root}}' | platforms/macos/quant-macos-info
 	check_plist .leptoskit/macos/Info.plist
-	lk --app-target desktop native build macos --release --unsigned --build-number "$build"
+	# The widget shares a folder with the app through a sandbox exception that
+	# the Mac App Store does not grant.
+	lk --app-target desktop native build macos --release --unsigned --without-widgets --build-number "$build"
 }
 
 # Fingerprint all bytes across the job step boundary, including resources.

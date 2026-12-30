@@ -71,6 +71,9 @@ const FRAME: &str = if cfg!(feature = "macos") {
 	tint!("flex-1 bg-window")
 };
 
+/// Whether the panel can stay on the screen. A Mac has a widget for that.
+const PINS: bool = !cfg!(feature = "macos");
+
 const SAVE_KEY: &str = tint!(
 	"flex-1 min-w-0 h-[58px] items-center justify-center rounded-xl border \
 	 hover:border-outline-hover active:border-ink"
@@ -687,7 +690,8 @@ fn clip(state: &State, moment: &Moment) -> Element {
 
 /// The way to everything else, and out.
 fn footer(state: &State) -> Element {
-	let (open, quit) = (state.clone(), state.clone());
+	let (open, pin, quit) = (state.clone(), state.clone(), state.clone());
+	let snapshot = state.snapshot;
 	View()
 		.class(tint!(
 			"flex-row items-center gap-2 px-4 py-3 border-t border-edge"
@@ -702,6 +706,25 @@ fn footer(state: &State) -> Element {
 					open.send(Command::ClosePanel);
 				}),
 		)
+		.children(PINS.then(|| {
+			For(
+				move || vec![snapshot.with(|s| s.panel_pinned)],
+				|on| *on,
+				move |on| {
+					let pin = pin.clone();
+					let (label, spoken) = if on {
+						("Unpin", "Unpin this panel")
+					} else {
+						("Pin", "Pin this panel to the screen")
+					};
+					Button(label)
+						.class(SECONDARY)
+						.accessibility_label(spoken)
+						.test_id("panel-pin")
+						.on_press(move || pin.send(Command::PinPanel { on: !on }))
+				},
+			)
+		}))
 		.child(
 			Button("Quit")
 				.class(SECONDARY)
@@ -1022,6 +1045,26 @@ mod tests {
 				Command::ClosePanel,
 				Command::Quit
 			]
+		);
+	}
+
+	#[test]
+	fn a_pinned_panel_offers_to_be_let_go() {
+		let (mut tester, state, sent) = harness(locked());
+		tap(&mut tester, "panel-pin");
+		assert_eq!(
+			sent.lock().unwrap().last(),
+			Some(&Command::PinPanel { on: true })
+		);
+		tester.get_by_text("Pin").unwrap();
+
+		state.snapshot.update(|s| s.panel_pinned = true);
+		tester.pump();
+		tester.get_by_text("Unpin").unwrap();
+		tap(&mut tester, "panel-pin");
+		assert_eq!(
+			sent.lock().unwrap().last(),
+			Some(&Command::PinPanel { on: false })
 		);
 	}
 

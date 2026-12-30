@@ -244,6 +244,7 @@ xcrun simctl list devices available
 UDID=...
 sed -i '' 's/com\.whelmo\.app/com.whelmo.app.uitest/g' .leptoskit/ios/Host.xcodeproj/project.pbxproj
 /usr/libexec/PlistBuddy -c 'Set :CFBundleIdentifier com.whelmo.app.uitest' .leptoskit/ios/Info.plist
+/usr/libexec/PlistBuddy -c 'Set :CFBundleIdentifier com.whelmo.app.uitest.widgets' .leptoskit/ios/Widgets/Info.plist
 xcodebuild -project .leptoskit/ios/Host.xcodeproj -scheme App \
   -destination "id=$UDID" ONLY_ACTIVE_ARCH=YES \
   CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- test
@@ -361,6 +362,16 @@ companion code so existing access stays on until you approve the change.
 Vault results, typed questions, and agent replies are kept strictly in memory
 and cleared whenever companion access or the paired vault changes. They are
 never written to the encrypted spool or local disk.
+
+## The home screen widget
+
+whelmo has a widget for the home screen of an Android phone or an iPhone, small and medium. It says whether the phone is collecting, how many readings wait, and when your vault last took a delivery. A tap opens whelmo. It never shows a reading, a health value or a pairing code.
+
+Touch and hold an empty part of the home screen and choose **Widgets** ([Android](https://support.google.com/android/answer/9450271)), or **Edit** and then **Add Widget** ([iPhone](https://support.apple.com/en-us/118610)).
+
+The phone draws the widget from the last picture whelmo gave it. When whelmo has not run for two to three hours the widget says "Outdated", which on an iPhone usually means it was swiped away.
+
+An iPhone app shares what its widget shows through the App Group `group.com.whelmo.app`, so building for a real iPhone needs that group in your Apple developer account. The simulator needs nothing. Store builds leave the widget out for now; see [the deployment plan](deployment-plan.md#widgets-on-an-iphone).
 
 ## Permissions
 

@@ -33,7 +33,7 @@ not claim those gates are complete.
   release-tag input, no GitHub environment, no secrets, no keychain and no
   IPA. Both manual and release builds read the checked-in `build.json`
   counter as `CFBundleVersion`; the build step invokes
-  `leptoskit --app-target ios build --release --unsigned --build-number ...`
+  `leptoskit --app-target ios build --release --unsigned --without-widgets --build-number ...`
   with that value and verifies the generated project, app bundle and iOS 17.0
   minimum.
 - **Trusted inline guard:** the `preflight` job checks out the event commit

@@ -19,14 +19,21 @@ use windows::Win32::Foundation::WPARAM;
 use windows::Win32::Graphics::Dwm::DWMWA_WINDOW_CORNER_PREFERENCE;
 use windows::Win32::Graphics::Dwm::DWMWCP_ROUND;
 use windows::Win32::Graphics::Dwm::DwmSetWindowAttribute;
+use windows::Win32::Graphics::Gdi::ClientToScreen;
 use windows::Win32::Graphics::Gdi::GetMonitorInfoW;
+use windows::Win32::Graphics::Gdi::HMONITOR;
 use windows::Win32::Graphics::Gdi::MONITOR_DEFAULTTONEAREST;
+use windows::Win32::Graphics::Gdi::MONITOR_DEFAULTTONULL;
 use windows::Win32::Graphics::Gdi::MONITORINFO;
 use windows::Win32::Graphics::Gdi::MonitorFromPoint;
+use windows::Win32::Graphics::Gdi::MonitorFromRect;
+use windows::Win32::Graphics::Gdi::MonitorFromWindow;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::System::Threading::INFINITE;
+use windows::Win32::UI::HiDpi::AdjustWindowRectExForDpi;
 use windows::Win32::UI::HiDpi::GetDpiForMonitor;
+use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::HiDpi::MDT_EFFECTIVE_DPI;
 use windows::Win32::UI::Shell::DefSubclassProc;
 use windows::Win32::UI::Shell::SetWindowSubclass;
@@ -257,9 +264,20 @@ unsafe extern "system" fn panel_proc(
 			window::ask(Request::ClosePanel);
 			return LRESULT(0);
 		}
+		// Its title bar's close button, or Alt and F4, which mean it even when
+		// it is pinned.
 		WM_CLOSE => {
+			window::ask(Request::Pin(false));
 			window::ask(Request::ClosePanel);
 			return LRESULT(0);
+		}
+		// They moved it by its title bar, which only a pinned one has.
+		WM_EXITSIZEMOVE => {
+			let mut at = RECT::default();
+			// SAFETY: this is the live window the message is for.
+			if unsafe { GetWindowRect(hwnd, &raw mut at) }.is_ok() {
+				window::set_panel_place((at.left, at.top));
+			}
 		}
 		WM_ACTIVATE if low == WA_INACTIVE => window::ask(Request::ClosePanel),
 		_ => {}
@@ -287,26 +305,10 @@ pub fn hang(
 			let _ = GetCursorPos(&raw mut at);
 		}
 		let monitor = MonitorFromPoint(at, MONITOR_DEFAULTTONEAREST);
-		let mut info = MONITORINFO {
-			cbSize: size_of::<MONITORINFO>() as u32,
-			..Default::default()
-		};
-		GetMonitorInfoW(monitor, &raw mut info).ok()?;
+		let room = room(monitor)?;
 		let (mut dpi, mut down) = (96, 96);
 		let _ = GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &raw mut dpi, &raw mut down);
 		let scale = |points: i32| points * dpi as i32 / 96;
-		let RECT {
-			left,
-			top,
-			right,
-			bottom,
-		} = info.rcWork;
-		let room = Anchor {
-			x: left,
-			y: top,
-			width: right - left,
-			height: bottom - top,
-		};
 		let margin = scale(MARGIN);
 		let size = (scale(width), scale(height).min(room.height - 2 * margin));
 		let (x, y) = window::place(item, room, size, margin);
@@ -325,6 +327,104 @@ pub fn hang(
 		}
 	}
 	Ok(())
+}
+
+/// The part of a screen the taskbar leaves free.
+fn room(monitor: HMONITOR) -> windows::core::Result<Anchor> {
+	let mut info = MONITORINFO {
+		cbSize: size_of::<MONITORINFO>() as u32,
+		..Default::default()
+	};
+	// SAFETY: the pointer is to a local that outlives the call.
+	unsafe { GetMonitorInfoW(monitor, &raw mut info) }.ok()?;
+	let RECT {
+		left,
+		top,
+		right,
+		bottom,
+	} = info.rcWork;
+	Ok(Anchor {
+		x: left,
+		y: top,
+		width: right - left,
+		height: bottom - top,
+	})
+}
+
+/// Give the panel a title bar to move and close it by, or take that away. What
+/// it shows keeps its size, and its place unless the title bar would leave the
+/// screen.
+pub fn pin(window: &WindowsWindow, pinned: bool) -> windows::core::Result<()> {
+	let hwnd = handle(window);
+	let bar = (WS_CAPTION | WS_SYSMENU).0;
+	// SAFETY: the window is live and belongs to this thread; every pointer is
+	// to a local that outlives its call.
+	unsafe {
+		let style = GetWindowLongPtrW(hwnd, GWL_STYLE) as u32;
+		let next = if pinned { style | bar } else { style & !bar };
+		if style == next {
+			return Ok(());
+		}
+		let mut inside = RECT::default();
+		GetClientRect(hwnd, &raw mut inside)?;
+		let mut at = POINT::default();
+		ClientToScreen(hwnd, &raw mut at).ok()?;
+		let mut frame = RECT {
+			left: at.x,
+			top: at.y,
+			right: at.x + inside.right,
+			bottom: at.y + inside.bottom,
+		};
+		let extended = GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32;
+		AdjustWindowRectExForDpi(
+			&raw mut frame,
+			WINDOW_STYLE(next),
+			false,
+			WINDOW_EX_STYLE(extended),
+			GetDpiForWindow(hwnd),
+		)?;
+		let room = room(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST))?;
+		SetWindowLongPtrW(hwnd, GWL_STYLE, next as isize);
+		SetWindowPos(
+			hwnd,
+			Some(HWND_TOPMOST),
+			frame.left,
+			frame.top.max(room.y),
+			frame.right - frame.left,
+			frame.bottom - frame.top,
+			SWP_NOACTIVATE | SWP_FRAMECHANGED,
+		)
+	}
+}
+
+/// Put a pinned panel back where the person left it, if that is still on a
+/// screen.
+pub fn put_back(window: &WindowsWindow, (x, y): (i32, i32)) -> windows::core::Result<()> {
+	let hwnd = handle(window);
+	// SAFETY: the window is live and belongs to this thread; every pointer is
+	// to a local that outlives its call.
+	unsafe {
+		// The title bar's end is what it is moved by, so that has to be on a
+		// screen, not just a corner of the panel.
+		let grip = RECT {
+			left: x,
+			top: y,
+			right: x + GetSystemMetrics(SM_CXSIZE),
+			bottom: y + GetSystemMetrics(SM_CYCAPTION),
+		};
+		if MonitorFromRect(&raw const grip, MONITOR_DEFAULTTONULL).is_invalid() {
+			return Ok(());
+		}
+		SetWindowPos(
+			hwnd,
+			Some(HWND_TOPMOST),
+			x,
+			y,
+			0,
+			0,
+			SWP_NOACTIVATE | SWP_NOSIZE,
+		)
+	}
 }
 
 /// Give a shown window the keyboard, and undo minimizing.
