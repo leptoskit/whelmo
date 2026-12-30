@@ -18,12 +18,12 @@ use quant_model::phone::Link;
 use quant_model::phone::Snapshot;
 use quant_model::phone::Storage;
 
-use super::OLD;
-use super::Tone;
-use super::heading;
 use super::paint;
-use super::quiet;
-use super::widget;
+use super::parts::OLD;
+use super::parts::Tone;
+use super::parts::heading;
+use super::parts::quiet;
+use super::parts::widget;
 
 /// The widget's name in `leptoskit.toml`.
 pub const KIND: &str = "collector";

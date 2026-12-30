@@ -25,13 +25,13 @@ use quant_model::QUICK_SAVES;
 use quant_model::Snapshot;
 use quant_model::SourceRow;
 
-use super::OLD;
-use super::Tone;
-use super::fit;
-use super::heading;
 use super::paint;
-use super::quiet;
-use super::widget;
+use super::parts::OLD;
+use super::parts::Tone;
+use super::parts::fit;
+use super::parts::heading;
+use super::parts::quiet;
+use super::parts::widget;
 
 /// The widget's name in `leptoskit.toml`.
 pub const KIND: &str = "now";
